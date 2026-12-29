@@ -1,31 +1,29 @@
 # Verbindungstest zu zweit
 
-Wir testen, ob zwei Spiele über Steam direkt Daten austauschen können. Gemeinsam spielen geht damit noch nicht. Der Test läuft komplett im Hauptmenü, es wird kein Spielstand geladen.
+Wir testen, ob zwei Spiele über Steam Daten austauschen können. Zusammen spielen geht damit noch nicht. Der Test läuft im Hauptmenü, es wird kein Spielstand geladen.
 
 ## Einmal einrichten (Mitspieler)
 
 1. Blue Prince über Steam installieren und einmal normal starten.
 2. [MelonLoader](https://github.com/LavaGang/MelonLoader) 0.7.3 für Blue Prince installieren.
-3. Das Spiel starten und warten. Der erste Start mit MelonLoader dauert deutlich länger, danach wieder beenden.
-4. Die `BluePrinceMultiplayer.dll` vom Host in den Ordner `Mods` im Spielverzeichnis legen. Zum Spielverzeichnis: in Steam Rechtsklick auf Blue Prince → Verwalten → Lokale Dateien durchsuchen.
+3. Das Spiel starten und warten. Der erste Start mit MelonLoader dauert deutlich länger. Danach wieder beenden.
+4. Die Datei `BluePrinceMultiplayer.dll`, die du vom Host bekommst, in den Ordner `Mods` im Spielverzeichnis legen. Zum Spielverzeichnis: in Steam Rechtsklick auf Blue Prince → Verwalten → Lokale Dateien durchsuchen.
 
 Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 
 ## Test
 
-1. Beide starten das Spiel über Steam und bleiben im Hauptmenü.
-2. **Host:** F10 drücken. Die Lobby-ID liegt danach in der Zwischenablage. An den Mitspieler schicken.
-3. **Mitspieler:** die ID kopieren (nur die Zahl), ins Spiel wechseln und F11 drücken.
-4. Etwa 20 Sekunden warten. In der MelonLoader-Konsole des Mitspielers steht am Ende `Verbindungstest beendet: ERFOLGREICH` oder der Grund für einen Fehler.
-5. Der Host beendet mit F10.
+Beide starten das Spiel über Steam und warten auf das Hauptmenü. Rechts oben erscheint das Fenster „Blue Prince Multiplayer“. F8 blendet es ein und aus.
 
-Danach bitte beide die Datei `MelonLoader/Latest.log` aus dem Spielverzeichnis aufheben.
+**Host**
 
-## Tasten
+1. „Lobby erstellen“ anklicken.
+2. „Freund über Steam einladen“ anklicken und den Mitspieler auswählen.
 
-| Taste | Funktion |
-|---|---|
-| F8 | Verbindungstest allein, das Spiel verbindet sich mit sich selbst |
-| F9 | Lobby-Test allein |
-| F10 | Host starten; bei laufendem Test: beenden |
-| F11 | Als Gast beitreten; bei laufendem Test: beenden |
+**Mitspieler**
+
+1. Das Spiel muss schon laufen. Dann die Einladung in Steam annehmen. Der Rest passiert von selbst.
+2. Nach etwa 15 Sekunden steht im Fenster „Geschafft!“ oder was nicht geklappt hat.
+3. „Ergebnis kopieren“ anklicken und dem Host schicken.
+
+**Wenn die Einladung nicht funktioniert:** Der Host klickt „Lobby-ID kopieren“ und schickt die Zahl. Der Mitspieler kopiert sie und klickt im Spiel „Beitreten“.

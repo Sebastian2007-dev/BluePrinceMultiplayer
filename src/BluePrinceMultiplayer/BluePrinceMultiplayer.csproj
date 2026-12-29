@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.0.3</Version>
+    <Version>0.0.4</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -30,6 +30,7 @@
     <Reference Include="$(InteropDir)\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2CppPlayMaker.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2Cppcom.rlabrecque.steamworks.net.dll" Private="false" />

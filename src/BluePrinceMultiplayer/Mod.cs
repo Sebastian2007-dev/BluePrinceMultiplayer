@@ -8,46 +8,52 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.0.3";
+    public const string Version = "0.0.4";
 }
 
-/// <summary>Phase-0-Testmod: verändert keinen Spielzustand. F8 bis F11 starten Steam-Tests.</summary>
+/// <summary>Phase-0-Testmod: verändert keinen Spielzustand. Bedienung über das Fenster im Hauptmenü.</summary>
 public sealed class Mod : MelonMod
 {
     // Objekte einer Szene werden teils erst nach dem Laden aktiv.
     private const float SceneProbeDelay = 3f;
-    private const KeyCode SoloKey = KeyCode.F8;
-    private const KeyCode LobbyTestKey = KeyCode.F9;
-    private const KeyCode HostKey = KeyCode.F10;
-    private const KeyCode GuestKey = KeyCode.F11;
+    private const string MainMenuScene = "Main Menu";
+    private const KeyCode WindowKey = KeyCode.F8;
 
     private readonly SteamProbe _steam = new();
     private LobbyTest _lobbyTest;
     private ConnectionTest _connectionTest;
+    private MainMenuWindow _window;
+    private bool _inMainMenu;
+    private bool _windowFailed;
+    private bool _invitesTried;
     private float _sceneProbeAt = -1f;
 
     public override void OnInitializeMelon()
     {
         _lobbyTest = new LobbyTest(LoggerInstance);
         _connectionTest = new ConnectionTest(LoggerInstance);
-        LoggerInstance.Msg($"Testmod geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
-        LoggerInstance.Msg($"{SoloKey} = Verbindung solo, {LobbyTestKey} = Lobby solo, {HostKey} = Host, {GuestKey} = Gast (Lobby-ID in Zwischenablage)");
+        _window = new MainMenuWindow(_connectionTest, _lobbyTest);
+        LoggerInstance.Msg($"Testmod {ModInfo.Version} geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
     }
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
         LoggerInstance.Msg($"Szene geladen: [{buildIndex}] {sceneName}");
+        _inMainMenu = sceneName == MainMenuScene;
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
 
     public override void OnUpdate()
     {
         _steam.Update(LoggerInstance);
+        if (_steam.IsReady && !_invitesTried)
+        {
+            _invitesTried = true;
+            try { _connectionTest.ListenForInvites(); }
+            catch (System.Exception e) { LoggerInstance.Error($"Steam-Einladungen nicht verfügbar: {e}"); }
+        }
 
-        if (Input.GetKeyDown(LobbyTestKey)) _lobbyTest.Start();
-        if (Input.GetKeyDown(SoloKey)) _connectionTest.ToggleSolo();
-        if (Input.GetKeyDown(HostKey)) _connectionTest.ToggleHost();
-        if (Input.GetKeyDown(GuestKey)) _connectionTest.ToggleGuest();
+        if (Input.GetKeyDown(WindowKey)) _window.Visible = !_window.Visible;
         _lobbyTest.Update();
         _connectionTest.Update();
 
@@ -55,6 +61,21 @@ public sealed class Mod : MelonMod
         {
             _sceneProbeAt = -1f;
             GameProbe.Log(LoggerInstance);
+        }
+    }
+
+    public override void OnGUI()
+    {
+        if (!_inMainMenu || _windowFailed) return;
+
+        try
+        {
+            _window.Draw(_steam.IsReady);
+        }
+        catch (System.Exception e)
+        {
+            _windowFailed = true; // sonst eine Fehlermeldung pro Frame
+            LoggerInstance.Error($"Fenster deaktiviert: {e}");
         }
     }
 

@@ -19,6 +19,9 @@ internal sealed class LobbyTest
 
     private enum Step { Idle, Creating, Inspecting, Relay }
 
+    public string Summary { get; private set; } = "";
+    public bool IsRunning => _step != Step.Idle;
+
     private readonly MelonLogger.Instance _log;
     private Step _step;
     private float _stepStarted;
@@ -168,7 +171,8 @@ internal sealed class LobbyTest
         if (!ready && elapsed <= RelayTimeout) return;
 
         _step = Step.Idle;
-        _log.Msg($"=== Lobby-Test beendet: Lobby {(_lobbyOk ? "OK" : "FEHLER")}, Relay {(ready ? "OK" : "FEHLER")} ===");
+        Summary = $"Lobby {(_lobbyOk ? "OK" : "FEHLER")}, Relay {(ready ? "OK" : "FEHLER")}";
+        _log.Msg($"=== Lobby-Test beendet: {Summary} ===");
     }
 
     private void Enter(Step step)

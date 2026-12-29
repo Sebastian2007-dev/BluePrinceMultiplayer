@@ -502,7 +502,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Lobby-Test im Spiel ausführen und Ergebnis dokumentieren.
 - [x] Verbindungstest (Host, Gast, Solo) einbauen und solo prüfen.
 - [ ] Beitritt per Lobby-ID und P2P-Verbindung mit zweitem Steam-Konto testen.
-- [ ] Beitritt über Steam-Einladung prototypisieren.
+- [x] Vorläufige Oberfläche im Hauptmenü: Lobby erstellen, einladen, beitreten, Ergebnis anzeigen (ersetzt die Testtasten).
+- [x] Steam-Einladung einbauen: Dialog öffnet sich im Spiel, Annahme bei laufendem Spiel ist vorbereitet.
+- [ ] Annahme einer Steam-Einladung mit zweitem Konto testen; Start aus geschlossenem Spiel später.
 - [ ] P2P über zwei unterschiedliche Internetanschlüsse ohne Portweiterleitung überprüfen.
 - [ ] Remote-Figur mit Namen und unabhängigem Transform darstellen.
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.

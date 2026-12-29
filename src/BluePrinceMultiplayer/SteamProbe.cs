@@ -18,6 +18,9 @@ internal sealed class SteamProbe
     private float _startedAt = -1f;
     private bool _done;
 
+    /// <summary>Steam ist vom Spiel initialisiert und kann benutzt werden.</summary>
+    public bool IsReady { get; private set; }
+
     public void Update(MelonLogger.Instance log)
     {
         if (_done) return;
@@ -41,6 +44,7 @@ internal sealed class SteamProbe
             }
 
             _done = true;
+            IsReady = true;
             var id = SteamUser.GetSteamID();
             log.Msg($"Steam bereit: AppID {SteamUtils.GetAppID().m_AppId}, angemeldet: {SteamUser.BLoggedOn()}, " +
                     $"SteamID gültig: {id.IsValid()} (…{id.m_SteamID % 10000:0000})");
