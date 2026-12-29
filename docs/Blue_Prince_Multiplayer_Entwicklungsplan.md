@@ -1,7 +1,7 @@
 # Blue Prince Multiplayer – Entwicklungsplan
 
 **Stand:** 29. Dezember 2026  
-**Status:** Phase 0 begonnen: Installation untersucht, Testmod angelegt, noch kein Multiplayer  
+**Status:** Phase 0 läuft: Testmod läuft im Spiel, Steam-Lobby und Relay-Zugang mit einem Konto bestätigt, noch kein Multiplayer  
 **Bezugsdokument:** Blue_Prince_Multiplayer_Spielkonzept.md
 
 ## 1. Ziel und Vorgehen
@@ -39,6 +39,28 @@ Ermittelt durch Lesen der Installation, der von MelonLoader erzeugten Interop-As
 | Spielzustand | Zu großen Teilen PlayMaker-FSMs, u. a. `Global Manager`, `Global Persitent Manager` (Schreibweise des Spiels) und `DAY`; Variablen für Schritte liegen in `Global Manager` und `DAY` |
 | Spielerfigur | Mehrere Objekte je Bereich, z. B. `FPS Home/FPSController - Prince`, `FPSController - Underground` |
 | Speichern | Easy Save 3 (`ES3`), Spielstand `MtHollyBlueprint.es3` mit Backup, im selben Ordner liegt eine Steam-Auto-Cloud-Datei; FSM `DAY/SAVE SYSTEM` |
+
+Laufzeittest mit Testmod 0.0.1 (29.12.2026, keine weiteren Mods, keine Fehler im Log):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Steam | vom Spiel initialisiert, angemeldet, App-ID 1569580; der Mod kann den vorhandenen Kontext mitnutzen |
+| Szenen | `Initialize` → `Main Menu` → `Mount Holly Estate` |
+| Hauptmenü | `Global Manager`, `Global Persitent Manager`, `DAY`, Spielerfigur und `RoomDraftHelper` nicht aktiv |
+| Anwesen | alle genannten Objekte sowie `DAY/SAVE SYSTEM` gefunden, FSM-Zustände und Spielerposition lesbar |
+
+Steam-Antworten: Das Spiel nutzt Steamworks.NET mit manuellem Dispatch und ruft alle Callbacks und Call-Results selbst ab. Der Mod ruft deshalb weder `Init`, `Shutdown` noch `RunCallbacks` auf und fragt Ergebnisse nicht selbst ab, sondern meldet sich beim `CallbackDispatcher` des Spiels an.
+
+Lobby-Test mit Testmod 0.0.2 (29.12.2026, ein Steam-Konto, im Hauptmenü):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Private Lobby erstellen | erfolgreich unter App-ID 1569580, Antwort nach rund 0,3 s über den `CallbackDispatcher` des Spiels |
+| Lobby lesen | 1 von 4 Mitgliedern, eigener Account ist Besitzer, gesetzte Mod-Version korrekt zurückgelesen |
+| Lobby verlassen | ausgeführt, kein Fehler |
+| Relay-Netzwerk | verfügbar (`Current`) |
+
+Damit ist noch nicht belegt, dass ein zweites Konto beitreten kann und Daten per P2P bzw. über das Relay fließen.
 
 Folgerungen:
 
@@ -464,8 +486,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] Eigene Testinstallation und Sicherung eines separaten Spielprofils vorbereiten.
 - [x] Spielversion, IL2CPP und vorhandene Steamworks-Anbindung feststellen (Abschnitt 2).
 - [x] Minimalen MelonLoader-Testmod anlegen (nur lesend).
-- [ ] Testmod im Spiel laden und Log prüfen, einschließlich Steam-Status zur Laufzeit.
-- [ ] SteamID, Lobby, Einladung und P2P-Verbindung prototypisieren.
+- [x] Testmod im Spiel laden und Log prüfen, einschließlich Steam-Status zur Laufzeit.
+- [x] Lobby-Test für einen Account einbauen (Taste F9: private Lobby erstellen, lesen, verlassen; Relay-Status).
+- [x] Lobby-Test im Spiel ausführen und Ergebnis dokumentieren.
+- [ ] Beitritt, Einladung und P2P-Verbindung mit zweitem Steam-Konto prototypisieren.
 - [ ] P2P über zwei unterschiedliche Internetanschlüsse ohne Portweiterleitung überprüfen.
 - [ ] Remote-Figur mit Namen und unabhängigem Transform darstellen.
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.
