@@ -22,11 +22,12 @@ internal sealed class SteamSession
     private const float MemberGrace = 5f;
     private const int MessageSize = 14; // Typ, zuverlässig, Nummer (int), Zeitstempel (long)
     private const int PoseMessageSize = 1 + PlayerPose.Size;
+    private const int MaxGameMessageSize = 256; // ohne Typ
     private const int MaxMessagesPerPoll = 32;
     private const int MaxPollsPerFrame = 8; // nach einer Ladepause warten viele Nachrichten
 
     private enum Mode { Off, Solo, Host, Guest }
-    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4 }
+    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4, Game = 5 }
 
     private readonly MelonLogger.Instance _log;
     private readonly IntPtr[] _messages = new IntPtr[MaxMessagesPerPoll];
@@ -66,10 +67,14 @@ internal sealed class SteamSession
     public bool IsRunning => _mode != Mode.Off;
     public bool IsHost => _mode == Mode.Host;
     public bool IsSolo => _mode == Mode.Solo;
+    /// <summary>Tritt einem Host bei. Allein, als Host und im Solo-Modus gilt das eigene Spiel.</summary>
+    public bool IsRunningAsGuest => _mode == Mode.Guest;
     /// <summary>Verbindung geprüft und offen: Positionen werden übertragen.</summary>
     public bool IsLinked => _guestLinked || _hostLinked;
     public string PeerName { get; private set; } = "";
     public event Action<PlayerPose> PoseReceived;
+    /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte.</summary>
+    public event Action<byte[]> GameMessageReceived;
     /// <summary>Eine Verbindung wurde geprüft oder beendet.</summary>
     public event Action LinkChanged;
     public ulong LobbyId => _lobby.m_SteamID;
@@ -475,6 +480,19 @@ internal sealed class SteamSession
         SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _poseBuffer, PoseMessageSize, SteamNative.SendUnreliableNoNagle, IntPtr.Zero);
     }
 
+    /// <summary>Zuverlässig und in Reihenfolge.</summary>
+    public void SendGameMessage(byte[] payload)
+    {
+        var connection = _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
+        if (connection == 0) return;
+        if (payload.Length is 0 or > MaxGameMessageSize) throw new ArgumentException($"Nachricht mit {payload.Length} Bytes");
+        var data = new byte[payload.Length + 1];
+        data[0] = (byte)Msg.Game;
+        payload.CopyTo(data, 1);
+        var result = SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, data, (uint)data.Length, SteamNative.SendReliableNoNagle, IntPtr.Zero);
+        if (result != EResult.k_EResultOK) _log.Warning($"Senden fehlgeschlagen (Spielabgleich): {result}");
+    }
+
     private void OnHostMessage(Msg type, bool reliable, int number, long timestamp)
     {
         if (type == Msg.Ping)
@@ -540,24 +558,30 @@ internal sealed class SteamSession
             var message = _messages[i];
             // SteamNetworkingMessage_t: Datenzeiger bei 0, Größe bei 8.
             var size = Marshal.ReadInt32(message, 8);
-            var valid = size is MessageSize or PoseMessageSize;
-            var data = new byte[valid ? size : 0];
-            if (valid) Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, size);
+            var data = new byte[size is >= 1 and <= MaxGameMessageSize + 1 ? size : 0];
+            if (data.Length > 0) Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, size);
             SteamNative.ReleaseMessage(message);
 
-            if (!valid)
+            var type = data.Length > 0 ? (Msg)data[0] : 0;
+            if (type == Msg.Game && size > 1)
+            {
+                if (IsLinked) GameMessageReceived?.Invoke(data[1..]);
+                continue;
+            }
+
+            if (size != (type == Msg.Pose ? PoseMessageSize : MessageSize))
             {
                 _log.Warning($"Nachricht mit falscher Größe verworfen: {size} Bytes");
                 continue;
             }
 
-            if (size == PoseMessageSize)
+            if (type == Msg.Pose)
             {
-                if ((Msg)data[0] == Msg.Pose && PlayerPose.TryRead(new ReadOnlySpan<byte>(data, 1, PlayerPose.Size), out var pose)) PoseReceived?.Invoke(pose);
+                if (PlayerPose.TryRead(new ReadOnlySpan<byte>(data, 1, PlayerPose.Size), out var pose)) PoseReceived?.Invoke(pose);
                 continue;
             }
 
-            handler((Msg)data[0], data[1] != 0, BitConverter.ToInt32(data, 2), BitConverter.ToInt64(data, 6));
+            handler(type, data[1] != 0, BitConverter.ToInt32(data, 2), BitConverter.ToInt64(data, 6));
         }
     }
 

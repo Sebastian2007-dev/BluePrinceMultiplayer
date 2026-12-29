@@ -57,7 +57,7 @@ internal sealed class MainMenuWindow
             _y = Margin + Pad;
 
             Line(x, "Blue Prince Multiplayer", _title, Text);
-            Line(x, "Testversion " + ModInfo.Version + ". Ihr könnt euch im Anwesen sehen. Räume und Gegenstände sind noch nicht gemeinsam.", _small, Muted);
+            Line(x, "Testversion " + ModInfo.Version + ". Ihr seht euch im Anwesen und baut am selben Haus. Gegenstände sind noch getrennt. Sichert vorher euren Spielstand.", _small, Muted);
             _y += Gap;
 
             if (!steamReady) Line(x, "Warte auf Steam ...", _text, Text);

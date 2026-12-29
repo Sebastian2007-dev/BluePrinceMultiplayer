@@ -1,0 +1,108 @@
+#if DEV
+using System;
+using System.Globalization;
+using System.IO;
+using MelonLoader;
+using UnityEngine;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>
+/// Fernsteuerung für automatische Tests, nur im Entwickler-Build (-p:Dev=true). Liest Befehle aus einer Datei,
+/// damit das Spiel stumm hinter anderen Fenstern laufen kann, ohne Maus, Tastatur oder Fokus zu brauchen.
+/// </summary>
+internal sealed class DevCommands
+{
+    private const float PollInterval = 0.2f;
+
+    private static readonly string Folder = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
+    private static readonly string CommandFile = Path.Combine(Folder, "BluePrinceMultiplayer-befehle.txt");
+
+    private readonly MelonLogger.Instance _log;
+    private readonly Func<string, string[], bool> _handler;
+    private float _nextPoll;
+
+    public DevCommands(MelonLogger.Instance log, Func<string, string[], bool> handler)
+    {
+        _log = log;
+        _handler = handler;
+    }
+
+    public void Update()
+    {
+        Application.runInBackground = true;
+        AudioListener.volume = 0f;
+        if (Time.realtimeSinceStartup < _nextPoll) return;
+        _nextPoll = Time.realtimeSinceStartup + PollInterval;
+        if (!File.Exists(CommandFile)) return;
+
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(CommandFile);
+            File.Delete(CommandFile);
+        }
+        catch (IOException) { return; } // wird gerade geschrieben
+
+        foreach (var line in lines)
+        {
+            var parts = line.Split('|', StringSplitOptions.TrimEntries);
+            if (parts[0].Length == 0) continue;
+            try
+            {
+                var known = Run(parts[0], parts[1..]) || _handler(parts[0], parts[1..]);
+                _log.Msg($"[Befehl] {line}: {(known ? "ok" : "unbekannt")}");
+            }
+            catch (Exception e)
+            {
+                _log.Error($"[Befehl] {line}: {e}");
+            }
+        }
+    }
+
+    private bool Run(string command, string[] args)
+    {
+        switch (command)
+        {
+            case "bild":
+                ScreenCapture.CaptureScreenshot(Path.Combine(Folder, args[0] + ".png"));
+                return true;
+            case "fsm":
+                FsmDump.Write(Path.Combine(Folder, "BluePrinceMultiplayer-fsm.log"), args);
+                return true;
+            case "objekte": // aktive Objekte, deren Name den Text enthält
+                foreach (var transform in UnityEngine.Object.FindObjectsOfType<Transform>())
+                {
+                    if (!transform.name.Contains(args[0], StringComparison.OrdinalIgnoreCase)) continue;
+                    var text = FsmDump.PathOf(transform) + " " + transform.position.ToString() + $" Drehung {transform.eulerAngles.y:0}:";
+                    foreach (var component in transform.GetComponents<Component>()) text += " " + component.GetIl2CppType().Name;
+                    _log.Msg(text);
+                }
+                return true;
+            case "raster":
+                foreach (var room in Il2Cpp.GridManager.Instance.InstantiatedRoomList) _log.Msg("Raum: " + RoomObserver.Describe(Il2Cpp.GridManager.Instance, room));
+                return true;
+            case "raum": // Name, Feld, Drehung, Kartenbild
+                _log.Msg("Bauen: " + (RoomBuilder.Build(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : "")) ?? "fertig"));
+                return true;
+            case "zustand": // Ende des Pfads
+                foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
+                    if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0])) _log.Msg($"{FsmDump.PathOf(fsm.transform)}: {fsm.ActiveStateName}");
+                return true;
+            case "geh": // x, y, z, Blickrichtung
+                var player = GameObject.Find("FPS Home/FPSController - Prince");
+                player.GetComponent<UnityStandardAssets.Characters.FirstPerson.FirstPersonController>()
+                    .ForcePosition(new Vector3(Number(args[0]), Number(args[1]), Number(args[2])), Quaternion.Euler(0f, Number(args[3]), 0f));
+                return true;
+            case "ereignis": // Objektname oder Ende des Pfads, FSM-Ereignis
+                foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
+                    if (fsm.gameObject.activeInHierarchy && (args[0].Contains('/') ? FsmDump.PathOf(fsm.transform).EndsWith(args[0]) : fsm.gameObject.name == args[0])) fsm.SendEvent(args[1]);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public static float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
+}
+#endif

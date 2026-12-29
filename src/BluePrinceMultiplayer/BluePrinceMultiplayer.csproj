@@ -7,9 +7,11 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.0.11</Version>
+    <Version>0.0.12</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <!-- Fernsteuerung für automatische Tests, nicht im Paket für Mitspieler. -->
+    <DefineConstants Condition="'$(Dev)' == 'true'">$(DefineConstants);DEV</DefineConstants>
   </PropertyGroup>
 
   <!-- Abweichender Installationsort: dotnet build -p:GameDir="D:\...\Blue Prince" oder Directory.Build.local.props -->
@@ -33,6 +35,8 @@
     <Reference Include="$(InteropDir)\UnityEngine.PhysicsModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.ScreenCaptureModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2CppPlayMaker.dll" Private="false" />

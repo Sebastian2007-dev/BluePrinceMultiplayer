@@ -1,6 +1,6 @@
 # Verbindungstest zu zweit
 
-Wir testen, ob sich zwei Spiele über Steam verbinden und ob ihr euch im Anwesen als Figur seht. Räume, Gegenstände und Fortschritt sind noch nicht gemeinsam: Jeder spielt seinen eigenen Spielstand, und der andere kann durch Wände laufen, wenn seine Räume anders liegen.
+Wir testen, ob sich zwei Spiele über Steam verbinden und ob ihr euch im Anwesen als Figur seht und ob beide dasselbe Haus bauen. Gegenstände, Schritte und Fortschritt sind noch getrennt, jeder spielt seinen eigenen Spielstand.
 
 ## Einmal einrichten (Mitspieler)
 
@@ -30,8 +30,14 @@ Beide starten das Spiel über Steam und warten auf das Hauptmenü. Rechts oben e
 
 **Danach beide**
 
-1. Vorher den Spielstand sichern, dann im Hauptmenü auf „Continue“ klicken.
+1. Vorher den Spielstand sichern: den Ordner `%USERPROFILE%\AppData\LocalLow\Dogubomb\BLUE PRINCE\storage` kopieren. Räume des Mitspielers zählen in deinem Spiel mit und können am Tagesende gespeichert werden. Dann im Hauptmenü auf „Continue“ klicken.
 2. In der Eingangshalle aufeinander warten. Unten links steht, ob die Verbindung noch besteht.
 3. Herumlaufen und darauf achten: Steht die Figur an der richtigen Stelle? Ruckelt sie? Stimmt der Name?
+4. Abwechselnd Räume ziehen. Der Raum soll beim anderen nach ein bis zwei Sekunden an derselben Stelle stehen, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn erst danach.
+5. Gleichzeitig verschiedene Türen öffnen, danach dieselbe: Während einer auswählt, soll die Tür zu diesem Feld beim anderen nicht reagieren.
+6. Unten links erscheint eine Meldung, falls sich die Häuser unterscheiden. Bitte abschreiben oder ein Bild machen.
+7. Beendet den Tag gemeinsam. Beginnt nur der Host einen neuen Tag, passen die Häuser nicht mehr zusammen.
+
+**Bekannte Grenzen:** Schlösser und Gegenstände in den Räumen fallen bei jedem anders aus. Beide ziehen aus ihrem eigenen Vorrat, ein Raum kann also doppelt vorkommen. Außenräume und dauerhaft gebaute Räume wie The Foundation werden nicht abgeglichen.
 
 **Wenn die Einladung nicht funktioniert:** Der Host klickt „Lobby-ID kopieren“ und schickt die Zahl. Der Mitspieler kopiert sie und klickt im Spiel „Beitreten“.

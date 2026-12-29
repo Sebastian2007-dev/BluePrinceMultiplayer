@@ -8,10 +8,10 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.0.11";
+    public const string Version = "0.0.12";
 }
 
-/// <summary>Phase-0-Testmod: verändert keinen Spielzustand. Bedienung über das Fenster im Hauptmenü.</summary>
+/// <summary>Phase-0-Testmod: zeigt den Mitspieler und gleicht gezogene Räume ab. Bedienung über das Fenster im Hauptmenü.</summary>
 public sealed class Mod : MelonMod
 {
     // Objekte einer Szene werden teils erst nach dem Laden aktiv.
@@ -29,6 +29,10 @@ public sealed class Mod : MelonMod
     private MainMenuWindow _window;
     private AvatarDemo _demo;
     private PlayerSync _sync;
+    private RoomSync _rooms;
+#if DEV
+    private DevCommands _commands;
+#endif
     private bool _inMainMenu;
     private bool _windowFailed;
     private bool _invitesTried;
@@ -41,6 +45,10 @@ public sealed class Mod : MelonMod
         _window = new MainMenuWindow(_session, _lobbyTest);
         _demo = new AvatarDemo(LoggerInstance);
         _sync = new PlayerSync(_session, LoggerInstance);
+        _rooms = new RoomSync(_session, LoggerInstance);
+#if DEV
+        _commands = new DevCommands(LoggerInstance, RunCommand);
+#endif
         LoggerInstance.Msg($"Testmod {ModInfo.Version} geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
     }
 
@@ -50,11 +58,15 @@ public sealed class Mod : MelonMod
         _inMainMenu = sceneName == MainMenuScene;
         _demo.Stop();
         _sync.SceneLoaded(sceneName == EstateScene);
+        _rooms.SceneLoaded(sceneName == EstateScene);
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
 
     public override void OnUpdate()
     {
+#if DEV
+        _commands.Update();
+#endif
         _steam.Update(LoggerInstance);
         if (_steam.IsReady && !_invitesTried)
         {
@@ -71,6 +83,7 @@ public sealed class Mod : MelonMod
         if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
         _lobbyTest.Update();
         _session.Update();
+        _rooms.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
         {
@@ -78,6 +91,24 @@ public sealed class Mod : MelonMod
             GameProbe.Log(LoggerInstance);
         }
     }
+
+#if DEV
+    private bool RunCommand(string command, string[] args)
+    {
+        switch (command)
+        {
+            case "beobachter": RoomObserver.Toggle(HarmonyInstance, LoggerInstance); return true;
+            case "vorfuehrung": _demo.Toggle(); return true;
+            case "solo": _session.StartSolo(); return true;
+            case "fern": // wie "raum", aber über die Steam-Verbindung
+                _rooms.SendTest(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : ""));
+                return true;
+            case "wahl": _rooms.TestPeerDraft(int.Parse(args[0])); return true;
+            case "ende": Application.Quit(); return true;
+            default: return false;
+        }
+    }
+#endif
 
     public override void OnLateUpdate()
     {
@@ -95,7 +126,7 @@ public sealed class Mod : MelonMod
             else
             {
                 _demo.Draw();
-                _sync.Draw(_window.Visible);
+                _sync.Draw(_window.Visible, _rooms.Problem, _rooms.PeerIsDrafting);
             }
         }
         catch (System.Exception e)

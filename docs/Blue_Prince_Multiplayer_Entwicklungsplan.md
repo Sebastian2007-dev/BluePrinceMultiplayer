@@ -116,6 +116,21 @@ Raumauswahl und Platzierung, mitgeschrieben mit Testmod 0.0.11 (29.12.2026, eine
 
 Der Beobachter (F10 im Anwesen) schreibt nach `UserData\BluePrinceMultiplayer-raeume.log` und greift nicht ein. Nicht beobachtet sind bisher neu gezogene Pläne, Räume mit Edelsteinkosten, verschlossene Türen und Außenräume.
 
+Räume selbst bauen und abgleichen, geprüft mit 0.0.12 im Solo-Modus (29.12.2026, ein Spiel, das über Steam mit sich selbst verbunden ist):
+
+| Thema | Befund |
+|---|---|
+| Bauen ohne Auswahl | Zielfeld in `GRID DATA` und Plan 1 in `PLAN MANAGEMENT` setzen, dann in den Zustand `Floor Plan 1 ` springen. Das Spiel baut, zählt und öffnet die angrenzende Tür selbst. Lage und Drehung des Den wie bei der normalen Auswahl |
+| Zeitpunkt | erst möglich, wenn die FSM `DAY` in `Wait for Reset` steht; vorher geht der Raum verloren |
+| Eigene Räume erkennen | über neue Einträge in `GridManager.InstantiatedRoomList`. Der Statistik-Aufruf `RoomStats.RoomDrafted` kam nicht in jedem Lauf |
+| Übertragung | zuverlässig: Tagesnummer, Feld, Drehung, Raumname, Kartenbild. Der Host vergibt die Tagesnummer; beim Betreten des Anwesens werden alle Räume des Tages geschickt |
+| Eigene Auswahl offen | Räume des Mitspielers warten und entstehen danach, das Auswahlmenü schließt normal |
+| Reservierung | Türen zum Feld, für das der andere gerade auswählt, reagieren nicht |
+| Konflikt | bereits belegtes Feld bleibt, wie es ist; Meldung unten links |
+| Spielstand | nach den Tests unverändert, allerdings wurde kein Tag beendet |
+
+Ungeprüft: der Abgleich zwischen zwei echten Spielen samt Tagesnummer, Tagesende, Kartenanzeige, Außenräume. Offen: Der Host bestätigt Reservierungen noch nicht, bei fast gleichzeitigen Klicks können sich die Häuser unterscheiden. Vorrat, Schlösser und Gegenstände sind noch nicht gemeinsam. Räume des Mitspielers zählen im eigenen Tag mit und können am Tagesende im Spielstand des Gasts landen; der Schreibschutz für Gäste fehlt noch.
+
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
@@ -559,8 +574,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Anzeige des Mitspielers mit zweitem Spieler testen (Host-Seite per Log und Bild, Gast-Seite vom Tester bestätigt).
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).
 - [x] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten (ein einfacher Fall, F10 im Anwesen).
-- [ ] Einen Raum testweise selbst platzieren, ohne Auswahlmenü.
-- [ ] Einzelne hostbestätigte Raumplatzierung in zwei Instanzen vergleichen.
+- [x] Einen Raum testweise selbst platzieren, ohne Auswahlmenü.
+- [x] Gezogene Räume übertragen und nachbauen, Zielfeld während der Auswahl reservieren (solo geprüft).
+- [ ] Raumabgleich mit zwei Spielern testen.
+- [ ] Reservierungen und Platzierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat.
 - [ ] Schritt-/Inventarzustand und Save-Pfade identifizieren.
 - [ ] Gast-Speicherung an einem isolierten Beispiel unterbinden und Regression prüfen.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.

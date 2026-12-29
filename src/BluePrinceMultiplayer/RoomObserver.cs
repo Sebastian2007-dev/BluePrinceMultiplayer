@@ -137,7 +137,7 @@ internal static class RoomObserver
         foreach (var room in grid.InstantiatedRoomList) Event(() => "Vorhanden: " + Describe(grid, room), false);
     }
 
-    private static string Describe(GridManager grid, Room room)
+    public static string Describe(GridManager grid, Room room)
     {
         if (room == null) return "null";
         var transform = room.transform;
