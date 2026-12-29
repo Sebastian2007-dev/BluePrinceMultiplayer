@@ -82,7 +82,13 @@ Spielerfigur (29.12.2026, Spieldateien gelesen, Vorschau im Anwesen geprüft):
 | Variante 2 | `Simon Carrying luggage_Shot_01_Simon_v02`, aufgeteilt in Körper, Kopf, Haare, Augen und Rucksack; rund 128.600 Punkte, 509 Knochen; sieht rundum gut aus und bewegt sich |
 | Animationen | Variante 2: je ein Clip von 10 s für Shot 1 und Shot 2; Variante 1: ein Clip von 24 s; alle ohne Schleife; kein Animationssatz mit Stehen, Gehen und Laufen gefunden |
 
-Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod liefert sie nicht mit. **Wahl für den Prototyp: Variante 2.** Offen sind eine saubere Geh-Schleife aus dem vorhandenen Clip, eine Steh-Pose, die passende Körpergröße und die Leistung bei bis zu sieben Figuren mit je 509 Knochen.
+Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod liefert sie nicht mit. **Wahl für den Prototyp: Variante 2.** Stand der Figur:
+
+- Der Clip enthält nur etwa 3 s Gehen (zwei langsame Schritte, dabei wird Simon langsamer). Danach bleibt er stehen und stellt den Koffer ab. Die daraus berechnete Geh-Schleife wirkt deshalb kraftlos. Bessere Animationen kommen später.
+- Die Steh-Pose stammt aus dem Teil des Clips, in dem Simon steht und geradeaus schaut.
+- Bodenkontakt und Größe werden an Zehen- und Augenknochen gemessen. Die Grenzen der Meshes reichen unter die Sohlen, damit schwebte die Figur. Die Größe entspricht der im Spiel ausgesuchten Einstellung.
+- Der Shader hat keine Einstellung für Culling. Damit man die Innenseiten nicht sieht, wird die Figur ausgeblendet, sobald die Kamera in ihr steckt.
+- Eine Figur kostete im Freien etwa 2 bis 3 von 43 Bildern/s. Offen ist die Leistung mit bis zu sieben Figuren.
 
 Folgerungen:
 
@@ -519,8 +525,11 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] P2P über zwei unterschiedliche Internetanschlüsse ohne Portweiterleitung überprüfen.
 - [x] Vorschau der Simon-Figuren einbauen (F7 im Anwesen).
 - [x] Vorschau im Spiel prüfen und Figur auswählen.
-- [ ] Geh-Schleife und Steh-Pose für die Figur erstellen.
-- [ ] Remote-Figur mit Namen und unabhängigem Transform darstellen.
+- [x] Geh-Schleife und Steh-Pose aus dem Intro-Clip berechnen (außerhalb des Spiels mit künstlichen Daten geprüft).
+- [x] Figur mit Namen als feststehende Vorführung einbauen (F7 im Anwesen startet und beendet, F6 nächster Schritt, Bild auf/ab Größe).
+- [x] Vorführung im Spiel prüfen: Gehen, Stehen, Drehen, Größe, Leistung einer Figur.
+- [ ] Bessere Geh- und Steh-Animationen erstellen.
+- [ ] Remote-Figur über die Steam-Verbindung steuern.
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.
 - [ ] Einzelne hostbestätigte Raumplatzierung in zwei Instanzen vergleichen.

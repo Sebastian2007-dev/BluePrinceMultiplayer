@@ -1,0 +1,85 @@
+using UnityEngine;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>Liest Position, Blickrichtung und Kamera der eigenen Spielfigur. Das Spiel hat je Bereich eine eigene.</summary>
+internal sealed class LocalPlayer
+{
+    private const float SearchInterval = 1f;
+    private const float GroundRange = 5f;
+
+    private static readonly string[] Controllers =
+    {
+        "FPS Home/FPSController - Prince",
+        "FPSController - Underground",
+        "FPSController - Reddington",
+        "FPSController - Reddington (1)",
+    };
+
+    private GameObject _player;
+    private float _nextSearch;
+
+    public Camera Camera { get; private set; }
+    /// <summary>Boden unter dem Spieler.</summary>
+    public Vector3 Feet { get; private set; }
+    public float Yaw { get; private set; }
+    public float EyeHeight { get; private set; }
+    /// <summary>Zuletzt getroffene Bodenfläche, zur Fehlersuche.</summary>
+    public string GroundName { get; private set; } = "";
+
+    public bool Refresh()
+    {
+        if (_player == null || !_player.activeInHierarchy || Camera == null)
+        {
+            if (Time.realtimeSinceStartup < _nextSearch || !Search())
+                return false;
+        }
+
+        var eye = Camera.transform.position;
+        // Beim Springen oder über Lücken bleibt die letzte Augenhöhe gültig.
+        if (TryGround(eye, out var ground))
+        {
+            Feet = ground;
+            EyeHeight = eye.y - ground.y;
+        }
+        else Feet = new Vector3(eye.x, eye.y - EyeHeight, eye.z);
+        Yaw = Camera.transform.eulerAngles.y;
+        return true;
+    }
+
+    /// <summary>Boden unter oder knapp über einer Position, sonst die Position selbst.</summary>
+    public Vector3 Ground(Vector3 position) => TryGround(position + Vector3.up, out var ground) ? ground : position;
+
+    /// <summary>Nächste Fläche darunter. Die eigene Figur besteht aus mehreren Collidern und zählt nicht als Boden.</summary>
+    private bool TryGround(Vector3 from, out Vector3 ground)
+    {
+        ground = default;
+        var best = float.MaxValue;
+        foreach (var hit in Physics.RaycastAll(from, Vector3.down, GroundRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.distance >= best || hit.transform.IsChildOf(_player.transform)) continue;
+            best = hit.distance;
+            ground = hit.point;
+            GroundName = hit.transform.name;
+        }
+        return best < float.MaxValue;
+    }
+
+    private bool Search()
+    {
+        _nextSearch = Time.realtimeSinceStartup + SearchInterval;
+        _player = null;
+        Camera = null;
+        foreach (var path in Controllers)
+        {
+            var candidate = GameObject.Find(path);
+            if (candidate == null) continue;
+            var camera = candidate.GetComponentInChildren<Camera>();
+            if (camera == null) continue;
+            _player = candidate;
+            Camera = camera;
+            return true;
+        }
+        return false;
+    }
+}

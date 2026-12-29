@@ -1,0 +1,171 @@
+using System;
+using Il2CppSteamworks;
+using MelonLoader;
+using UnityEngine;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>
+/// Phase-0-Test für Remote-Avatare ohne Mitspieler: Die Figur steht vor dem Spieler und führt nacheinander alle
+/// Bewegungen vor. Positionen bekommt sie wie später aus dem Netzwerk nur einige Male pro Sekunde.
+/// </summary>
+internal sealed class AvatarDemo
+{
+    private const float Distance = 4f;
+    private const float StepSeconds = 7f;
+    private const float SendInterval = 1f / 15f;
+    private const float CircleRadius = 1.5f;
+    private const float SizeStep = 0.05f;
+    private const float MinEyeHeight = 0.5f; // während der Kamerafahrt am Tagesanfang fehlt der Boden
+
+    private enum Step { Stand, Walk, Fast, Backwards, Turn, Circle, Clip, Hidden }
+
+    private static readonly string[] Titles =
+    {
+        "Stehen", "Gehen auf der Stelle", "Schnell auf der Stelle", "Rückwärts auf der Stelle",
+        "Drehen im Stand", "Im Kreis gehen", "Original aus dem Intro", "Unsichtbar (Leistungsvergleich)",
+    };
+
+    private readonly MelonLogger.Instance _log;
+    private readonly LocalPlayer _player = new();
+    private RemoteAvatar _avatar;
+    private Step _step;
+    private Vector3 _center;
+    private float _yaw;
+    private float _stepStart, _nextSend;
+    private float _angle;
+    private int _frames;
+    private float _size = 1f;
+
+    public AvatarDemo(MelonLogger.Instance log) => _log = log;
+
+    public void Toggle()
+    {
+        if (_avatar != null)
+        {
+            Stop();
+            _log.Msg("Vorführung beendet.");
+            return;
+        }
+
+        if (!_player.Refresh())
+        {
+            _log.Warning("Vorführung: Spielerfigur nicht aktiv. Das geht nur im Anwesen.");
+            return;
+        }
+
+        if (_player.EyeHeight < MinEyeHeight)
+        {
+            _log.Warning("Vorführung: noch kein Boden unter dem Spieler. Bitte nach der Kamerafahrt am Tagesanfang noch einmal F7 drücken.");
+            return;
+        }
+
+        try
+        {
+            var ground = _player.GroundName;
+            var forward = Quaternion.Euler(0f, _player.Yaw, 0f) * Vector3.forward;
+            _center = _player.Ground(_player.Feet + forward * Distance);
+            _yaw = _player.Yaw + 180f;
+            _log.Msg($"Vorführung gestartet. Augenhöhe {_player.EyeHeight:0.00}, Boden '{ground}', Figur {_center.y - _player.Feet.y:0.00} über deinem Boden.");
+            _avatar = new RemoteAvatar(SteamFriends.GetPersonaName(), _log) { Size = _size };
+            Enter(Step.Stand);
+        }
+        catch (Exception e)
+        {
+            Stop();
+            _log.Error($"Vorführung: {e}");
+        }
+    }
+
+    public void Next()
+    {
+        if (_avatar != null) Enter((Step)(((int)_step + 1) % Titles.Length));
+    }
+
+    public void Resize(int direction)
+    {
+        if (_avatar == null) return;
+        _size = Mathf.Clamp(_size + direction * SizeStep, 0.4f, 2.5f);
+        _avatar.Size = _size;
+        _log.Msg($"Größe: {_size * 100f:0} %");
+    }
+
+    private void Enter(Step step)
+    {
+        var now = Time.realtimeSinceStartup;
+        if (_frames > 0) _log.Msg($"{Titles[(int)_step]}: {_frames / (now - _stepStart):0} Bilder/s");
+        _step = step;
+        _stepStart = now;
+        _frames = 0;
+        _nextSend = 0f;
+        _angle = 0f;
+        _avatar.PlayClip = step == Step.Clip;
+        _avatar.Invisible = step == Step.Hidden;
+        _avatar.TreadmillSpeed = step switch
+        {
+            Step.Walk => _avatar.WalkSpeed,
+            Step.Fast => _avatar.WalkSpeed * 2f,
+            Step.Backwards => -_avatar.WalkSpeed,
+            _ => 0f,
+        };
+    }
+
+    public void LateUpdate()
+    {
+        if (_avatar == null) return;
+        if (!_avatar.IsAlive)
+        {
+            Stop();
+            return;
+        }
+
+        try
+        {
+            if (!_player.Refresh()) return;
+            var now = Time.realtimeSinceStartup;
+            if (now - _stepStart > StepSeconds) Next();
+            if (now >= _nextSend)
+            {
+                _nextSend = now + SendInterval;
+                Send(now);
+            }
+            _avatar.Update(now, Time.unscaledDeltaTime, _player.Camera.transform.position);
+            _frames++;
+        }
+        catch (Exception e)
+        {
+            _log.Error($"Vorführung: {e}");
+            Stop();
+        }
+    }
+
+    private void Send(float now)
+    {
+        var position = _center;
+        var yaw = _yaw;
+        var time = now - _stepStart;
+        if (_step == Step.Turn) yaw += time / StepSeconds * 360f;
+        if (_step == Step.Circle)
+        {
+            _angle += _avatar.WalkSpeed * SendInterval / CircleRadius * Mathf.Rad2Deg;
+            // Der Kreis beginnt in der Mitte der Vorführung und führt am Spieler vorbei.
+            var middle = _center - Quaternion.Euler(0f, _yaw - 90f, 0f) * Vector3.forward * CircleRadius;
+            position = _player.Ground(middle + Quaternion.Euler(0f, _yaw - 90f + _angle, 0f) * Vector3.forward * CircleRadius);
+            yaw += _angle;
+        }
+        _avatar.Push(now, position, yaw);
+    }
+
+    public void Draw()
+    {
+        if (_avatar == null || _player.Camera == null) return;
+        _avatar.DrawName(_player.Camera, $"{Titles[(int)_step]}  |  Größe {_size * 100f:0} %\nF6 weiter   Bild auf/ab Größe   F7 beenden");
+    }
+
+    public void Stop()
+    {
+        _avatar?.Destroy();
+        _avatar = null;
+        _frames = 0;
+    }
+}

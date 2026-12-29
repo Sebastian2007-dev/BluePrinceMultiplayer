@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.0.5";
+    public const string Version = "0.0.8";
 }
 
 /// <summary>Phase-0-Testmod: verändert keinen Spielzustand. Bedienung über das Fenster im Hauptmenü.</summary>
@@ -18,13 +18,14 @@ public sealed class Mod : MelonMod
     private const float SceneProbeDelay = 3f;
     private const string MainMenuScene = "Main Menu";
     private const KeyCode WindowKey = KeyCode.F8;
-    private const KeyCode SimonKey = KeyCode.F7;
+    private const KeyCode DemoKey = KeyCode.F7;
+    private const KeyCode DemoNextKey = KeyCode.F6;
 
     private readonly SteamProbe _steam = new();
     private LobbyTest _lobbyTest;
     private ConnectionTest _connectionTest;
     private MainMenuWindow _window;
-    private SimonPreview _simon;
+    private AvatarDemo _demo;
     private bool _inMainMenu;
     private bool _windowFailed;
     private bool _invitesTried;
@@ -35,7 +36,7 @@ public sealed class Mod : MelonMod
         _lobbyTest = new LobbyTest(LoggerInstance);
         _connectionTest = new ConnectionTest(LoggerInstance);
         _window = new MainMenuWindow(_connectionTest, _lobbyTest);
-        _simon = new SimonPreview(LoggerInstance);
+        _demo = new AvatarDemo(LoggerInstance);
         LoggerInstance.Msg($"Testmod {ModInfo.Version} geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
     }
 
@@ -43,6 +44,7 @@ public sealed class Mod : MelonMod
     {
         LoggerInstance.Msg($"Szene geladen: [{buildIndex}] {sceneName}");
         _inMainMenu = sceneName == MainMenuScene;
+        _demo.Stop();
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
 
@@ -57,8 +59,10 @@ public sealed class Mod : MelonMod
         }
 
         if (Input.GetKeyDown(WindowKey)) _window.Visible = !_window.Visible;
-        if (Input.GetKeyDown(SimonKey)) _simon.Toggle();
-        _simon.Update();
+        if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
+        if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
+        if (Input.GetKeyDown(KeyCode.PageUp)) _demo.Resize(1);
+        if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
         _lobbyTest.Update();
         _connectionTest.Update();
 
@@ -69,13 +73,16 @@ public sealed class Mod : MelonMod
         }
     }
 
+    public override void OnLateUpdate() => _demo.LateUpdate();
+
     public override void OnGUI()
     {
-        if (!_inMainMenu || _windowFailed) return;
+        if (_windowFailed) return;
 
         try
         {
-            _window.Draw(_steam.IsReady);
+            if (_inMainMenu) _window.Draw(_steam.IsReady);
+            else _demo.Draw();
         }
         catch (System.Exception e)
         {
