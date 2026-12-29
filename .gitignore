@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+Directory.Build.local.props
+
+# Keine Spieldateien, Spielstände oder Logs einchecken
+*.dll
+*.es3
+*.log

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- MelonLoader lädt IL2CPP-Mods als net6-Assemblies. -->
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Version>0.0.1</Version>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- Abweichender Installationsort: dotnet build -p:GameDir="D:\...\Blue Prince" oder Directory.Build.local.props -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\Directory.Build.local.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\Directory.Build.local.props')" />
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Blue Prince</GameDir>
+    <MelonDir>$(GameDir)\MelonLoader\net6</MelonDir>
+    <InteropDir>$(GameDir)\MelonLoader\Il2CppAssemblies</InteropDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(MelonDir)\MelonLoader.dll" Private="false" />
+    <Reference Include="$(MelonDir)\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(MelonDir)\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppPlayMaker.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2Cppcom.rlabrecque.steamworks.net.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(InteropDir)\Assembly-CSharp.dll')"
+           Text="Interop-Assemblies nicht gefunden in '$(InteropDir)'. GameDir prüfen und das Spiel einmal mit MelonLoader starten." />
+  </Target>
+
+  <!-- Nur auf ausdrücklichen Wunsch: dotnet build -p:Deploy=true -->
+  <Target Name="DeployMod" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\Mods" />
+    <Message Importance="high" Text="Mod kopiert nach $(GameDir)\Mods" />
+  </Target>
+
+</Project>
