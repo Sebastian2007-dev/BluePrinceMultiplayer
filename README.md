@@ -15,6 +15,10 @@ Inoffizieller Koop-Mod für Blue Prince auf Basis von [MelonLoader](https://melo
 
 ## Bauen
 
+Am einfachsten per Doppelklick auf `build-install.bat`: baut den Mod und kopiert ihn in den `Mods`-Ordner. Ein anderer Spielpfad lässt sich als Argument übergeben: `build-install.bat "D:\Pfad\zu\Blue Prince"`.
+
+Nur bauen, ohne zu installieren:
+
 ```powershell
 dotnet build src/BluePrinceMultiplayer -c Release
 ```
