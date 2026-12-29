@@ -9,12 +9,16 @@
 5. Warten, bis dein Mitspieler dich über Steam einlädt, und die
    Einladung annehmen. Das Spiel muss dabei schon laufen.
 6. Wenn "Verbunden" erscheint: "Ergebnis kopieren" und ihm schicken.
-7. WICHTIG: Spielstand sichern. Dazu diesen Ordner kopieren:
-   %USERPROFILE%\AppData\LocalLow\Dogubomb\BLUE PRINCE\storage
-   Räume des Mitspielers zählen in deinem Spiel mit.
-8. Beide laden im Hauptmenü ihren eigenen Spielstand. Im Anwesen
-   seht ihr euch als Figur und baut am selben Haus. Gegenstände
-   sind noch getrennt.
+7. Im Hauptmenü bleiben und NICHT auf "Continue" klicken. Sobald dein
+   Mitspieler seinen Spielstand lädt, startet dein Spiel von selbst.
+8. Du spielst in einer Kopie seines Spielstands. Dein eigener wird
+   dabei nicht verändert, und du bekommst keine Erfolge.
+9. Der nächste Tag beginnt erst, wenn ihr beide "Save & Continue"
+   gewählt habt.
+
+Es ist eine Testversion. Sichere deinen Spielstand zur Sicherheit
+trotzdem. Dazu bei beendetem Spiel diesen Ordner kopieren:
+%USERPROFILE%\AppData\LocalLow\Dogubomb\BLUE PRINCE\storage
 
 Die Installation lädt MelonLoader 0.7.3 von der offiziellen Seite
 (github.com/LavaGang/MelonLoader) und kopiert den Mod in den Spielordner.

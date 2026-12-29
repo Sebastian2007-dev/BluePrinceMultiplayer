@@ -129,7 +129,7 @@ internal sealed class PlayerSync
     }
 
     /// <summary>In OnGUI im Anwesen aufrufen.</summary>
-    public void Draw(bool showStatus, string problem, bool peerIsDrafting)
+    public void Draw(bool showStatus, string notice, string problem, bool peerIsDrafting)
     {
         if (_avatar != null && _player.Camera != null) _avatar.DrawName(_player.Camera);
 
@@ -138,6 +138,11 @@ internal sealed class PlayerSync
             : $"Verbunden mit {_session.PeerName}, aber noch nicht im selben Anwesen zu sehen";
         if (_session.IsLinked && peerIsDrafting) text += $"\n{_session.PeerName} wählt gerade einen Raum aus. Die Tür dorthin ist so lange gesperrt.";
         if (_session.IsLinked && problem.Length > 0) text += "\n" + problem;
+        if (notice.Length > 0)
+        {
+            text = showStatus && text.Length > 0 ? text + "\n" + notice : notice; // wichtig, auch bei ausgeblendetem Fenster
+            showStatus = true;
+        }
         if (!showStatus || text.Length == 0 || Event.current.type != EventType.Repaint) return;
 
         _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerLeft, wordWrap = true };

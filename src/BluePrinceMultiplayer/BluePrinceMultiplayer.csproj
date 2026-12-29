@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.0.12</Version>
+    <Version>0.1.0</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <!-- Fernsteuerung für automatische Tests, nicht im Paket für Mitspieler. -->
@@ -38,6 +38,11 @@
     <Reference Include="$(InteropDir)\UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.ScreenCaptureModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.ParticleSystemModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppFuryStudios.FurySDK.Internal.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppFuryStudios.FurySDK.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppFuryStudios.FurySDK.StandalonePC.dll" Private="false" />
     <Reference Include="$(InteropDir)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2CppPlayMaker.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2Cppcom.rlabrecque.steamworks.net.dll" Private="false" />

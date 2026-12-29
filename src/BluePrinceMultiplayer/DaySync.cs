@@ -1,0 +1,331 @@
+using System;
+using MelonLoader;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>
+/// Gemeinsamer Tagesablauf: Der Host schickt zu Tagesbeginn seinen Spielstand, der Gast spielt in einer Kopie davon.
+/// "Save &amp; Continue" wartet, bis beide den Tag beendet haben.
+/// </summary>
+internal sealed class DaySync
+{
+    private const string MainMenuScene = "Main Menu";
+    private const string OverlayRoot = "UI OVERLAY CAM";
+    private const string ContinueScreen = "PAUSE/SAVE & CONTINUE";
+    private const string ContinueState = "State 3"; // schickt SAVE DATA SAVE
+    private const string MenuContinue = "MAIN MENU";
+    private const string MenuContinueChild = "MAINMENU LAYOUT/Continue Click";
+    private const string MenuReadyState = "State 3";
+    private const float CheckInterval = 0.2f;
+    private const int ChunkSize = 30000;
+    private const int MaxPacked = 8 * 1024 * 1024;
+    private const float TransferTimeout = 30f;
+
+    private enum Kind : byte { State = 10, Request = 11, Info = 12, Chunk = 13 }
+    private enum Phase : byte { Menu = 0, Playing = 1, Finished = 2 }
+
+    private readonly MelonLogger.Instance _log;
+    private readonly SteamSession _session;
+    private readonly bool _guestAllowed;
+
+    private Phase _phase, _peerPhase;
+    private int _peerDay;
+    private bool _inMenu, _inEstate, _released, _startWhenReady;
+    private float _nextCheck;
+
+    // Übertragung: Host sendet stückweise, Gast sammelt.
+    private byte[] _outgoing;
+    private int _outgoingOffset;
+    private byte[] _incoming;
+    private int _incomingDay, _incomingCount;
+    private float _incomingDeadline;
+    private byte[] _ready;
+    private int _readyDay, _copyDay;
+
+    /// <summary>Nummer des laufenden Tages, vom Host vergeben. 0: kein gemeinsamer Tag.</summary>
+    public int Day { get; private set; }
+    /// <summary>Die Welt des Hosts gilt: Der Gast übernimmt sie, statt selbst zu würfeln.</summary>
+    public bool FollowsHost => GuestSave.Active && Day != 0;
+    public string Notice { get; private set; } = "";
+
+    public DaySync(SteamSession session, bool guestAllowed, MelonLogger.Instance log)
+    {
+        _session = session;
+        _guestAllowed = guestAllowed;
+        _log = log;
+        _session.GameMessageReceived += OnMessage;
+        _session.LinkChanged += OnLinkChanged;
+    }
+
+    /// <summary>Vor allen anderen Abgleichen aufrufen, sie brauchen die Tagesnummer.</summary>
+    public void SceneLoaded(bool inMenu, bool inEstate)
+    {
+        _inMenu = inMenu;
+        _inEstate = inEstate;
+        _released = false;
+        Notice = "";
+        Day = 0;
+        if (inEstate)
+        {
+            Day = GuestSave.Active ? _copyDay : _session.IsRunningAsGuest ? 0 : new System.Random().Next(1, int.MaxValue);
+            GuestSave.BlockSaving();
+            _outgoing = null;
+        }
+        _phase = inEstate ? Phase.Playing : Phase.Menu;
+        if (inMenu && GuestSave.Active && !_startWhenReady && !_session.IsLinked) LeaveCopy();
+        SendState();
+    }
+
+    private void LeaveCopy()
+    {
+        GuestSave.Restore();
+        _copyDay = 0;
+        SceneManager.LoadScene(MainMenuScene); // das Menü hat schon den Stand des Hosts gelesen
+    }
+
+    private void OnLinkChanged()
+    {
+        _peerPhase = Phase.Menu;
+        _peerDay = 0;
+        _outgoing = _incoming = null;
+        if (!_session.IsLinked)
+        {
+            _ready = null;
+            _readyDay = 0;
+            _startWhenReady = false;
+            if (_inMenu && GuestSave.Active) LeaveCopy();
+            return;
+        }
+        SendState();
+    }
+
+    private void SendState()
+    {
+        if (!_session.IsLinked) return;
+        var message = new byte[6];
+        message[0] = (byte)Kind.State;
+        message[1] = (byte)_phase;
+        BitConverter.TryWriteBytes(new Span<byte>(message, 2, 4), Day);
+        _session.SendGameMessage(message);
+    }
+
+    private void OnMessage(byte[] data)
+    {
+        switch ((Kind)data[0])
+        {
+            case Kind.State when data.Length == 6 && data[1] <= (byte)Phase.Finished:
+                _peerPhase = (Phase)data[1];
+                _peerDay = BitConverter.ToInt32(data, 2);
+                _log.Msg($"Mitspieler: {_peerPhase}, Tag {_peerDay}");
+                if (_session.IsRunningAsGuest && _peerPhase == Phase.Playing) RequestCopy();
+                break;
+
+            case Kind.Request when data.Length == 5 && !_session.IsRunningAsGuest:
+                if (!_inEstate || BitConverter.ToInt32(data, 1) != Day) return;
+                SendCopy();
+                break;
+
+            case Kind.Info when data.Length == 9 && _session.IsRunningAsGuest:
+                var size = BitConverter.ToInt32(data, 5);
+                if (size is <= 0 or > MaxPacked) return;
+                _incomingDay = BitConverter.ToInt32(data, 1);
+                _incoming = new byte[size];
+                _incomingCount = 0;
+                _incomingDeadline = Time.realtimeSinceStartup + TransferTimeout;
+                break;
+
+            case Kind.Chunk when _incoming != null && _session.IsRunningAsGuest:
+                // Zuverlässig und in Reihenfolge, deshalb genügt Anhängen.
+                if (_incomingCount + data.Length - 1 > _incoming.Length) { _incoming = null; return; }
+                Array.Copy(data, 1, _incoming, _incomingCount, data.Length - 1);
+                _incomingCount += data.Length - 1;
+                if (_incomingCount < _incoming.Length) return;
+                _ready = _incoming;
+                _readyDay = _incomingDay;
+                _incoming = null;
+                _log.Msg("Spielstand des Hosts vollständig empfangen.");
+                break;
+        }
+    }
+
+    private void RequestCopy()
+    {
+        if (!_guestAllowed || _peerDay == 0 || _peerDay == _copyDay && GuestSave.Active || _peerDay == _readyDay) return;
+        _incoming = null;
+        _incomingDay = _peerDay;
+        _incomingDeadline = Time.realtimeSinceStartup + TransferTimeout;
+        var message = new byte[5];
+        message[0] = (byte)Kind.Request;
+        BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _peerDay);
+        _session.SendGameMessage(message);
+    }
+
+    private void SendCopy()
+    {
+        try { _outgoing = GuestSave.Export(); }
+        catch (Exception e)
+        {
+            _log.Error($"Spielstand nicht lesbar: {e}");
+            Notice = "Dein Spielstand konnte nicht an den Mitspieler geschickt werden.";
+            return;
+        }
+
+        _outgoingOffset = 0;
+        var info = new byte[9];
+        info[0] = (byte)Kind.Info;
+        BitConverter.TryWriteBytes(new Span<byte>(info, 1, 4), Day);
+        BitConverter.TryWriteBytes(new Span<byte>(info, 5, 4), _outgoing.Length);
+        _session.SendGameMessage(info);
+    }
+
+    /// <summary>Ein Stück pro Bild, damit Positionen dazwischen durchkommen.</summary>
+    private void SendNextChunk()
+    {
+        if (_outgoing == null) return;
+        var count = Math.Min(ChunkSize, _outgoing.Length - _outgoingOffset);
+        var message = new byte[count + 1];
+        message[0] = (byte)Kind.Chunk;
+        Array.Copy(_outgoing, _outgoingOffset, message, 1, count);
+        _session.SendGameMessage(message);
+        _outgoingOffset += count;
+        if (_outgoingOffset >= _outgoing.Length) _outgoing = null;
+    }
+
+    public void Update()
+    {
+        SendNextChunk();
+        var now = Time.realtimeSinceStartup;
+        if (now < _nextCheck) return;
+        _nextCheck = now + CheckInterval;
+        GuestSave.BlockSaving();
+        if (_inMenu) UpdateMenu(now);
+        else if (_inEstate) UpdateEstate();
+    }
+
+    private void UpdateMenu(float now)
+    {
+        if (_ready != null)
+        {
+            Notice = "";
+            if (!UseReady()) return;
+            _startWhenReady = true;
+            SceneManager.LoadScene(MainMenuScene); // damit das Menü den neuen Stand liest
+            return;
+        }
+
+        if (_startWhenReady)
+        {
+            Notice = "Der Spielstand des Hosts wird geladen ...";
+            var button = Fsms.Find(MenuContinue, MenuContinueChild);
+            if (button == null || !button.gameObject.activeInHierarchy || button.ActiveStateName != MenuReadyState) return;
+            _startWhenReady = false;
+            button.SendEvent("activate");
+            return;
+        }
+
+        if (!_session.IsLinked || !_session.IsRunningAsGuest) { Notice = ""; return; }
+        if (!_guestAllowed) Notice = "Der Schutz für deinen Spielstand konnte nicht eingerichtet werden. Du kannst deshalb nicht mitspielen.";
+        else if (_peerPhase != Phase.Playing) Notice = $"Warte, bis {_session.PeerName} den Spielstand lädt. Dein Spiel startet dann von selbst.";
+        else if (now > _incomingDeadline) { _readyDay = 0; RequestCopy(); }
+        else Notice = "Der Spielstand des Hosts wird übertragen ...";
+    }
+
+    private bool UseReady()
+    {
+        var data = _ready;
+        _ready = null;
+        try
+        {
+            GuestSave.Use(data);
+            _copyDay = _readyDay;
+            return true;
+        }
+        catch (Exception e)
+        {
+            _log.Error($"Spielstand des Hosts nicht nutzbar: {e}");
+            _session.Stop("Spielstand des Hosts nicht nutzbar", "Der Spielstand des Hosts ließ sich nicht laden. Bitte schick das Ergebnis an den Entwickler.");
+            return false;
+        }
+    }
+
+    private void UpdateEstate()
+    {
+        var screen = Fsms.Find(OverlayRoot, ContinueScreen);
+        if (screen == null) return;
+        var shared = _session.IsLinked || GuestSave.Active;
+        // Ohne Mitspieler läuft das Spiel unverändert.
+        if (!_released) SetContinueEnabled(screen, !shared);
+        if (_released || !shared || !screen.gameObject.activeInHierarchy || screen.ActiveStateName != ContinueState)
+        {
+            if (!_released) Notice = PlayingNotice();
+            return;
+        }
+
+        if (_phase != Phase.Finished)
+        {
+            _phase = Phase.Finished;
+            _log.Msg("Tag beendet, warte auf den Mitspieler.");
+            SendState();
+        }
+
+        if (GuestSave.Active)
+        {
+            if (_ready != null)
+            {
+                if (UseReady()) Release("SAVE DATA SAVE");
+                else Release("SAVE DATA QUIT");
+            }
+            else if (!_session.IsLinked) Release("SAVE DATA QUIT");
+            else
+            {
+                if (_peerPhase == Phase.Playing && _peerDay != _copyDay && Time.realtimeSinceStartup > _incomingDeadline) RequestCopy();
+                Notice = _peerPhase == Phase.Playing && _peerDay == Day
+                    ? $"{_session.PeerName} spielt noch. Der nächste Tag beginnt, wenn ihr beide fertig seid."
+                    : $"Der nächste Tag beginnt, sobald {_session.PeerName} ihn geladen hat ...";
+            }
+            return;
+        }
+
+        if (_session.IsLinked && _peerPhase == Phase.Playing && _peerDay == Day)
+        {
+            Notice = $"{_session.PeerName} spielt noch. Der nächste Tag beginnt, wenn ihr beide fertig seid.";
+            return;
+        }
+        Release("SAVE DATA SAVE");
+    }
+
+    private string PlayingNotice()
+    {
+        if (GuestSave.Active && !_session.IsLinked)
+            return "Die Verbindung ist beendet. Du kannst dich noch umsehen, gespeichert wird nichts. Dein eigener Spielstand ist unverändert.";
+        if (!_session.IsLinked) return "";
+        if (_session.IsRunningAsGuest && !GuestSave.Active)
+            return $"Du bist in deinem eigenen Spielstand. Geh ins Hauptmenü, um bei {_session.PeerName} mitzuspielen.";
+        if (_peerPhase == Phase.Finished && _peerDay == Day) return $"{_session.PeerName} hat den Tag beendet und wartet auf dich.";
+        if (_session.IsRunningAsGuest && _peerPhase == Phase.Menu) return $"{_session.PeerName} ist im Hauptmenü.";
+        if (_session.IsRunningAsGuest && _peerDay != Day) return $"{_session.PeerName} ist schon in einem anderen Tag. Beende deinen Tag, dann seid ihr wieder zusammen.";
+        return "";
+    }
+
+    private void Release(string saveEvent)
+    {
+        var save = Fsms.Find("DAY", "SAVE SYSTEM");
+        if (save == null) return;
+        _released = true;
+        Notice = "";
+        _log.Msg($"Weiter: {saveEvent}");
+        save.SendEvent(saveEvent);
+    }
+
+    private static void SetContinueEnabled(Il2Cpp.PlayMakerFSM screen, bool enabled)
+    {
+        foreach (var state in screen.FsmStates)
+        {
+            if (state.Name != ContinueState) continue;
+            foreach (var action in state.Actions)
+                if (action != null && action.Enabled != enabled) action.Enabled = enabled;
+        }
+    }
+}

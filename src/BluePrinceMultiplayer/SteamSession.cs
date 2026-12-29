@@ -22,7 +22,7 @@ internal sealed class SteamSession
     private const float MemberGrace = 5f;
     private const int MessageSize = 14; // Typ, zuverlässig, Nummer (int), Zeitstempel (long)
     private const int PoseMessageSize = 1 + PlayerPose.Size;
-    private const int MaxGameMessageSize = 256; // ohne Typ
+    private const int MaxGameMessageSize = 32 * 1024; // ohne Typ
     private const int MaxMessagesPerPoll = 32;
     private const int MaxPollsPerFrame = 8; // nach einer Ladepause warten viele Nachrichten
 
@@ -70,7 +70,8 @@ internal sealed class SteamSession
     /// <summary>Tritt einem Host bei. Allein, als Host und im Solo-Modus gilt das eigene Spiel.</summary>
     public bool IsRunningAsGuest => _mode == Mode.Guest;
     /// <summary>Verbindung geprüft und offen: Positionen werden übertragen.</summary>
-    public bool IsLinked => _guestLinked || _hostLinked;
+    public bool IsLinked => _guestLinked || _hostLinked || _fakeLink;
+    private bool _fakeLink; // nur für Tests im Entwickler-Build
     public string PeerName { get; private set; } = "";
     public event Action<PlayerPose> PoseReceived;
     /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte.</summary>
@@ -459,7 +460,9 @@ internal sealed class SteamSession
 
     private string LinkedStatus => _mode == Mode.Solo
         ? "Geschafft! Lade jetzt deinen Spielstand. Im Anwesen macht eine Figur deine Bewegungen nach."
-        : $"Verbunden mit {PeerName}! Ladet jetzt beide euren eigenen Spielstand. Im Anwesen seht ihr euch gegenseitig.";
+        : IsRunningAsGuest
+            ? $"Verbunden mit {PeerName}! Du spielst in einer Kopie dieses Spielstands. Dein eigener bleibt unverändert."
+            : $"Verbunden mit {PeerName}! Lade jetzt deinen Spielstand. {PeerName} kommt von selbst nach.";
 
     private void SetHostLinked(bool linked)
     {
@@ -480,9 +483,55 @@ internal sealed class SteamSession
         SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _poseBuffer, PoseMessageSize, SteamNative.SendUnreliableNoNagle, IntPtr.Zero);
     }
 
+#if DEV
+    private System.IO.StreamWriter _record;
+    private readonly System.Collections.Generic.Queue<(float At, byte[] Data)> _replay = new();
+
+    /// <summary>
+    /// Tut so, als wäre ein Mitspieler verbunden. Ausgehende Nachrichten landen in einer Datei und lassen sich
+    /// später in der anderen Rolle abspielen. So prüft ein einzelner PC beide Seiten.
+    /// </summary>
+    public void StartFake(bool guest, string recordPath)
+    {
+        Stop("Testrolle");
+        _record?.Dispose();
+        _record = new System.IO.StreamWriter(recordPath) { AutoFlush = true };
+        _mode = guest ? Mode.Guest : Mode.Host;
+        PeerName = guest ? "Test-Host" : "Test-Gast";
+        Status = LinkedStatus;
+        _fakeLink = true;
+        LinkChanged?.Invoke();
+    }
+
+    /// <summary>Spielt aufgezeichnete Zeilen im ursprünglichen Abstand ab.</summary>
+    public void Replay(string[] lines)
+    {
+        var first = -1f;
+        foreach (var line in lines)
+        {
+            var parts = line.Split(' ');
+            var at = DevCommands.Number(parts[0]);
+            if (first < 0f) first = at;
+            _replay.Enqueue((Time.realtimeSinceStartup + at - first, Convert.FromHexString(parts[1])));
+        }
+    }
+
+    public void UpdateFake()
+    {
+        while (_replay.Count > 0 && _replay.Peek().At <= Time.realtimeSinceStartup) GameMessageReceived?.Invoke(_replay.Dequeue().Data);
+    }
+#endif
+
     /// <summary>Zuverlässig und in Reihenfolge.</summary>
     public void SendGameMessage(byte[] payload)
     {
+#if DEV
+        if (_fakeLink)
+        {
+            _record.WriteLine(Time.realtimeSinceStartup.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexString(payload));
+            return;
+        }
+#endif
         var connection = _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
         if (connection == 0) return;
         if (payload.Length is 0 or > MaxGameMessageSize) throw new ArgumentException($"Nachricht mit {payload.Length} Bytes");
@@ -601,7 +650,7 @@ internal sealed class SteamSession
         Report = message == null ? "" : $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest: {reason}";
         _pendingLobby = null;
         var wasLinked = IsLinked;
-        _guestConnected = _guestLinked = _hostLinked = false;
+        _guestConnected = _guestLinked = _hostLinked = _fakeLink = false;
         if (wasLinked) LinkChanged?.Invoke();
 
         var connections = new[] { _guestConnection, _hostConnection, _candidate };

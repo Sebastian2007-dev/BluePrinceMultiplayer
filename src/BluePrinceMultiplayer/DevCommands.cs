@@ -70,6 +70,15 @@ internal sealed class DevCommands
             case "fsm":
                 FsmDump.Write(Path.Combine(Folder, "BluePrinceMultiplayer-fsm.log"), args);
                 return true;
+            case "fsmalle":
+                FsmDump.WriteAll(Path.Combine(Folder, "BluePrinceMultiplayer-fsmalle.log"));
+                return true;
+            case "es3": // was das Spiel an Spielstand im Speicher hält
+                foreach (var entry in Il2Cpp.ES3File.cachedFiles)
+                    _log.Msg($"ES3-Cache '{entry.Key}': {entry.Value.GetKeys().Length} Schlüssel ({string.Join(", ", entry.Value.GetKeys())}), Pfad {entry.Value.settings?.path}");
+                var defaults = Il2Cpp.ES3Settings.defaultSettings;
+                _log.Msg($"ES3-Vorgabe: Pfad {defaults.path}, Ort {defaults.location}, voll {defaults.FullPath}, Verschlüsselung {defaults.encryptionType}, Kompression {defaults.compressionType}");
+                return true;
             case "objekte": // aktive Objekte, deren Name den Text enthält
                 foreach (var transform in UnityEngine.Object.FindObjectsOfType<Transform>())
                 {

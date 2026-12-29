@@ -42,8 +42,11 @@ internal sealed class MainMenuWindow
 
     private static float Scale => Mathf.Max(0.6f, Screen.height / ReferenceHeight);
 
-    public void Draw(bool steamReady)
+    private string _notice = "";
+
+    public void Draw(bool steamReady, string notice)
     {
+        _notice = notice;
         if (!Visible) return;
         EnsureStyles();
 
@@ -57,7 +60,7 @@ internal sealed class MainMenuWindow
             _y = Margin + Pad;
 
             Line(x, "Blue Prince Multiplayer", _title, Text);
-            Line(x, "Testversion " + ModInfo.Version + ". Ihr seht euch im Anwesen und baut am selben Haus. Gegenstände sind noch getrennt. Sichert vorher euren Spielstand.", _small, Muted);
+            Line(x, "Testversion " + ModInfo.Version + ". Ihr spielt gemeinsam im Haus des Hosts. Der Host sollte seinen Spielstand vorher sichern.", _small, Muted);
             _y += Gap;
 
             if (!steamReady) Line(x, "Warte auf Steam ...", _text, Text);
@@ -103,6 +106,7 @@ internal sealed class MainMenuWindow
     {
         var color = _session.Success switch { true => Good, false => Bad, _ => Text };
         Line(x, _session.Status, _text, color);
+        if (_notice.Length > 0) Line(x, _notice, _text, color);
 
         if (_session.IsRunning && !_session.IsHost && !_session.IsLinked)
         {

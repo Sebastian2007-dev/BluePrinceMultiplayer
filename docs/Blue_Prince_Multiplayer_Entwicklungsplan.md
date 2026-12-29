@@ -1,7 +1,7 @@
 # Blue Prince Multiplayer – Entwicklungsplan
 
 **Stand:** 29. Dezember 2026  
-**Status:** Phase 0 läuft: Testmod läuft im Spiel, Steam-Lobby und Relay-Zugang mit einem Konto bestätigt, noch kein Multiplayer  
+**Status:** Testversion 0.1.0: gemeinsames Haus auf Grundlage des Host-Spielstands, auf einem Rechner geprüft, Test zu zweit steht aus  
 **Bezugsdokument:** Blue_Prince_Multiplayer_Spielkonzept.md
 
 ## 1. Ziel und Vorgehen
@@ -129,13 +129,28 @@ Räume selbst bauen und abgleichen, geprüft mit 0.0.12 im Solo-Modus (29.12.202
 | Konflikt | bereits belegtes Feld bleibt, wie es ist; Meldung unten links |
 | Spielstand | nach den Tests unverändert, allerdings wurde kein Tag beendet |
 
-Ungeprüft: der Abgleich zwischen zwei echten Spielen samt Tagesnummer, Tagesende, Kartenanzeige, Außenräume. Offen: Der Host bestätigt Reservierungen noch nicht, bei fast gleichzeitigen Klicks können sich die Häuser unterscheiden. Vorrat, Schlösser und Gegenstände sind noch nicht gemeinsam. Räume des Mitspielers zählen im eigenen Tag mit und können am Tagesende im Spielstand des Gasts landen; der Schreibschutz für Gäste fehlt noch.
+Ungeprüft: der Abgleich zwischen zwei echten Spielen samt Tagesnummer, Tagesende, Kartenanzeige, Außenräume. Offen: Der Host bestätigt Reservierungen noch nicht, bei fast gleichzeitigen Klicks können sich die Häuser unterscheiden. Der Raumvorrat ist noch nicht gemeinsam.
+
+Gemeinsamer Tag, geprüft mit 0.1.0 (29.12.2026). Host und Gast liefen nacheinander auf einem Rechner; die Nachrichten des Hosts wurden aufgezeichnet und dem Gast vorgespielt. Es war also kein Test mit zwei gleichzeitig laufenden Spielen.
+
+| Thema | Befund |
+|---|---|
+| Spielstand laden | Das Spiel lädt jeden Tag aus dem Zwischenspeicher `ES3File.cachedFiles["MtHollyBlueprint.es3"]`. Wird er ausgetauscht, spielt man im fremden Stand |
+| Übertragung | nur der geladene Platz: rund 550 KB, gepackt 47 KB, in Stücken zu 30 KB |
+| Schreibschutz für Gäste | Das Ereignis `SAVE` der Speicher-FSM führt direkt zu „gespeichert“. Dateipfade werden zusätzlich umgeleitet, Erfolge übersprungen. Nach zwei Tagen als Gast waren die Speicherdateien bytegleich |
+| Rückkehr | Nach dem Trennen ist im Hauptmenü der eigene Stand wieder aktiv, und das Spiel speichert ihn wieder normal |
+| Tagesende | Der Zustand `State 3` von `SAVE & CONTINUE` löst das Speichern aus. Der Mod hält ihn an, bis beide fertig sind. Der Gast wartet zusätzlich auf den neuen Stand des Hosts |
+| Gegenstände | entstehen über die Aktion `PmtSpawn` im Vorrat `Pickup`. Wer den Raum zieht, würfelt; beim anderen wird das unterdrückt. Für Räume vom Morgen würfelt der Host |
+| Truhen | vier Öffnungszustände: aufgeschlossen oder aufgebrochen, am Boden oder erhöht. Den Inhalt würfelt, wer öffnet |
+| Schlösser | Variable `LOCKED` der FSM `Door Code`; alle neun Türen des Starttags stimmten überein |
+
+Ungeprüft mit zwei echten Spielern: alles in dieser Tabelle, dazu gleichzeitige Aktionen, Verbindungsabbrüche mitten in der Übertragung und mehrere Tage am Stück. Nicht abgeglichen werden Sicherheitstüren, Tresore, Schränke, Graben, Hebel, Rätsel und Außenräume. Fortschritt, den nur der Gast erzielt, geht am Tagesende verloren.
 
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
 - Für die Raumauswahl sind `RoomDraftHelper.StartDraft`, `RedraftSlot` und `RoomDraftContext.PickRoomFromSlot` die ersten Kandidaten zum Beobachten.
-- Der Schreibschutz für Gäste muss `ES3` und die Speicher-FSM abdecken, Cloud-Sync eingeschlossen.
+- Der Schreibschutz für Gäste deckt `ES3` und die Speicher-FSM ab. Da die Datei nie geändert wird, hat auch der Cloud-Sync nichts zu übertragen.
 
 ### Noch nicht bewiesen
 
@@ -578,8 +593,13 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Gezogene Räume übertragen und nachbauen, Zielfeld während der Auswahl reservieren (solo geprüft).
 - [ ] Raumabgleich mit zwei Spielern testen.
 - [ ] Reservierungen und Platzierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat.
-- [ ] Schritt-/Inventarzustand und Save-Pfade identifizieren.
-- [ ] Gast-Speicherung an einem isolierten Beispiel unterbinden und Regression prüfen.
+- [x] Save-Pfade identifizieren.
+- [ ] Schritt- und Inventarzustand identifizieren.
+- [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).
+- [x] Gast in einer Kopie des Host-Spielstands spielen lassen, gemeinsames Tagesende (auf einem Rechner geprüft).
+- [x] Gegenstände, Truhen und Türschlösser abgleichen (auf einem Rechner geprüft).
+- [ ] Gemeinsamen Tag mit zwei Spielern testen (Anleitung: `Verbindungstest.md`).
+- [ ] Fortschritt des Gasts zum Host übertragen, Rätsel und übrige Interaktionen abgleichen.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.
 - [ ] Anschließend Protokoll- und State-Modell ausarbeiten, bevor Gameplay-Code großflächig erweitert wird.
 

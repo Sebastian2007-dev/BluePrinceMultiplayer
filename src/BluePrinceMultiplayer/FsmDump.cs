@@ -22,6 +22,17 @@ internal static class FsmDump
         }
     }
 
+    /// <summary>Alle FSMs der geladenen Szenen. Dauert, das Spiel steht so lange.</summary>
+    public static void WriteAll(string path)
+    {
+        using var file = new StreamWriter(path);
+        foreach (var component in Resources.FindObjectsOfTypeAll<PlayMakerFSM>())
+        {
+            try { Write(file, component); }
+            catch (Exception e) { file.WriteLine("!! " + e.Message); }
+        }
+    }
+
     private static void Write(StreamWriter file, PlayMakerFSM component)
     {
         var fsm = component.Fsm;

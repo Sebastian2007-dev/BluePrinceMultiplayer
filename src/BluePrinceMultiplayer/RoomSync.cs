@@ -20,8 +20,9 @@ internal sealed class RoomSync
     private const float ClaimInterval = 0.1f;
     private const float DoorInterval = 1f; // neue Räume bringen neue Türen mit
     private const int MaxNameBytes = 80;
+    private const float BasementHeight = -5f;
 
-    private enum Kind : byte { EnteredEstate = 1, Day = 2, Room = 3, Draft = 4 }
+    private enum Kind : byte { EnteredEstate = 1, Room = 3, Draft = 4 }
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -35,16 +36,25 @@ internal sealed class RoomSync
     private int _ownDraft, _peerDraft; // Feld der offenen Raumauswahl, 0: keine
     private bool _inEstate;
     private int _seenRooms;
-    private int _day; // 0: noch keinem Tag zugeordnet
-    private bool _dayFromHost;
+    private readonly DaySync _daySync;
+    private int _day => _daySync.Day;
+    private readonly Dictionary<int, float> _builtAt = new();
+    private readonly HashSet<int> _peerTiles = new(), _firstTiles = new(); // Räume des Mitspielers und die vom Morgen
+    private float _dayRunningAt; // 0: Das Spiel bereitet den Tag noch vor
+
+    /// <summary>Der Mitspieler hat das gemeinsame Anwesen betreten.</summary>
+    public event Action PeerEntered;
+    /// <summary>Ein Raum steht. Zweiter Wert: Der Mitspieler bestimmt seinen Inhalt.</summary>
+    public event Action<Room, bool> RoomBuilt;
 
     /// <summary>Hinweis für den Spieler, wenn die Häuser nicht mehr übereinstimmen.</summary>
     public string Problem { get; private set; } = "";
     /// <summary>Der Mitspieler wählt gerade einen Raum aus.</summary>
     public bool PeerIsDrafting => _peerDraft != 0;
 
-    public RoomSync(SteamSession session, MelonLogger.Instance log)
+    public RoomSync(SteamSession session, DaySync daySync, MelonLogger.Instance log)
     {
+        _daySync = daySync;
         _session = session;
         _log = log;
         _session.GameMessageReceived += OnMessage;
@@ -57,42 +67,52 @@ internal sealed class RoomSync
         _inEstate = inEstate;
         _rooms.Clear();
         _queue.Clear();
+        _builtAt.Clear();
+        _peerTiles.Clear();
+        _firstTiles.Clear();
         _building = null;
         _seenRooms = 0;
+        _dayRunningAt = 0f;
         _ownDraft = _peerDraft = 0;
         _doors.Forget();
         Problem = "";
-        _day = 0;
-        _dayFromHost = false;
         _nextBuild = Time.realtimeSinceStartup + BuildInterval;
         Announce();
     }
 
-    /// <summary>Host: Tag und Räume schicken. Gast: danach fragen.</summary>
+    /// <summary>Beide Seiten melden sich an und bekommen daraufhin alles, was der andere schon hat.</summary>
     private void Announce()
     {
         _peerDraft = 0;
         _doors.Block(0);
-        if (!_inEstate || !_session.IsLinked) return;
-        if (_session.IsRunningAsGuest)
-        {
-            if (!_dayFromHost) _day = 0;
-            _session.SendGameMessage(new[] { (byte)Kind.EnteredEstate });
-            return;
-        }
-
-        if (_day == 0 || _dayFromHost) _day = new System.Random().Next(1, int.MaxValue);
-        _dayFromHost = false;
-        SendDay();
-    }
-
-    private void SendDay()
-    {
+        if (!_inEstate || !_session.IsLinked || _day == 0) return;
         var message = new byte[5];
-        message[0] = (byte)Kind.Day;
+        message[0] = (byte)Kind.EnteredEstate;
         BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _day);
         _session.SendGameMessage(message);
-        SendAllRooms();
+    }
+
+    /// <summary>Feld 1 bis 45, sonst 0. Der Keller liegt unter dem Haus und zählt nicht dazu.</summary>
+    public static int TileAt(Vector3 position)
+    {
+        var grid = GridManager.Instance;
+        if (grid == null || position.y < BasementHeight) return 0;
+        var cell = grid.CalculateCell(position);
+        int x = Mathf.RoundToInt(cell.x), y = Mathf.RoundToInt(cell.y);
+        return x is < 0 or >= RoomPlacement.Columns || y is < 0 or >= RoomPlacement.Ranks ? 0 : y * RoomPlacement.Columns + x + 1;
+    }
+
+    /// <summary>Bestimmt der Mitspieler, was an dieser Stelle liegt? Was schon am Morgen da ist, bestimmt der Host.</summary>
+    public bool IsPeers(int tile)
+    {
+        if (tile != 0 && (_peerTiles.Contains(tile) || _building?.Tile == tile)) return true;
+        return _daySync.FollowsHost && (tile == 0 || _dayRunningAt == 0f || _firstTiles.Contains(tile));
+    }
+
+    public float SecondsSinceBuilt(int tile)
+    {
+        if (tile != 0 && _building?.Tile == tile || _dayRunningAt == 0f) return 0f;
+        return Time.realtimeSinceStartup - (tile != 0 && _builtAt.TryGetValue(tile, out var at) ? at : _dayRunningAt);
     }
 
     private void SendAllRooms()
@@ -142,15 +162,14 @@ internal sealed class RoomSync
 
     private void OnMessage(byte[] data)
     {
-        if (!_inEstate) return; // beim Betreten des Anwesens wird alles neu geschickt
+        if (!_inEstate || data[0] > (byte)Kind.Draft) return; // beim Betreten des Anwesens wird alles neu geschickt
         switch ((Kind)data[0])
         {
-            case Kind.EnteredEstate when data.Length == 1 && !_session.IsRunningAsGuest:
-                SendDay();
-                return;
-
-            case Kind.Day when data.Length == 5:
-                if (_session.IsRunningAsGuest) OnDay(BitConverter.ToInt32(data, 1)); // im Solo-Modus ist es der eigene
+            case Kind.EnteredEstate when data.Length == 5:
+                if (BitConverter.ToInt32(data, 1) != _day || _day == 0 || _session.IsSolo) return;
+                _log.Msg("Mitspieler ist im selben Tag.");
+                SendAllRooms();
+                PeerEntered?.Invoke();
                 return;
 
             case Kind.Room when TryDecode(data, out var day, out var room):
@@ -174,22 +193,6 @@ internal sealed class RoomSync
         }
     }
 
-    private void OnDay(int day)
-    {
-        if (day == 0) return;
-        if (_day != 0 && _day != day && _rooms.Count > 0)
-        {
-            Problem = "Der Host hat einen neuen Tag begonnen. Beende auch deinen Tag, damit ihr wieder dasselbe Haus habt.";
-            _log.Warning("Der Host ist in einem anderen Tag, Räume werden nicht mehr abgeglichen.");
-            return;
-        }
-
-        if (_day != day) _log.Msg("Räume werden mit dem Host abgeglichen.");
-        _day = day;
-        _dayFromHost = true;
-        SendAllRooms();
-    }
-
     /// <summary>Neue Räume stehen am Ende der Raumliste des Spiels.</summary>
     private void FindNewRooms()
     {
@@ -199,8 +202,11 @@ internal sealed class RoomSync
         if (list == null || list.Count == _seenRooms) return;
         for (; _seenRooms < list.Count; _seenRooms++)
         {
-            var cell = grid.CalculateCell(list[_seenRooms].transform.position);
-            OnBuilt(list[_seenRooms].name, Mathf.RoundToInt(cell.y) * RoomPlacement.Columns + Mathf.RoundToInt(cell.x) + 1);
+            var room = list[_seenRooms];
+            var tile = TileAt(room.transform.position);
+            _builtAt[tile] = Time.realtimeSinceStartup;
+            OnBuilt(room.name, tile);
+            RoomBuilt?.Invoke(room, IsPeers(tile));
         }
         _seenRooms = list.Count;
     }
@@ -211,6 +217,7 @@ internal sealed class RoomSync
         _nextBuild = Time.realtimeSinceStartup + BuildInterval;
         if (!room.IsValid || room.Tile != tile)
         {
+            _firstTiles.Add(tile);
             _log.Msg($"Raum ohne Auswahl aufgestellt, wird nicht abgeglichen: {name}, Feld {tile}"); // etwa die Eingangshalle
             return;
         }
@@ -218,6 +225,7 @@ internal sealed class RoomSync
         _rooms[room.Tile] = room;
         if (_building?.Tile == room.Tile)
         {
+            _peerTiles.Add(room.Tile);
             _building = null;
             _log.Msg($"Raum des Mitspielers gebaut: {room}");
             return;
@@ -232,6 +240,7 @@ internal sealed class RoomSync
         if (!_inEstate) return;
         FindNewRooms();
         var now = Time.realtimeSinceStartup;
+        if (_dayRunningAt == 0f && RoomBuilder.IsDayRunning) _dayRunningAt = now;
         UpdateDrafts(now);
         if (_building != null && now > _buildDeadline)
         {

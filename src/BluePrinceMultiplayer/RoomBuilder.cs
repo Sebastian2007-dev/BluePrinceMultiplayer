@@ -32,8 +32,11 @@ internal static class RoomBuilder
     private const string BuildState = "Floor Plan 1 "; // Leerzeichen stammt aus dem Spiel
     private const string DiscardMethod = "Record_DiscardedRoom";
 
+    /// <summary>Das Spiel hat den Tag fertig vorbereitet.</summary>
+    public static bool IsDayRunning => Find(DayObject)?.ActiveStateName == DayRunningState;
+
     /// <summary>Der Tag läuft und es ist keine Raumauswahl offen.</summary>
-    public static bool IsReady => Find(DayObject)?.ActiveStateName == DayRunningState && Find(PlanObject)?.ActiveStateName == IdleState;
+    public static bool IsReady => IsDayRunning && Find(PlanObject)?.ActiveStateName == IdleState;
 
     /// <summary>Feld, für das gerade ein Raum ausgewählt wird, sonst 0.</summary>
     public static int DraftTile
