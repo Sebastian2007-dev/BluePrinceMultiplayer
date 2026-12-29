@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.0.10";
+    public const string Version = "0.0.11";
 }
 
 /// <summary>Phase-0-Testmod: verändert keinen Spielzustand. Bedienung über das Fenster im Hauptmenü.</summary>
@@ -21,6 +21,7 @@ public sealed class Mod : MelonMod
     private const KeyCode WindowKey = KeyCode.F8;
     private const KeyCode DemoKey = KeyCode.F7;
     private const KeyCode DemoNextKey = KeyCode.F6;
+    private const KeyCode ObserverKey = KeyCode.F10;
 
     private readonly SteamProbe _steam = new();
     private LobbyTest _lobbyTest;
@@ -65,6 +66,7 @@ public sealed class Mod : MelonMod
         if (Input.GetKeyDown(WindowKey)) _window.Visible = !_window.Visible;
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
+        if (Input.GetKeyDown(ObserverKey) && !_inMainMenu) RoomObserver.Toggle(HarmonyInstance, LoggerInstance);
         if (Input.GetKeyDown(KeyCode.PageUp)) _demo.Resize(1);
         if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
         _lobbyTest.Update();

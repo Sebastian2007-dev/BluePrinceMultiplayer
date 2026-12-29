@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.0.10</Version>
+    <Version>0.0.11</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <Reference Include="$(MelonDir)\MelonLoader.dll" Private="false" />
+    <Reference Include="$(MelonDir)\0Harmony.dll" Private="false" />
     <Reference Include="$(MelonDir)\Il2CppInterop.Runtime.dll" Private="false" />
     <Reference Include="$(MelonDir)\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(InteropDir)\Il2Cppmscorlib.dll" Private="false" />

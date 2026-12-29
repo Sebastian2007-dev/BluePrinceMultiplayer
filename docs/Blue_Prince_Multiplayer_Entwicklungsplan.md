@@ -102,6 +102,20 @@ Positionsübertragung mit Testmod 0.0.9 (29.12.2026, ein Rechner, Solo-Modus):
 
 Test zu zweit mit 0.0.9 (29.12.2026, zwei Steam-Konten): Verbindung direkt statt über das Relay, 100/100 Pings, Antwortzeit im Mittel 17 ms, Steam-Ping 0 ms. Der Host sah den Gast gut zwei Minuten lang im Anwesen, ohne Fehler im Log, etwa 17 Positionen pro Sekunde. Der Ping spricht für dasselbe Heimnetz; Relay, größere Laufzeiten und Paketverluste sind weiter ungeprüft. Solange die Räume nicht synchronisiert sind, passt die Umgebung nur in gemeinsamen Bereichen wie der Eingangshalle.
 
+Raumauswahl und Platzierung, mitgeschrieben mit Testmod 0.0.11 (29.12.2026, eine Tür der Eingangshalle, Den gewählt):
+
+| Schritt | Befund |
+|---|---|
+| Raster | `GridManager`: 5 × 9 Zellen, Raumgröße 10; Eingangshalle in Zelle 2/0, Vorzimmer (`Antechamber`) in 2/8 |
+| Tür anklicken | `RoomDraftHelper.StartRedraft` und `StartDraft`, danach die FSM `MASTER PICKER - OVERRIDE` |
+| Drei Räume ziehen | je Platz `RoomDraftContext.PickRoomFromSlot`; ein Aufruf ohne Ergebnis, dann einer mit Raum. Alles im selben Bild |
+| Anzeige | dieselben drei Räume, aber in anderer Reihenfolge als gezogen (FSM-Zustand `The Shuffle 2`); vermutlich legt `T Rotator` bzw. `Dead End Rotator` die Drehung fest |
+| Platzieren | Raum kommt aus einem Objekt-Pool (`Room Spawn Pools`), nicht über `BP_LoadRoom`; `GridManager.AutoRegisterRoom` meldet zuletzt Raum, Zelle und endgültige Drehung (Den: Zelle 3/0, 180 Grad) |
+| Folgen | FSM `PLAN MANAGEMENT` öffnet die Tür, zählt Räume und Kategorien und nimmt den Raum aus dem Vorrat |
+| Gegenstände | werden erst danach vom Raum selbst zufällig erzeugt (`_Pickup Items`), müssen also getrennt vom Raum abgeglichen werden |
+
+Der Beobachter (F10 im Anwesen) schreibt nach `UserData\BluePrinceMultiplayer-raeume.log` und greift nicht ein. Nicht beobachtet sind bisher neu gezogene Pläne, Räume mit Edelsteinkosten, verschlossene Türen und Außenräume.
+
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
@@ -544,7 +558,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Remote-Figur über die Steam-Verbindung steuern (solo als verzögertes Echo der eigenen Bewegung geprüft).
 - [x] Anzeige des Mitspielers mit zweitem Spieler testen (Host-Seite per Log und Bild, Gast-Seite vom Tester bestätigt).
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).
-- [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.
+- [x] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten (ein einfacher Fall, F10 im Anwesen).
+- [ ] Einen Raum testweise selbst platzieren, ohne Auswahlmenü.
 - [ ] Einzelne hostbestätigte Raumplatzierung in zwei Instanzen vergleichen.
 - [ ] Schritt-/Inventarzustand und Save-Pfade identifizieren.
 - [ ] Gast-Speicherung an einem isolierten Beispiel unterbinden und Regression prüfen.
