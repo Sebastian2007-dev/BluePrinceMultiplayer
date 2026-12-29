@@ -62,6 +62,17 @@ Lobby-Test mit Testmod 0.0.2 (29.12.2026, ein Steam-Konto, im Hauptmenü):
 
 Damit ist noch nicht belegt, dass ein zweites Konto beitreten kann und Daten per P2P bzw. über das Relay fließen.
 
+Verbindungstest mit Testmod 0.0.3 (29.12.2026, ein Rechner, im Hauptmenü):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Solo: Listen-Socket, Verbindung, Annahme | erfolgreich, Statusereignisse kommen über den `CallbackDispatcher` an |
+| Solo: Nachrichten hin und zurück | 50/50 zuverlässig, 50/50 unzuverlässig |
+| Host: Lobby und Listen-Socket öffnen und schließen | erfolgreich |
+| Gast mit ungültiger Lobby-ID | wird sauber abgewiesen |
+
+Der Solo-Modus läuft lokal im selben Prozess. Er sagt nichts über Relay, NAT, Latenz oder den Beitritt eines zweiten Kontos aus. Ablauf für den Test zu zweit: [Verbindungstest](Verbindungstest.md).
+
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
@@ -489,7 +500,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Testmod im Spiel laden und Log prüfen, einschließlich Steam-Status zur Laufzeit.
 - [x] Lobby-Test für einen Account einbauen (Taste F9: private Lobby erstellen, lesen, verlassen; Relay-Status).
 - [x] Lobby-Test im Spiel ausführen und Ergebnis dokumentieren.
-- [ ] Beitritt, Einladung und P2P-Verbindung mit zweitem Steam-Konto prototypisieren.
+- [x] Verbindungstest (Host, Gast, Solo) einbauen und solo prüfen.
+- [ ] Beitritt per Lobby-ID und P2P-Verbindung mit zweitem Steam-Konto testen.
+- [ ] Beitritt über Steam-Einladung prototypisieren.
 - [ ] P2P über zwei unterschiedliche Internetanschlüsse ohne Portweiterleitung überprüfen.
 - [ ] Remote-Figur mit Namen und unabhängigem Transform darstellen.
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.

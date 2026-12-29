@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using Il2CppSteamworks;
 using MelonLoader;
 using UnityEngine;
@@ -13,7 +12,7 @@ namespace BluePrinceMultiplayer;
 internal sealed class LobbyTest
 {
     private const int MaxMembers = 4;
-    private const string VersionKey = "bpmp_version";
+    private const string VersionKey = SteamLobby.VersionKey;
     private const float CreateTimeout = 20f;
     private const float InspectDelay = 1f;
     private const float RelayTimeout = 30f;
@@ -26,7 +25,7 @@ internal sealed class LobbyTest
     private CSteamID _lobby;
     private bool _lobbyOk;
     private int _run;
-    private LobbyCreatedResult _pending; // hält das Objekt am Leben, bis Steam antwortet
+    private SteamCallResult _pending; // hält das Objekt am Leben, bis Steam antwortet
     private ESteamNetworkingAvailability _lastRelay;
 
     public LobbyTest(MelonLogger.Instance log) => _log = log;
@@ -49,12 +48,16 @@ internal sealed class LobbyTest
 
             _log.Msg("=== Lobby-Test gestartet ===");
             _lobbyOk = false;
-            LobbyCreatedResult.EnsureRegistered();
+            SteamCallResult.EnsureRegistered();
             SteamNetworkingUtils.InitRelayNetworkAccess();
 
             var run = ++_run;
             var call = SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypePrivate, MaxMembers);
-            _pending = LobbyCreatedResult.Listen(call, (result, id) => OnCreated(run, result, id));
+            _pending = SteamCallResult.Listen<LobbyCreated_t>(call, p =>
+            {
+                SteamLobby.ReadCreated(p, out var result, out var id);
+                OnCreated(run, result, id);
+            });
             Enter(Step.Creating);
         }
         catch (Exception e)
@@ -154,7 +157,7 @@ internal sealed class LobbyTest
 
     private void CheckRelay(float elapsed)
     {
-        var status = GetRelayStatus();
+        var status = SteamNative.GetRelayStatus();
         if (status != _lastRelay)
         {
             _lastRelay = status;
@@ -181,15 +184,4 @@ internal sealed class LobbyTest
         try { LeaveLobby(); }
         catch (Exception leave) { _log.Error($"Lobby konnte nicht verlassen werden: {leave.Message}"); }
     }
-
-    // Direkt statt über den Wrapper: dessen Statusstruktur enthält ein Array und ist als out-Parameter
-    // über Il2CppInterop unzuverlässig. Steam erlaubt hier ausdrücklich NULL für die Details.
-    private static ESteamNetworkingAvailability GetRelayStatus() =>
-        (ESteamNetworkingAvailability)GetRelayNetworkStatus(GetNetworkingUtils(), IntPtr.Zero);
-
-    [DllImport("steam_api64", EntryPoint = "SteamAPI_SteamNetworkingUtils_SteamAPI_v004", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr GetNetworkingUtils();
-
-    [DllImport("steam_api64", EntryPoint = "SteamAPI_ISteamNetworkingUtils_GetRelayNetworkStatus", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int GetRelayNetworkStatus(IntPtr self, IntPtr details);
 }
