@@ -20,7 +20,7 @@ internal sealed class RemoteAvatar
     private const float TeleportDistance = 6f;
     private const float MeasureDelay = 0.3f;
     private const float FallbackWalkSpeed = 2.5f;
-    private const float EyeLevel = 1.83f; // Augenhöhe der Figur in Metern, im Spiel nach Augenmaß bestimmt; die eigene Kamera liegt bei 1,68
+    private const float EyeLevel = 1.68f; // Augenhöhe in Metern wie die Kamera des Spiels, damit alle Spieler gleich groß sind
     private static readonly string[] EyeBones = { "DEF-eye.L", "DEF-eye.R" };
     private static readonly string[] ToeBones = { "DEF-toe.L_end", "DEF-toe.R_end" };
     private const float HideRadius = 0.6f;
