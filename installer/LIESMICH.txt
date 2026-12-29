@@ -8,7 +8,9 @@
    Das schwarze Textfenster gehört dazu.
 5. Warten, bis dein Mitspieler dich über Steam einlädt, und die
    Einladung annehmen. Das Spiel muss dabei schon laufen.
-6. Wenn "Geschafft!" erscheint: "Ergebnis kopieren" und ihm schicken.
+6. Wenn "Verbunden" erscheint: "Ergebnis kopieren" und ihm schicken.
+7. Beide laden im Hauptmenü ihren eigenen Spielstand. Im Anwesen
+   seht ihr euch als Figur. Räume und Gegenstände sind noch getrennt.
 
 Die Installation lädt MelonLoader 0.7.3 von der offiziellen Seite
 (github.com/LavaGang/MelonLoader) und kopiert den Mod in den Spielordner.

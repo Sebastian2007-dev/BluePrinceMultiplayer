@@ -1,6 +1,6 @@
 # Verbindungstest zu zweit
 
-Wir testen, ob zwei Spiele über Steam Daten austauschen können. Zusammen spielen geht damit noch nicht. Der Test läuft im Hauptmenü, es wird kein Spielstand geladen.
+Wir testen, ob sich zwei Spiele über Steam verbinden und ob ihr euch im Anwesen als Figur seht. Räume, Gegenstände und Fortschritt sind noch nicht gemeinsam: Jeder spielt seinen eigenen Spielstand, und der andere kann durch Wände laufen, wenn seine Räume anders liegen.
 
 ## Einmal einrichten (Mitspieler)
 
@@ -25,7 +25,13 @@ Beide starten das Spiel über Steam und warten auf das Hauptmenü. Rechts oben e
 **Mitspieler**
 
 1. Das Spiel muss schon laufen. Dann die Einladung in Steam annehmen. Der Rest passiert von selbst.
-2. Nach etwa 15 Sekunden steht im Fenster „Geschafft!“ oder was nicht geklappt hat.
+2. Nach etwa 15 Sekunden steht im Fenster „Verbunden mit …“ oder was nicht geklappt hat.
 3. „Ergebnis kopieren“ anklicken und dem Host schicken.
+
+**Danach beide**
+
+1. Vorher den Spielstand sichern, dann im Hauptmenü auf „Continue“ klicken.
+2. In der Eingangshalle aufeinander warten. Unten links steht, ob die Verbindung noch besteht.
+3. Herumlaufen und darauf achten: Steht die Figur an der richtigen Stelle? Ruckelt sie? Stimmt der Name?
 
 **Wenn die Einladung nicht funktioniert:** Der Host klickt „Lobby-ID kopieren“ und schickt die Zahl. Der Mitspieler kopiert sie und klickt im Spiel „Beitreten“.

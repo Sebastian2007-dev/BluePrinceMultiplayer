@@ -21,7 +21,7 @@ internal sealed class MainMenuWindow
     private static readonly Color Text = new(0.93f, 0.95f, 0.98f, 1f);
     private static readonly Color Muted = new(0.66f, 0.73f, 0.82f, 1f);
 
-    private readonly ConnectionTest _connection;
+    private readonly SteamSession _session;
     private readonly LobbyTest _lobby;
 
     private GUIStyle _title, _text, _small, _button;
@@ -32,9 +32,9 @@ internal sealed class MainMenuWindow
     private float _nextClipboardCheck;
     private string _copied = "";
 
-    public MainMenuWindow(ConnectionTest connection, LobbyTest lobby)
+    public MainMenuWindow(SteamSession connection, LobbyTest lobby)
     {
-        _connection = connection;
+        _session = connection;
         _lobby = lobby;
     }
 
@@ -57,15 +57,15 @@ internal sealed class MainMenuWindow
             _y = Margin + Pad;
 
             Line(x, "Blue Prince Multiplayer", _title, Text);
-            Line(x, "Testversion " + ModInfo.Version + ". Wir testen nur die Verbindung, zusammen spielen geht noch nicht.", _small, Muted);
+            Line(x, "Testversion " + ModInfo.Version + ". Ihr könnt euch im Anwesen sehen. Räume und Gegenstände sind noch nicht gemeinsam.", _small, Muted);
             _y += Gap;
 
             if (!steamReady) Line(x, "Warte auf Steam ...", _text, Text);
-            else if (_connection.IsRunning || _connection.Status.Length > 0) DrawSession(x);
+            else if (_session.IsRunning || _session.Status.Length > 0) DrawSession(x);
             else DrawStart(x);
 
             _y += Gap;
-            if (steamReady && !_connection.IsRunning) DrawDeveloper(x);
+            if (steamReady && !_session.IsRunning) DrawDeveloper(x);
             Line(x, "F8 blendet dieses Fenster ein und aus.", _small, Muted);
             // Höhe folgt dem Inhalt; wirkt ab dem nächsten Zeichnen.
             _height = _y + Pad - Margin;
@@ -87,7 +87,7 @@ internal sealed class MainMenuWindow
         CheckClipboard();
         if (_clipboardLobby != 0)
         {
-            if (Button(x, "Beitreten", Primary)) _connection.StartGuest(_clipboardLobby);
+            if (Button(x, "Beitreten", Primary)) _session.StartGuest(_clipboardLobby);
         }
         else
         {
@@ -96,38 +96,38 @@ internal sealed class MainMenuWindow
 
         _y += Gap;
         Line(x, "Willst du jemanden einladen?", _text, Text);
-        if (Button(x, "Lobby erstellen", Primary)) _connection.StartHost();
+        if (Button(x, "Lobby erstellen", Primary)) _session.StartHost();
     }
 
     private void DrawSession(float x)
     {
-        var color = _connection.Success switch { true => Good, false => Bad, _ => Text };
-        Line(x, _connection.Status, _text, color);
+        var color = _session.Success switch { true => Good, false => Bad, _ => Text };
+        Line(x, _session.Status, _text, color);
 
-        if (_connection.IsRunning && !_connection.IsHost)
+        if (_session.IsRunning && !_session.IsHost && !_session.IsLinked)
         {
             Fill(new Rect(x + Pad, _y, Width - 2 * Pad, 10f), Secondary);
-            Fill(new Rect(x + Pad, _y, (Width - 2 * Pad) * Mathf.Clamp01(_connection.Progress), 10f), Primary);
+            Fill(new Rect(x + Pad, _y, (Width - 2 * Pad) * Mathf.Clamp01(_session.Progress), 10f), Primary);
             _y += 10f + Gap;
         }
 
-        if (_connection.IsHost && _connection.LobbyId != 0)
+        if (_session.IsHost && _session.LobbyId != 0)
         {
-            if (Button(x, "Freund über Steam einladen", Primary)) _connection.InviteFriend();
-            var id = _connection.LobbyId.ToString();
+            if (Button(x, "Freund über Steam einladen", Primary)) _session.InviteFriend();
+            var id = _session.LobbyId.ToString();
             if (Button(x, _copied == id ? "Lobby-ID kopiert" : "Lobby-ID kopieren", Secondary)) Copy(id);
         }
 
-        var report = _connection.Report;
+        var report = _session.Report;
         if (report.Length > 0 && Button(x, _copied == report ? "Ergebnis kopiert" : "Ergebnis kopieren", Secondary)) Copy(report);
 
-        if (_connection.IsRunning)
+        if (_session.IsRunning)
         {
-            if (Button(x, _connection.IsHost ? "Lobby schließen" : "Abbrechen", Secondary)) _connection.Stop("durch Benutzer");
+            if (Button(x, _session.IsHost ? "Lobby schließen" : _session.IsLinked ? "Verbindung trennen" : "Abbrechen", Secondary)) _session.Stop("durch Benutzer");
         }
         else if (Button(x, "Zurück", Primary))
         {
-            _connection.Reset();
+            _session.Reset();
         }
     }
 
@@ -136,7 +136,7 @@ internal sealed class MainMenuWindow
         if (Button(x, _developer ? "Entwickler-Tests ausblenden" : "Entwickler-Tests", Secondary)) _developer = !_developer;
         if (!_developer) return;
 
-        if (Button(x, "Verbindung allein testen", Secondary)) _connection.StartSolo();
+        if (Button(x, "Allein testen (Echo)", Secondary)) _session.StartSolo();
         if (Button(x, _lobby.IsRunning ? "Lobby-Test läuft ..." : "Lobby allein testen", Secondary, !_lobby.IsRunning)) _lobby.Start();
         if (_lobby.Summary.Length > 0) Line(x, "Letzter Lobby-Test: " + _lobby.Summary, _small, Muted);
     }
@@ -145,7 +145,7 @@ internal sealed class MainMenuWindow
     {
         if (Time.realtimeSinceStartup < _nextClipboardCheck) return;
         _nextClipboardCheck = Time.realtimeSinceStartup + ClipboardInterval;
-        _clipboardLobby = ConnectionTest.TryParseLobbyId(GUIUtility.systemCopyBuffer, out var id) ? id : 0;
+        _clipboardLobby = SteamSession.TryParseLobbyId(GUIUtility.systemCopyBuffer, out var id) ? id : 0;
     }
 
     private void Copy(string text)

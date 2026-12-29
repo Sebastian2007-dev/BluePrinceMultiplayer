@@ -61,6 +61,9 @@ internal sealed class RemoteAvatar
     }
 
     public bool IsAlive => _root != null;
+    public Vector3 Position => _root.transform.position;
+    /// <summary>Zusätzliche Verzögerung in Sekunden, für das Echo im Solo-Test.</summary>
+    public float ExtraDelay { get; set; }
     /// <summary>Gehtempo, bei dem die Füße nicht rutschen.</summary>
     public float WalkSpeed => _walkSpeed * _size;
     /// <summary>Test: gehen ohne Ortswechsel, negativ = rückwärts.</summary>
@@ -151,13 +154,13 @@ internal sealed class RemoteAvatar
     /// <summary>Das Intro hat zwei Geh-Clips für dasselbe Skelett; der mit der saubereren Schleife gewinnt.</summary>
     private WalkCycle BakeBest(GameObject copy, Animator animator)
     {
-        var best = TryBake(copy, animator, 1);
+        var best = TryBake(copy, animator);
         var original = animator.runtimeAnimatorController;
         foreach (var controller in Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>())
         {
             if (controller.name != OtherController) continue;
             animator.runtimeAnimatorController = controller;
-            var other = TryBake(copy, animator, 2);
+            var other = TryBake(copy, animator);
             animator.runtimeAnimatorController = original;
             if (best == null || other != null && other.Score < best.Score) best = other;
             break;
@@ -165,18 +168,16 @@ internal sealed class RemoteAvatar
         return best ?? throw new InvalidOperationException("Keine Geh-Schleife gefunden.");
     }
 
-    private WalkCycle TryBake(GameObject copy, Animator animator, int number)
+    private WalkCycle TryBake(GameObject copy, Animator animator)
     {
         try
         {
             var samples = ClipSamples.Take(copy, animator);
-            var path = System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, $"BluePrinceMultiplayer-clip{number}.bin");
-            samples.Save(path, copy.GetComponentsInChildren<Transform>(true));
             return WalkCycle.Bake(samples, _log);
         }
         catch (Exception e)
         {
-            _log.Warning($"Clip {number} nicht verwendbar: {e.Message}");
+            _log.Warning($"Geh-Clip nicht verwendbar: {e.Message}");
             return null;
         }
     }
@@ -184,23 +185,22 @@ internal sealed class RemoteAvatar
     /// <summary>Neuer bekannter Zustand. Position ist der Boden unter dem Spieler, yaw die Blickrichtung in Grad.</summary>
     public void Push(float time, Vector3 position, float yaw)
     {
-        if (_snapshots.Count > 0 && Vector3.Distance(_snapshots[^1].Position, position) > TeleportDistance) _snapshots.Clear();
         _snapshots.Add(new Snapshot { Time = time, Position = position, Yaw = yaw });
     }
 
-    /// <summary>In LateUpdate aufrufen.</summary>
+    /// <summary>In LateUpdate aufrufen. now läuft auf derselben Uhr wie die Zeiten aus <see cref="Push"/>.</summary>
     public void Update(float now, float deltaTime, Vector3 camera)
     {
         if (!IsAlive || _snapshots.Count == 0) return;
 
-        Interpolate(now - InterpolationDelay, out var position, out var yaw);
+        Interpolate(now - InterpolationDelay - ExtraDelay, out var position, out var yaw);
         var transform = _root.transform;
         var moved = position - transform.position;
         moved.y = 0f;
         var rotation = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(position, rotation);
 
-        if (_measureAt > 0f && now >= _measureAt) Measure();
+        if (_measureAt > 0f && Time.realtimeSinceStartup >= _measureAt) Measure();
 
         if (deltaTime > 0f && moved.magnitude < TeleportDistance)
         {
@@ -244,6 +244,8 @@ internal sealed class RemoteAvatar
         var a = _snapshots[0];
         var b = _snapshots.Count > 1 ? _snapshots[1] : a;
         var t = b.Time > a.Time ? Mathf.Clamp01((time - a.Time) / (b.Time - a.Time)) : 1f;
+        // Nach einem Ortswechsel springen statt quer durchs Haus gleiten.
+        if (t < 1f && Vector3.Distance(a.Position, b.Position) > TeleportDistance) t = 0f;
         position = Vector3.Lerp(a.Position, b.Position, t);
         yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);
     }

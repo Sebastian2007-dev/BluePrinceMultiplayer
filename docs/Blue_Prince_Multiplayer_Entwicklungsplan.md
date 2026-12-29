@@ -90,6 +90,18 @@ Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod l
 - Der Shader hat keine Einstellung für Culling. Damit man die Innenseiten nicht sieht, wird die Figur ausgeblendet, sobald die Kamera in ihr steckt.
 - Eine Figur kostete im Freien etwa 2 bis 3 von 43 Bildern/s. Offen ist die Leistung mit bis zu sieben Figuren.
 
+Positionsübertragung mit Testmod 0.0.9 (29.12.2026, ein Rechner, Solo-Modus):
+
+| Thema | Befund |
+|---|---|
+| Verbindung | wird im Hauptmenü geprüft und bleibt beim Laden des Anwesens bestehen |
+| Übertragung | Boden-Position, Blickrichtung und Zeitstempel, 21 Bytes, unzuverlässig, höchstens 20-mal pro Sekunde; bei 30 Bildern/s waren es etwa 15 |
+| Anzeige | 0,15 s verzögert und dazwischen interpoliert; ohne Daten verschwindet die Figur nach 3 s |
+| Solo-Echo | Figur wiederholt die eigenen Bewegungen 4 s später; 735 von 736 Positionen waren beim letzten Zählen angekommen |
+| Spielstand | nach dem Test unverändert |
+
+Nicht geprüft sind zwei Rechner, echte Laufzeiten und Paketverluste sowie die Übertragung vom Host zum Gast. Solange die Räume nicht synchronisiert sind, passt die Umgebung nur in gemeinsamen Bereichen wie der Eingangshalle.
+
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
@@ -529,7 +541,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Figur mit Namen als feststehende Vorführung einbauen (F7 im Anwesen startet und beendet, F6 nächster Schritt, Bild auf/ab Größe).
 - [x] Vorführung im Spiel prüfen: Gehen, Stehen, Drehen, Größe, Leistung einer Figur.
 - [ ] Bessere Geh- und Steh-Animationen erstellen.
-- [ ] Remote-Figur über die Steam-Verbindung steuern.
+- [x] Remote-Figur über die Steam-Verbindung steuern (solo als verzögertes Echo der eigenen Bewegung geprüft).
+- [ ] Gegenseitige Anzeige mit zweitem Spieler testen.
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.
 - [ ] Einzelne hostbestätigte Raumplatzierung in zwei Instanzen vergleichen.

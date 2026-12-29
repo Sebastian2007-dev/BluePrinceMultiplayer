@@ -1,4 +1,3 @@
-using System.IO;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using NQ = System.Numerics.Quaternion;
@@ -10,7 +9,6 @@ namespace BluePrinceMultiplayer;
 internal sealed class ClipSamples
 {
     public const float Rate = 30f;
-    private const int FileVersion = 1;
 
     public string Name { get; private set; }
     public int Count { get; private set; }
@@ -71,37 +69,5 @@ internal sealed class ClipSamples
         foreach (var bone in bones)
             if (bone.name == name) return bone;
         throw new System.InvalidOperationException("Knochen fehlt: " + name);
-    }
-
-    /// <summary>Entwicklerhilfe: Rohdaten zur Auswertung außerhalb des Spiels. Nur lokal, nicht weitergeben.</summary>
-    public void Save(string path, Il2CppArrayBase<Transform> bones)
-    {
-        using var writer = new BinaryWriter(File.Create(path));
-        writer.Write(FileVersion);
-        writer.Write(Name);
-        writer.Write(Rate);
-        writer.Write(Count);
-        writer.Write(Bones);
-        for (var b = 0; b < Bones; b++)
-        {
-            writer.Write(bones[b].name);
-            writer.Write(b == 0 ? -1 : IndexOf(bones, bones[b].parent));
-            var scale = bones[b].localScale;
-            writer.Write(scale.x); writer.Write(scale.y); writer.Write(scale.z);
-            for (var s = 0; s < Count; s++)
-            {
-                var p = Positions[b][s];
-                var q = Rotations[b][s];
-                writer.Write(p.X); writer.Write(p.Y); writer.Write(p.Z);
-                writer.Write(q.X); writer.Write(q.Y); writer.Write(q.Z); writer.Write(q.W);
-            }
-        }
-    }
-
-    private static int IndexOf(Il2CppArrayBase<Transform> bones, Transform bone)
-    {
-        for (var i = 0; i < bones.Length; i++)
-            if (bones[i].Pointer == bone.Pointer) return i;
-        return -1;
     }
 }

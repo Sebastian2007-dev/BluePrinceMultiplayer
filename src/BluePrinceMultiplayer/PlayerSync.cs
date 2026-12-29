@@ -1,0 +1,153 @@
+using System;
+using MelonLoader;
+using UnityEngine;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>Schickt die eigene Position an den Mitspieler und zeigt dessen Figur im Anwesen.</summary>
+internal sealed class PlayerSync
+{
+    private const float SendInterval = 1f / 20f;
+    private const float PoseTimeout = 3f;
+    private const float RetryDelay = 5f;
+    private const float EchoSeconds = 4f;
+    private const float ClockDrift = 0.0005f; // je Nachricht; folgt langsam, falls die Laufzeit steigt
+    private const float LogInterval = 10f;
+
+    private readonly MelonLogger.Instance _log;
+    private readonly SteamSession _session;
+    private readonly LocalPlayer _player = new();
+
+    private RemoteAvatar _avatar;
+    private bool _inEstate;
+    private float _nextSend, _nextTry, _nextLog;
+    private float _lastArrival;
+    private int _lastTime;
+    private float _clockOffset;
+    private int _sent, _received;
+    private GUIStyle _style;
+
+    public PlayerSync(SteamSession session, MelonLogger.Instance log)
+    {
+        _session = session;
+        _log = log;
+        _session.PoseReceived += OnPose;
+        _session.LinkChanged += ResetPeer;
+    }
+
+    /// <summary>Beim Szenenwechsel aufrufen: Die alte Figur ist mit der Szene verschwunden.</summary>
+    public void SceneLoaded(bool inEstate)
+    {
+        _inEstate = inEstate;
+        RemoveAvatar();
+    }
+
+    /// <summary>Neue oder beendete Verbindung: Zeitbasis und Figur gehören zum alten Mitspieler.</summary>
+    private void ResetPeer()
+    {
+        _lastTime = int.MinValue;
+        _clockOffset = float.MaxValue;
+        _lastArrival = float.MinValue;
+        _sent = _received = 0;
+        RemoveAvatar();
+    }
+
+    private void OnPose(PlayerPose pose)
+    {
+        // Unzuverlässige Nachrichten können sich überholen.
+        if (pose.Milliseconds <= _lastTime) return;
+        _lastTime = pose.Milliseconds;
+        _received++;
+        _lastArrival = Time.realtimeSinceStartup;
+
+        // Die Uhren beider PCs laufen getrennt. Die schnellste Nachricht bestimmt den Abstand.
+        var time = pose.Milliseconds / 1000f;
+        _clockOffset = Mathf.Min(_clockOffset + ClockDrift, _lastArrival - time);
+        _avatar?.Push(time, pose.Position, pose.Yaw);
+    }
+
+    public void LateUpdate()
+    {
+        if (!_session.IsLinked || !_inEstate) return;
+        var now = Time.realtimeSinceStartup;
+
+        if (_player.Refresh())
+        {
+            if (now >= _nextSend)
+            {
+                _nextSend = now + SendInterval;
+                _session.SendPose(new PlayerPose((int)(now * 1000f), _player.Feet, _player.Yaw));
+                _sent++;
+            }
+            if (_avatar == null && now - _lastArrival < PoseTimeout && now >= _nextTry) CreateAvatar(now);
+        }
+
+        if (_avatar == null) return;
+        if (!_avatar.IsAlive || now - _lastArrival > PoseTimeout)
+        {
+            _log.Msg("Mitspieler sendet keine Position mehr, Figur entfernt.");
+            RemoveAvatar();
+            return;
+        }
+
+        try
+        {
+            if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"Mitspieler-Figur: {e}");
+            _nextTry = now + RetryDelay;
+            RemoveAvatar();
+        }
+
+        if (now < _nextLog || _avatar == null) return;
+        _nextLog = now + LogInterval;
+        _log.Msg($"Positionen: {_sent} gesendet, {_received} empfangen. Eigene {_player.Feet}, Figur {_avatar.Position}");
+    }
+
+    private void CreateAvatar(float now)
+    {
+        _nextTry = now + RetryDelay;
+        try
+        {
+            var name = _session.IsSolo ? $"Echo (vor {EchoSeconds:0} s)" : _session.PeerName;
+            _avatar = new RemoteAvatar(name, _log);
+            if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
+            _log.Msg("Figur des Mitspielers erstellt.");
+        }
+        catch (Exception e)
+        {
+            _log.Error($"Mitspieler-Figur: {e}");
+        }
+    }
+
+    private void RemoveAvatar()
+    {
+        _avatar?.Destroy();
+        _avatar = null;
+    }
+
+    /// <summary>In OnGUI im Anwesen aufrufen.</summary>
+    public void Draw(bool showStatus)
+    {
+        if (_avatar != null && _player.Camera != null) _avatar.DrawName(_player.Camera);
+
+        var text = !_session.IsLinked ? _session.Status
+            : _avatar != null ? $"Verbunden mit {_session.PeerName}"
+            : $"Verbunden mit {_session.PeerName}, aber noch nicht im selben Anwesen zu sehen";
+        if (!showStatus || text.Length == 0 || Event.current.type != EventType.Repaint) return;
+
+        _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerLeft, wordWrap = true };
+        _style.fontSize = Mathf.RoundToInt(Screen.height * 0.017f);
+        _style.normal.textColor = Color.white;
+        var margin = Screen.height * 0.02f;
+        var rect = new Rect(margin, Screen.height * 0.8f - margin, Screen.width * 0.4f, Screen.height * 0.2f);
+        var old = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.8f);
+        GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), text, _style);
+        GUI.color = Color.white;
+        GUI.Label(rect, text, _style);
+        GUI.color = old;
+    }
+}

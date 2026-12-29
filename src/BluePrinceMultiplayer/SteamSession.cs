@@ -7,10 +7,11 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Phase-0-Test der P2P-Verbindung. Der Gast schickt Pings, der Host beantwortet sie.
+/// P2P-Verbindung zu einem Mitspieler. Zuerst prüft der Gast sie mit Pings, die der Host beantwortet.
+/// Danach bleibt sie offen und überträgt die Positionen beider Spieler.
 /// Im Solo-Modus übernimmt ein einzelnes Spiel beide Rollen, dann ohne Lobby.
 /// </summary>
-internal sealed class ConnectionTest
+internal sealed class SteamSession
 {
     private const int VirtualPort = 0;
     private const int LobbySize = 2;
@@ -20,14 +21,17 @@ internal sealed class ConnectionTest
     private const float LobbyTimeout = 20f;
     private const float MemberGrace = 5f;
     private const int MessageSize = 14; // Typ, zuverlässig, Nummer (int), Zeitstempel (long)
+    private const int PoseMessageSize = 1 + PlayerPose.Size;
     private const int MaxMessagesPerPoll = 32;
+    private const int MaxPollsPerFrame = 8; // nach einer Ladepause warten viele Nachrichten
 
     private enum Mode { Off, Solo, Host, Guest }
-    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3 }
+    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4 }
 
     private readonly MelonLogger.Instance _log;
     private readonly IntPtr[] _messages = new IntPtr[MaxMessagesPerPoll];
     private readonly byte[] _buffer = new byte[MessageSize];
+    private readonly byte[] _poseBuffer = new byte[PoseMessageSize];
 
     private SteamCallback _statusCallback;
     private SteamCallback _joinCallback;
@@ -44,11 +48,11 @@ internal sealed class ConnectionTest
     private ulong _candidateId;
     private float _candidateDeadline;
     private int _hostPings;
-    private string _guestName = "";
+    private bool _hostLinked;
 
     // Gastseite
     private uint _guestConnection;
-    private bool _guestConnected;
+    private bool _guestConnected, _guestLinked;
     private float _connectStarted;
     private float _nextPing;
     private int _sent;
@@ -56,11 +60,18 @@ internal sealed class ConnectionTest
     private int _reliablePongs, _unreliablePongs;
     private double _rttSum, _rttMax;
 
-    public ConnectionTest(MelonLogger.Instance log) => _log = log;
+    public SteamSession(MelonLogger.Instance log) => _log = log;
 
     // Anzeige für die Oberfläche
     public bool IsRunning => _mode != Mode.Off;
     public bool IsHost => _mode == Mode.Host;
+    public bool IsSolo => _mode == Mode.Solo;
+    /// <summary>Verbindung geprüft und offen: Positionen werden übertragen.</summary>
+    public bool IsLinked => _guestLinked || _hostLinked;
+    public string PeerName { get; private set; } = "";
+    public event Action<PlayerPose> PoseReceived;
+    /// <summary>Eine Verbindung wurde geprüft oder beendet.</summary>
+    public event Action LinkChanged;
     public ulong LobbyId => _lobby.m_SteamID;
     public string Status { get; private set; } = "";
     /// <summary>null: noch kein Ergebnis.</summary>
@@ -214,6 +225,7 @@ internal sealed class ConnectionTest
 
         Status = "Lobby gefunden, verbinde mit dem Host ...";
         _log.Msg("Lobby beigetreten, verbinde per P2P ...");
+        PeerName = SteamFriends.GetFriendPersonaName(new CSteamID(owner));
         Connect(owner);
     });
 
@@ -323,12 +335,12 @@ internal sealed class ConnectionTest
 
         _hostConnection = connection;
         _hostPings = 0;
-        _guestName = _mode == Mode.Solo ? "Du" : SteamFriends.GetFriendPersonaName(new CSteamID(_candidateId));
+        PeerName = _mode == Mode.Solo ? "dir selbst" : SteamFriends.GetFriendPersonaName(new CSteamID(_candidateId));
         if (_mode == Mode.Host)
         {
             Success = null;
             Report = "";
-            Status = $"{_guestName} ist da. Die Verbindung wird getestet ...";
+            Status = $"{PeerName} ist da. Die Verbindung wird getestet ...";
         }
         _log.Msg("[Host] Mitspieler angenommen.");
     }
@@ -348,17 +360,21 @@ internal sealed class ConnectionTest
         Close(connection, "closed");
         if (incoming)
         {
-            if (connection == _candidate) _candidate = 0;
-            if (connection == _hostConnection) _hostConnection = 0;
             _log.Msg($"[Host] Verbindung beendet (Code {reason}).");
-            if (_mode == Mode.Host && Success == null)
-                Status = "Die Verbindung zum Mitspieler ist abgebrochen. Die Lobby bleibt offen, er kann nochmal beitreten.";
+            if (connection == _candidate) _candidate = 0;
+            if (connection != _hostConnection) return;
+            _hostConnection = 0;
+            SetHostLinked(false);
+            if (_mode != Mode.Host) return;
+            Success = null;
+            Status = $"Die Verbindung zu {PeerName} ist beendet. Deine Lobby bleibt offen, ein neuer Beitritt ist möglich.";
             return;
         }
 
+        var wasLinked = _guestLinked;
         _guestConnection = 0;
         Stop($"Verbindung verloren oder nicht zustande gekommen (Code {reason})",
-            $"Keine Verbindung zum Host (Code {reason}). Prüft, ob der Host seine Lobby noch offen hat, und versucht es nochmal.");
+            wasLinked ? $"Die Verbindung zu {PeerName} ist beendet (Code {reason})." : $"Keine Verbindung zum Host (Code {reason}). Prüft, ob der Host seine Lobby noch offen hat, und versucht es nochmal.");
     }
 
     public void Update()
@@ -377,7 +393,7 @@ internal sealed class ConnectionTest
             CheckCandidate();
             if (_hostConnection != 0) Receive(_hostConnection, OnHostMessage);
             if (_guestConnection != 0) Receive(_guestConnection, OnGuestMessage);
-            if (_guestConnected) UpdateGuest(now);
+            if (_guestConnected && !_guestLinked) UpdateGuest(now);
         }
         catch (Exception e)
         {
@@ -418,12 +434,45 @@ internal sealed class ConnectionTest
 
         Send(_guestConnection, Msg.Done, true, pongs, ok ? 1 : 0);
 
+        if (ok)
+        {
+            Success = true;
+            Status = LinkedStatus;
+            Report = report;
+            _guestLinked = true;
+            _log.Msg("=== Verbindung geprüft, bleibt offen ===");
+            LinkChanged?.Invoke();
+            return;
+        }
+
         // Mit linger, damit die letzte Nachricht noch ankommt.
         SteamNative.CloseConnection(SteamNative.Sockets, _guestConnection, 0, "done", true);
         _guestConnection = 0;
-        Stop(ok ? "ERFOLGREICH" : "FEHLER, Nachrichten fehlen",
-            ok ? "Geschafft! Die Verbindung funktioniert." : "Verbunden, aber es sind Nachrichten verloren gegangen.", ok);
+        Stop("FEHLER, Nachrichten fehlen", "Verbunden, aber es sind Nachrichten verloren gegangen.");
         Report = report;
+    }
+
+    private string LinkedStatus => _mode == Mode.Solo
+        ? "Geschafft! Lade jetzt deinen Spielstand. Im Anwesen macht eine Figur deine Bewegungen nach."
+        : $"Verbunden mit {PeerName}! Ladet jetzt beide euren eigenen Spielstand. Im Anwesen seht ihr euch gegenseitig.";
+
+    private void SetHostLinked(bool linked)
+    {
+        if (_hostLinked == linked) return;
+        _hostLinked = linked;
+        if (_mode != Mode.Solo) LinkChanged?.Invoke();
+    }
+
+    /// <summary>Unzuverlässig: Die nächste Position ersetzt eine verlorene.</summary>
+    public void SendPose(PlayerPose pose)
+    {
+        // Im Solo-Modus sendet nur die Gastseite, die Hostseite empfängt.
+        var connection = _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
+        if (connection == 0) return;
+        _poseBuffer[0] = (byte)Msg.Pose;
+        pose.Write(new Span<byte>(_poseBuffer, 1, PlayerPose.Size));
+        // Fehler nicht melden: Bei einer sterbenden Verbindung kämen sie 20-mal pro Sekunde.
+        SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _poseBuffer, PoseMessageSize, SteamNative.SendUnreliableNoNagle, IntPtr.Zero);
     }
 
     private void OnHostMessage(Msg type, bool reliable, int number, long timestamp)
@@ -437,11 +486,12 @@ internal sealed class ConnectionTest
         {
             var summary = $"{_hostPings}/{PingsPerMode * 2} Pings empfangen, {number} Antworten kamen an";
             _log.Msg($"[Host] Gast ist fertig: {summary}");
+            SetHostLinked(timestamp == 1);
             if (_mode != Mode.Host) return;
             Success = timestamp == 1;
             Status = Success.Value
-                ? $"Geschafft! Die Verbindung zu {_guestName} funktioniert."
-                : $"{_guestName} war verbunden, aber es sind Nachrichten verloren gegangen.";
+                ? LinkedStatus
+                : $"{PeerName} war verbunden, aber es sind Nachrichten verloren gegangen.";
             Report = $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest (Host): {(Success.Value ? "OK" : "FEHLER")}\n{summary}";
         }
     }
@@ -473,20 +523,37 @@ internal sealed class ConnectionTest
 
     private void Receive(uint connection, Action<Msg, bool, int, long> handler)
     {
-        var count = SteamNative.ReceiveMessagesOnConnection(SteamNative.Sockets, connection, _messages, _messages.Length);
+        for (var poll = 0; poll < MaxPollsPerFrame; poll++)
+        {
+            // Ein Handler kann die Verbindung beenden.
+            if (connection != _hostConnection && connection != _guestConnection) return;
+            var count = SteamNative.ReceiveMessagesOnConnection(SteamNative.Sockets, connection, _messages, _messages.Length);
+            if (count <= 0) return;
+            Handle(count, handler);
+        }
+    }
+
+    private void Handle(int count, Action<Msg, bool, int, long> handler)
+    {
         for (var i = 0; i < count; i++)
         {
             var message = _messages[i];
             // SteamNetworkingMessage_t: Datenzeiger bei 0, Größe bei 8.
             var size = Marshal.ReadInt32(message, 8);
-            var valid = size == MessageSize;
-            var data = new byte[MessageSize];
-            if (valid) Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, MessageSize);
+            var valid = size is MessageSize or PoseMessageSize;
+            var data = new byte[valid ? size : 0];
+            if (valid) Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, size);
             SteamNative.ReleaseMessage(message);
 
             if (!valid)
             {
                 _log.Warning($"Nachricht mit falscher Größe verworfen: {size} Bytes");
+                continue;
+            }
+
+            if (size == PoseMessageSize)
+            {
+                if ((Msg)data[0] == Msg.Pose && PlayerPose.TryRead(new ReadOnlySpan<byte>(data, 1, PlayerPose.Size), out var pose)) PoseReceived?.Invoke(pose);
                 continue;
             }
 
@@ -509,7 +576,9 @@ internal sealed class ConnectionTest
         Success = message == null ? null : success;
         Report = message == null ? "" : $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest: {reason}";
         _pendingLobby = null;
-        _guestConnected = false;
+        var wasLinked = IsLinked;
+        _guestConnected = _guestLinked = _hostLinked = false;
+        if (wasLinked) LinkChanged?.Invoke();
 
         var connections = new[] { _guestConnection, _hostConnection, _candidate };
         var socket = _listenSocket;

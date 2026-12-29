@@ -2,7 +2,7 @@
 
 Inoffizieller Koop-Mod für Blue Prince auf Basis von [MelonLoader](https://melonwiki.xyz/). Mehrere Spieler sollen gleichzeitig dasselbe Anwesen erkunden.
 
-**Status:** Phase 0 (Machbarkeit). Es gibt noch keinen Multiplayer, nur einen Testmod, der den Steam-Status und einige Spielobjekte ins Log schreibt. Über ein Fenster im Hauptmenü lassen sich Steam-Lobby und P2P-Verbindung testen ([Anleitung](docs/Verbindungstest.md)). Am Spielstand ändert er nichts.
+**Status:** Phase 0 (Machbarkeit). Der Testmod verbindet zwei Spiele über eine Steam-Lobby und zeigt den Mitspieler als Figur im Anwesen ([Anleitung](docs/Verbindungstest.md)). Bisher ist das nur auf einem Rechner geprüft. Räume, Gegenstände und Fortschritt sind noch nicht gemeinsam, jeder spielt seinen eigenen Spielstand. Der Mod selbst verändert ihn nicht.
 
 - [Spielkonzept](docs/Blue_Prince_Multiplayer_Spielkonzept.md)
 - [Entwicklungsplan](docs/Blue_Prince_Multiplayer_Entwicklungsplan.md)
