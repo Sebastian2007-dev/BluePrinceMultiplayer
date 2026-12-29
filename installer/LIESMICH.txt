@@ -1,0 +1,17 @@
+﻿BLUE PRINCE MULTIPLAYER - TESTVERSION
+
+1. Blue Prince über Steam installieren und einmal normal starten.
+2. Diese ZIP-Datei entpacken: Rechtsklick, "Alle extrahieren".
+3. Doppelklick auf "Installieren.bat". Falls Windows warnt:
+   "Weitere Informationen", dann "Trotzdem ausführen".
+4. Spiel starten. Der erste Start dauert einige Minuten.
+   Das schwarze Textfenster gehört dazu.
+5. Warten, bis dein Mitspieler dich über Steam einlädt, und die
+   Einladung annehmen. Das Spiel muss dabei schon laufen.
+6. Wenn "Geschafft!" erscheint: "Ergebnis kopieren" und ihm schicken.
+
+Die Installation lädt MelonLoader 0.7.3 von der offiziellen Seite
+(github.com/LavaGang/MelonLoader) und kopiert den Mod in den Spielordner.
+
+WIEDER ENTFERNEN: Im Spielordner den Ordner "MelonLoader" und die Datei
+"version.dll" löschen, außerdem "Mods\BluePrinceMultiplayer.dll".

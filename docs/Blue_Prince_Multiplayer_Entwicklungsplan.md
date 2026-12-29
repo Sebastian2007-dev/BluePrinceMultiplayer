@@ -73,6 +73,17 @@ Verbindungstest mit Testmod 0.0.3 (29.12.2026, ein Rechner, im Hauptmenü):
 
 Der Solo-Modus läuft lokal im selben Prozess. Er sagt nichts über Relay, NAT, Latenz oder den Beitritt eines zweiten Kontos aus. Ablauf für den Test zu zweit: [Verbindungstest](Verbindungstest.md).
 
+Spielerfigur (29.12.2026, Spieldateien gelesen, Vorschau im Anwesen geprüft):
+
+| Thema | Befund |
+|---|---|
+| Modell | Simon liegt als 3D-Modell mit Skelett in der Szene `Mount Holly Estate` unter `DAY/Cam Intro 1` |
+| Variante 1 | `Simon from Beyond-Unityblend`: 40.044 Punkte (dazu ein gleich großes Umriss-Mesh), 65 Knochen; blieb in der Vorschau in T-Pose |
+| Variante 2 | `Simon Carrying luggage_Shot_01_Simon_v02`, aufgeteilt in Körper, Kopf, Haare, Augen und Rucksack; rund 128.600 Punkte, 509 Knochen; sieht rundum gut aus und bewegt sich |
+| Animationen | Variante 2: je ein Clip von 10 s für Shot 1 und Shot 2; Variante 1: ein Clip von 24 s; alle ohne Schleife; kein Animationssatz mit Stehen, Gehen und Laufen gefunden |
+
+Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod liefert sie nicht mit. **Wahl für den Prototyp: Variante 2.** Offen sind eine saubere Geh-Schleife aus dem vorhandenen Clip, eine Steh-Pose, die passende Körpergröße und die Leistung bei bis zu sieben Figuren mit je 509 Knochen.
+
 Folgerungen:
 
 - Viele Abläufe lassen sich nicht über einzelne C#-Methoden patchen. Wir brauchen einen Weg, FSM-Zustände und -Variablen zu beobachten und gezielt zu steuern.
@@ -506,7 +517,11 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Steam-Einladung einbauen: Dialog öffnet sich im Spiel, Annahme bei laufendem Spiel ist vorbereitet.
 - [ ] Annahme einer Steam-Einladung mit zweitem Konto testen; Start aus geschlossenem Spiel später.
 - [ ] P2P über zwei unterschiedliche Internetanschlüsse ohne Portweiterleitung überprüfen.
+- [x] Vorschau der Simon-Figuren einbauen (F7 im Anwesen).
+- [x] Vorschau im Spiel prüfen und Figur auswählen.
+- [ ] Geh-Schleife und Steh-Pose für die Figur erstellen.
 - [ ] Remote-Figur mit Namen und unabhängigem Transform darstellen.
+- [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).
 - [ ] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten.
 - [ ] Einzelne hostbestätigte Raumplatzierung in zwei Instanzen vergleichen.
 - [ ] Schritt-/Inventarzustand und Save-Pfade identifizieren.

@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.0.4";
+    public const string Version = "0.0.5";
 }
 
 /// <summary>Phase-0-Testmod: verändert keinen Spielzustand. Bedienung über das Fenster im Hauptmenü.</summary>
@@ -18,11 +18,13 @@ public sealed class Mod : MelonMod
     private const float SceneProbeDelay = 3f;
     private const string MainMenuScene = "Main Menu";
     private const KeyCode WindowKey = KeyCode.F8;
+    private const KeyCode SimonKey = KeyCode.F7;
 
     private readonly SteamProbe _steam = new();
     private LobbyTest _lobbyTest;
     private ConnectionTest _connectionTest;
     private MainMenuWindow _window;
+    private SimonPreview _simon;
     private bool _inMainMenu;
     private bool _windowFailed;
     private bool _invitesTried;
@@ -33,6 +35,7 @@ public sealed class Mod : MelonMod
         _lobbyTest = new LobbyTest(LoggerInstance);
         _connectionTest = new ConnectionTest(LoggerInstance);
         _window = new MainMenuWindow(_connectionTest, _lobbyTest);
+        _simon = new SimonPreview(LoggerInstance);
         LoggerInstance.Msg($"Testmod {ModInfo.Version} geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
     }
 
@@ -54,6 +57,8 @@ public sealed class Mod : MelonMod
         }
 
         if (Input.GetKeyDown(WindowKey)) _window.Visible = !_window.Visible;
+        if (Input.GetKeyDown(SimonKey)) _simon.Toggle();
+        _simon.Update();
         _lobbyTest.Update();
         _connectionTest.Update();
 

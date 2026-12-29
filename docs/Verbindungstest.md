@@ -5,9 +5,11 @@ Wir testen, ob zwei Spiele über Steam Daten austauschen können. Zusammen spiel
 ## Einmal einrichten (Mitspieler)
 
 1. Blue Prince über Steam installieren und einmal normal starten.
-2. [MelonLoader](https://github.com/LavaGang/MelonLoader) 0.7.3 für Blue Prince installieren.
-3. Das Spiel starten und warten. Der erste Start mit MelonLoader dauert deutlich länger. Danach wieder beenden.
-4. Die Datei `BluePrinceMultiplayer.dll`, die du vom Host bekommst, in den Ordner `Mods` im Spielverzeichnis legen. Zum Spielverzeichnis: in Steam Rechtsklick auf Blue Prince → Verwalten → Lokale Dateien durchsuchen.
+2. `BluePrinceMultiplayer.zip` vom Host entpacken (Rechtsklick → Alle extrahieren).
+3. `Installieren.bat` doppelklicken. Sie findet das Spiel, lädt MelonLoader 0.7.3 von der offiziellen Seite und installiert den Mod.
+4. Das Spiel starten. Der erste Start dauert einige Minuten.
+
+Der Host baut die ZIP-Datei mit `paket-bauen.bat`, sie liegt danach in `dist`.
 
 Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 
