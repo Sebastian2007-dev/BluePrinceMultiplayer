@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
 }
 
 /// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -33,6 +33,8 @@ public sealed class Mod : MelonMod
     private DaySync _day;
     private ItemSync _items;
     private LockSync _locks;
+    private DraftView _drafts;
+    private IntroSync _intro;
 #if DEV
     private DevCommands _commands;
     private LobbyTest _lobbyTest;
@@ -45,6 +47,7 @@ public sealed class Mod : MelonMod
 
     public override void OnInitializeMelon()
     {
+        LoggerInstance.Msg(ConsoleFix.Apply() ? "Markieren im Konsolenfenster abgeschaltet." : "Konsolenfenster nicht angepasst.");
         _session = new SteamSession(LoggerInstance);
         _demo = new AvatarDemo(LoggerInstance);
         _sync = new PlayerSync(_session, LoggerInstance);
@@ -53,6 +56,8 @@ public sealed class Mod : MelonMod
         _rooms = new RoomSync(_session, _day, LoggerInstance);
         _items = new ItemSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _locks = new LockSync(_session, _rooms, _day, LoggerInstance);
+        _drafts = new DraftView(_session, _day, LoggerInstance);
+        _intro = new IntroSync(_session, _day, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
         _lobbyTest = new LobbyTest(LoggerInstance);
@@ -71,6 +76,8 @@ public sealed class Mod : MelonMod
         _menu.SceneLoaded(_inMainMenu);
         _items.SceneLoaded(sceneName == EstateScene);
         _locks.SceneLoaded(sceneName == EstateScene);
+        _drafts.SceneLoaded(sceneName == EstateScene);
+        _intro.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
@@ -102,6 +109,8 @@ public sealed class Mod : MelonMod
         _rooms.Update();
         _items.Update();
         _locks.Update();
+        _drafts.Update();
+        _intro.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
         {
@@ -132,6 +141,8 @@ public sealed class Mod : MelonMod
                 _session.Replay(System.IO.File.ReadAllLines(System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, args[0])));
                 return true;
             case "gegenstaende": _items.LogItems(); return true;
+            case "auswahlpeer": _drafts.LogOffer(); return true;
+            case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;
             case "hinweis": LoggerInstance.Msg($"Hinweis: '{_day.Notice}' / '{_rooms.Problem}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
             case "ende": Application.Quit(); return true;
@@ -149,12 +160,19 @@ public sealed class Mod : MelonMod
 
     public override void OnGUI()
     {
-        if (_drawFailed || _inMainMenu) return;
+        if (_drawFailed) return;
 
         try
         {
+            if (_inMainMenu)
+            {
+                _day.DrawCover();
+                return;
+            }
             _demo.Draw();
-            _sync.Draw(_showStatus, _day.Notice, _rooms.Problem, _rooms.PeerIsDrafting);
+            _drafts.Draw();
+            var notice = _day.Notice.Length > 0 ? _day.Notice : _rooms.Notice.Length > 0 ? _rooms.Notice : _intro.Notice;
+            _sync.Draw(_showStatus, notice, _rooms.Problem, _rooms.PeerIsDrafting);
         }
         catch (System.Exception e)
         {

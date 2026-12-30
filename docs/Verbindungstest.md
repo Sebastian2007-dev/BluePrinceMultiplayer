@@ -45,9 +45,12 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 
 | Was | So soll es sein |
 |---|---|
+| Start | der Mitspieler sieht nur „Joining …“, keine Moduswahl |
+| Vorspann | läuft bei beiden an derselben Stelle; überspringt ihn der Host, endet er für beide. Der Mitspieler kann ihn nicht selbst überspringen |
 | Figur | steht an der richtigen Stelle, richtiger Name, kein starkes Ruckeln |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn danach |
-| Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht |
+| Zuschauen | während einer auswählt, sieht der andere oben rechts die drei Karten; die Karte unter dem Zeiger ist umrandet |
+| Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht. Klicken beide gleichzeitig, behält der Host die Auswahl; beim anderen schließt sie sich, und er kann weiterlaufen |
 | Gegenstände | gleiche Gegenstände an gleicher Stelle; was einer aufhebt, verschwindet beim anderen |
 | Truhen | öffnet einer eine Truhe, ist sie bei beiden offen, mit demselben Inhalt |
 | Schlösser | dieselben Türen sind verschlossen; was einer aufschließt, ist für beide offen |
@@ -59,7 +62,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 **Bekannte Grenzen**
 
 - Schritte, Schlüssel, Edelsteine, Münzen und Inventar hat jeder für sich.
-- Klicken beide fast gleichzeitig auf dieselbe Tür oder denselben Gegenstand, können sich die Häuser unterscheiden oder beide bekommen ihn.
+- Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Beide ziehen aus ihrem eigenen Vorrat, ein Raum kann also doppelt vorkommen.
 - Nicht abgeglichen werden: Sicherheitstüren, Tresore, Schränke, Erdhaufen beim Graben, Hebel und Rätsel, Außenräume.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.

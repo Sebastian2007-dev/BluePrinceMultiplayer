@@ -12,7 +12,7 @@ internal sealed class PlayerSync
     private const float RetryDelay = 5f;
     private const float EchoSeconds = 4f;
     private const float ClockDrift = 0.0005f; // je Nachricht; folgt langsam, falls die Laufzeit steigt
-    private const float LogInterval = 10f;
+    private const float LogInterval = 60f;
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;

@@ -29,6 +29,10 @@ internal static class RoomBuilder
     private const string DayRunningState = "Wait for Reset"; // vorher bereitet das Spiel den Tag noch vor
     private const string TileTag = "Grid Tile";
     private const string IdleState = "State 1";
+    private const string DraftObject = "DRAFT UI";
+    private const string DraftIdleState = "Listener";
+    private const string DraftOpenState = "Animate In 2"; // bleibt so, bis ein Raum gewählt ist
+    private const string PickState = "State 3"; // wartet auf die Wahl
     private const string BuildState = "Floor Plan 1 "; // Leerzeichen stammt aus dem Spiel
     private const string DiscardMethod = "Record_DiscardedRoom";
 
@@ -36,17 +40,71 @@ internal static class RoomBuilder
     public static bool IsDayRunning => Find(DayObject)?.ActiveStateName == DayRunningState;
 
     /// <summary>Der Tag läuft und es ist keine Raumauswahl offen.</summary>
-    public static bool IsReady => IsDayRunning && Find(PlanObject)?.ActiveStateName == IdleState;
+    public static bool IsReady => IsDayRunning && IsPlanIdle && !IsDraftOpen;
+
+    /// <summary>Gerade wird kein Raum ausgelost, gewählt oder gebaut.</summary>
+    public static bool IsPlanIdle => Find(PlanObject)?.ActiveStateName == IdleState;
+
+    /// <summary>Das Auswahlfenster öffnet sich, steht offen oder schließt sich. Es reagiert früher als die Platzier-FSM.</summary>
+    public static bool IsDraftOpen => Find(DraftObject) is { } window && window.ActiveStateName != DraftIdleState;
+
+    /// <summary>Alle Karten liegen, der Spieler kann wählen. Auch wahr, wenn die Platzier-FSM die Auswahl verpasst hat.</summary>
+    public static bool IsDraftSettled => Find(DraftObject)?.ActiveStateName == DraftOpenState && Find(PlanObject)?.ActiveStateName is PickState or IdleState;
 
     /// <summary>Feld, für das gerade ein Raum ausgewählt wird, sonst 0.</summary>
     public static int DraftTile
     {
         get
         {
-            var plan = Find(PlanObject);
-            if (plan == null || plan.ActiveStateName == IdleState || Find(DayObject)?.ActiveStateName != DayRunningState) return 0;
+            if (IsPlanIdle && !IsDraftOpen || !IsDayRunning) return 0;
             var tile = Find(GridObject)?.FsmVariables.GetFsmInt("Target Tile").Value ?? 0;
             return tile is >= 1 and <= RoomPlacement.Columns * RoomPlacement.Ranks ? tile : 0;
+        }
+    }
+
+    /// <summary>Schließt die eigene Auswahl ohne Wahl. Nur aufrufen, wenn <see cref="IsDraftSettled"/> gilt.</summary>
+    public static void CancelDraft()
+    {
+        Find(PlanObject).Fsm.SetState(IdleState);
+        Find(DraftObject).SendEvent("loop back");
+    }
+
+    /// <summary>Die drei Karten der offenen Auswahl, sonst null.</summary>
+    public static DraftOffer ReadOffer()
+    {
+        var plan = Find(PlanObject);
+        if (plan == null || plan.ActiveStateName != PickState || !IsDraftSettled) return null;
+        var variables = plan.FsmVariables;
+        var cards = new DraftCard[DraftOffer.Count];
+        for (var i = 1; i <= cards.Length; i++)
+        {
+            var engine = variables.FindFsmGameObject($"PLAN{i} - ENGINE")?.Value;
+            var picture = variables.FindFsmTexture($"PLAN{i} - DRAFT")?.Value;
+            var cost = variables.FindFsmInt($"PLAN{i} - GEM COST") ?? variables.FindFsmInt($"PLAN{i} - GEMCOST"); // Schreibweise wechselt im Spiel
+            cards[i - 1] = new DraftCard(engine == null ? "" : engine.name, picture == null ? "" : picture.name,
+                variables.FindFsmString($"PLAN{i} - ROOM NAME")?.Value ?? "", (byte)Mathf.Clamp(cost?.Value ?? 0, 0, 99));
+        }
+        var hovered = 0;
+        for (var i = 1; i <= cards.Length; i++)
+            if (Find("DRAFT PLAN " + i)?.ActiveStateName.StartsWith("Hover") == true) hovered = i;
+        return new DraftOffer(cards, (byte)hovered);
+    }
+
+    /// <summary>Bild einer Karte. Beide Spiele haben dieselben Bilder, deshalb genügt der Name.</summary>
+    public static Texture FindPicture(DraftCard card)
+    {
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        var engine = helper == null ? null : FindEngine(helper, card.Room);
+        return engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Picture);
+    }
+
+    /// <summary>Tür, durch die der zuletzt gezogene Raum gewählt wurde (x und z).</summary>
+    public static Vector2? CurrentDoor
+    {
+        get
+        {
+            var door = Find(PlanObject)?.FsmVariables.GetFsmGameObject("CURRENT DOOR").Value;
+            return door == null ? null : new Vector2(door.transform.position.x, door.transform.position.z);
         }
     }
 
@@ -62,7 +120,7 @@ internal static class RoomBuilder
         if (GridManager.Instance.GetRoom(placement.Column, placement.Rank) != null) return $"tile {placement.Tile} is already taken";
 
         var engine = FindEngine(helper, placement.Room);
-        if (engine == null) return $"Raum '{placement.Room}' unbekannt";
+        if (engine == null) return $"unknown room {placement.Room}";
         var room = engine.GetComponent<PlayMakerFSM>();
         var tile = FindTile(placement.Tile);
         if (tile == null) return $"tile {placement.Tile} not found";
@@ -73,7 +131,7 @@ internal static class RoomBuilder
         target.GetFsmGameObject("TargetTile-Gameobject").Value = tile;
 
         var variables = plan.FsmVariables;
-        variables.GetFsmGameObject("CURRENT DOOR").Value = null; // Türen bleiben zu, bis sie jemand öffnet
+        variables.GetFsmGameObject("CURRENT DOOR").Value = null; // die eigene letzte Tür hat damit nichts zu tun
         variables.GetFsmGameObject("PLAN1 - ENGINE").Value = engine;
         variables.GetFsmString("PLAN1 - ROOM NAME").Value = room.FsmVariables.GetFsmString("ROOM NAME").Value;
         variables.GetFsmInt("PLAN1 - GEM COST").Value = 0;

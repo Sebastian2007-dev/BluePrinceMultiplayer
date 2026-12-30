@@ -596,7 +596,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Hook für Raumauswahl und nachgelagerte Rauminstanziierung beobachten (ein einfacher Fall, F10 im Anwesen).
 - [x] Einen Raum testweise selbst platzieren, ohne Auswahlmenü.
 - [x] Gezogene Räume übertragen und nachbauen, Zielfeld während der Auswahl reservieren (solo geprüft).
-- [ ] Raumabgleich mit zwei Spielern testen.
+- [x] Raumabgleich mit zwei Spielern testen (Räume kamen an; dabei blieb eine Tür zu und der Host eingefroren).
+- [x] Fehler aus dem Test beheben: verpasste Türöffnung, gleichzeitiger Klick auf dieselbe Tür, Hänger durch Klick ins Konsolenfenster (auf einem Rechner geprüft).
+- [x] Gemeinsamer Vorspann, Gast ohne Moduswahl, Zuschauen beim Draften (auf einem Rechner geprüft).
+- [ ] Version 0.3.0 mit zwei Spielern testen.
 - [ ] Reservierungen und Platzierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.

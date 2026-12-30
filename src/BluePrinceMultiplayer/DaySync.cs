@@ -24,6 +24,7 @@ internal sealed class DaySync
     private const int ChunkSize = 30000;
     private const int MaxPacked = 8 * 1024 * 1024;
     private const float TransferTimeout = 30f;
+    private const float CoverTimeout = 45f; // danach lieber das Menü zeigen als ein schwarzes Bild
 
     private enum Kind : byte { State = 10, Request = 11, Info = 12, Chunk = 13 }
     private enum Phase : byte { Menu = 0, Playing = 1, Finished = 2 }
@@ -35,7 +36,8 @@ internal sealed class DaySync
     private Phase _phase, _peerPhase;
     private int _peerDay;
     private bool _inMenu, _inEstate, _released, _startWhenReady;
-    private float _nextCheck;
+    private float _nextCheck, _coverUntil;
+    private GUIStyle _coverStyle;
 
     // Übertragung: Host sendet stückweise, Gast sammelt.
     private byte[] _outgoing;
@@ -68,6 +70,7 @@ internal sealed class DaySync
     {
         _inMenu = inMenu;
         _inEstate = inEstate;
+        if (inEstate) _coverUntil = 0f;
         _released = false;
         Notice = "";
         Day = 0;
@@ -99,6 +102,7 @@ internal sealed class DaySync
             _ready = null;
             _readyDay = 0;
             _startWhenReady = false;
+            _coverUntil = 0f;
             if (_inMenu && GuestSave.Active) LeaveCopy();
             return;
         }
@@ -215,6 +219,7 @@ internal sealed class DaySync
             Notice = "";
             if (!UseReady()) return;
             _startWhenReady = true;
+            _coverUntil = now + CoverTimeout;
             SceneManager.LoadScene(MainMenuScene); // damit das Menü den neuen Stand liest
             return;
         }
@@ -235,6 +240,21 @@ internal sealed class DaySync
         else if (_peerPhase != Phase.Playing) Notice = $"Waiting for {_session.PeerName} to start a profile. Your game will then start automatically.";
         else if (now > _incomingDeadline) { _readyDay = 0; RequestCopy(); }
         else Notice = "Receiving the host's profile ...";
+    }
+
+    /// <summary>In OnGUI im Hauptmenü: verdeckt Menü und Moduswahl, während das Spiel des Gasts von selbst startet.</summary>
+    public void DrawCover()
+    {
+        if (Time.realtimeSinceStartup > _coverUntil || Event.current.type != EventType.Repaint) return;
+        var old = GUI.color;
+        GUI.color = Color.black;
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        _coverStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+        _coverStyle.normal.textColor = Color.white;
+        _coverStyle.fontSize = Mathf.RoundToInt(Screen.height * 0.025f);
+        GUI.Label(new Rect(0f, 0f, Screen.width, Screen.height), $"Joining {_session.PeerName} ...", _coverStyle);
+        GUI.color = old;
     }
 
     /// <summary>Der Host hat gerade ein neues Profil begonnen: Auch der Gast beginnt mit Tag 1.</summary>
