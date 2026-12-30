@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.0";
 }
 
 /// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -35,6 +35,8 @@ public sealed class Mod : MelonMod
     private LockSync _locks;
     private DraftView _drafts;
     private IntroSync _intro;
+    private ProgressSync _progress;
+    private WorldSync _world;
 #if DEV
     private DevCommands _commands;
     private LobbyTest _lobbyTest;
@@ -56,8 +58,10 @@ public sealed class Mod : MelonMod
         _rooms = new RoomSync(_session, _day, LoggerInstance);
         _items = new ItemSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _locks = new LockSync(_session, _rooms, _day, LoggerInstance);
-        _drafts = new DraftView(_session, _day, LoggerInstance);
+        _drafts = new DraftView(_session, _rooms, _day, LoggerInstance);
         _intro = new IntroSync(_session, _day, LoggerInstance);
+        _progress = new ProgressSync(_session, _rooms, _day, LoggerInstance);
+        _world = new WorldSync(_session, _rooms, _day, _items, HarmonyInstance, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
         _lobbyTest = new LobbyTest(LoggerInstance);
@@ -78,6 +82,8 @@ public sealed class Mod : MelonMod
         _locks.SceneLoaded(sceneName == EstateScene);
         _drafts.SceneLoaded(sceneName == EstateScene);
         _intro.SceneLoaded(sceneName == EstateScene);
+        _progress.SceneLoaded(sceneName == EstateScene);
+        _world.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
@@ -111,6 +117,8 @@ public sealed class Mod : MelonMod
         _locks.Update();
         _drafts.Update();
         _intro.Update();
+        _progress.Update();
+        _world.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
         {
@@ -142,6 +150,9 @@ public sealed class Mod : MelonMod
                 return true;
             case "gegenstaende": _items.LogItems(); return true;
             case "auswahlpeer": _drafts.LogOffer(); return true;
+            case "halte": _rooms.TestHold(args); return true;
+            case "vorrat": _rooms.LogPool(); return true;
+            case "interaktionen": _world.LogChains(); return true;
             case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;
             case "hinweis": LoggerInstance.Msg($"Hinweis: '{_day.Notice}' / '{_rooms.Problem}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;

@@ -127,6 +127,10 @@ internal sealed class DevCommands
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
                     if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0]) && fsm.FsmVariables.FindFsmBool(args[1]) is { } flag) flag.Value = args[2] == "1";
                 return true;
+            case "springe": // Ende des Pfads, Zustand
+                foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
+                    if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0])) fsm.Fsm.SetState(args[1]);
+                return true;
             case "ereignis": // Objektname oder Ende des Pfads, FSM-Ereignis
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
                     if (fsm.gameObject.activeInHierarchy && (args[0].Contains('/') ? FsmDump.PathOf(fsm.transform).EndsWith(args[0]) : fsm.gameObject.name == args[0])) fsm.SendEvent(args[1]);

@@ -132,7 +132,7 @@ Räume selbst bauen und abgleichen, geprüft mit 0.0.12 im Solo-Modus (29.12.202
 | Konflikt | bereits belegtes Feld bleibt, wie es ist; Meldung unten links |
 | Spielstand | nach den Tests unverändert, allerdings wurde kein Tag beendet |
 
-Ungeprüft: der Abgleich zwischen zwei echten Spielen samt Tagesnummer, Tagesende, Kartenanzeige, Außenräume. Offen: Der Host bestätigt Reservierungen noch nicht, bei fast gleichzeitigen Klicks können sich die Häuser unterscheiden. Der Raumvorrat ist noch nicht gemeinsam.
+Ungeprüft: der Abgleich zwischen zwei echten Spielen samt Tagesnummer, Tagesende, Kartenanzeige, Außenräume. Gemeinsamer Raumvorrat und Zusage durch den Host folgten mit 0.4.0, siehe unten.
 
 Gemeinsamer Tag, geprüft mit 0.1.0 (29.12.2026). Host und Gast liefen nacheinander auf einem Rechner; die Nachrichten des Hosts wurden aufgezeichnet und dem Gast vorgespielt. Es war also kein Test mit zwei gleichzeitig laufenden Spielen.
 
@@ -147,7 +147,21 @@ Gemeinsamer Tag, geprüft mit 0.1.0 (29.12.2026). Host und Gast liefen nacheinan
 | Truhen | vier Öffnungszustände: aufgeschlossen oder aufgebrochen, am Boden oder erhöht. Den Inhalt würfelt, wer öffnet |
 | Schlösser | Variable `LOCKED` der FSM `Door Code`; alle neun Türen des Starttags stimmten überein |
 
-Ungeprüft mit zwei echten Spielern: alles in dieser Tabelle, dazu gleichzeitige Aktionen, Verbindungsabbrüche mitten in der Übertragung und mehrere Tage am Stück. Nicht abgeglichen werden Sicherheitstüren, Tresore, Schränke, Graben, Hebel, Rätsel und Außenräume. Fortschritt, den nur der Gast erzielt, geht am Tagesende verloren.
+Ungeprüft mit zwei echten Spielern: alles in dieser Tabelle, dazu gleichzeitige Aktionen, Verbindungsabbrüche mitten in der Übertragung und mehrere Tage am Stück.
+
+Raumvorrat, Fortschritt und Interaktionen, geprüft mit 0.4.0 (30.12.2026) auf einem Rechner mit nachgestelltem Mitspieler, als Host und als Gast:
+
+| Thema | Befund |
+|---|---|
+| Raumvorrat | `RoomDraftHelper.IgnoreRoom` hält die Karten des anderen zurück. Mit 160 gesperrten Räumen kamen nur die übrigen. Die erste Auswahl an Tag 1 ist fest vorgegeben und ignoriert das. Gebaute Räume nimmt das Spiel in beiden Häusern selbst heraus |
+| Zusage | Der Gast fragt beim Host für jedes Feld an; bis zur Antwort (höchstens 5 s) nehmen seine Karten keinen Klick an. Bei einer Absage schließt die Auswahl, ebenso wenn eine einmalige Karte inzwischen verbaut ist |
+| Außenraum | Zustand `State 10` der FSM `Standalone Door Code` stellt ihn auf. Der Raumname muss genau stimmen, auch in der Schreibweise |
+| Fortschritt | 543 Variablen von `Global Persitent Manager`, alle 0,5 s verglichen. Ein Fund des Gasts war nach Speichern und Tageswechsel beim Host noch da. Bei gleichzeitigen Änderungen zählt der Host Zahlen zusammen |
+| Interaktionen | Zustände nach einem Ereignis `click` werden aufgezeichnet und beim anderen abgespielt, ohne Kamera, Einfrieren, Fenster und Inventar. Geprüft: Ventil, Tresor, Schließfach, Bankfach, Grabstelle, Mora-Jai-Kasten |
+| Inhalt | Wer öffnet, würfelt. Beim anderen wird das Hinlegen unterdrückt |
+| Abbruch | Trennt sich die Verbindung mitten in einer Aktion, wird das Objekt wieder frei |
+
+Ungeprüft: Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
 Folgerungen:
 
@@ -599,15 +613,16 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Raumabgleich mit zwei Spielern testen (Räume kamen an; dabei blieb eine Tür zu und der Host eingefroren).
 - [x] Fehler aus dem Test beheben: verpasste Türöffnung, gleichzeitiger Klick auf dieselbe Tür, Hänger durch Klick ins Konsolenfenster (auf einem Rechner geprüft).
 - [x] Gemeinsamer Vorspann, Gast ohne Moduswahl, Zuschauen beim Draften (auf einem Rechner geprüft).
-- [ ] Version 0.3.0 mit zwei Spielern testen.
-- [ ] Reservierungen und Platzierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat.
+- [x] Reservierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat, Außenraum (auf einem Rechner geprüft).
+- [ ] Version 0.4.0 mit zwei Spielern testen.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.
 - [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).
 - [x] Gast in einer Kopie des Host-Spielstands spielen lassen, gemeinsames Tagesende (auf einem Rechner geprüft).
 - [x] Gegenstände, Truhen und Türschlösser abgleichen (auf einem Rechner geprüft).
 - [ ] Gemeinsamen Tag mit zwei Spielern testen (Anleitung: `Verbindungstest.md`).
-- [ ] Fortschritt des Gasts zum Host übertragen, Rätsel und übrige Interaktionen abgleichen.
+- [x] Fortschritt des Gasts zum Host übertragen, Rätsel und Interaktionen abgleichen (auf einem Rechner geprüft).
+- [ ] Läden, Werkbank, Labor und Listen im Spielstand abgleichen.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.
 - [ ] Anschließend Protokoll- und State-Modell ausarbeiten, bevor Gameplay-Code großflächig erweitert wird.
 

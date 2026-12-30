@@ -35,16 +35,18 @@ internal sealed class DraftView
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
     private readonly DaySync _day;
+    private readonly RoomSync _rooms;
     private DraftOffer _sent, _shown;
     private readonly Texture[] _pictures = new Texture[DraftOffer.Count];
     private float _nextSend;
     private bool _inEstate;
     private GUIStyle _title, _text;
 
-    public DraftView(SteamSession session, DaySync day, MelonLogger.Instance log)
+    public DraftView(SteamSession session, RoomSync rooms, DaySync day, MelonLogger.Instance log)
     {
         _session = session;
         _day = day;
+        _rooms = rooms;
         _log = log;
         _session.GameMessageReceived += OnMessage;
         _session.LinkChanged += () => _sent = _shown = null;
@@ -90,7 +92,7 @@ internal sealed class DraftView
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || !_inEstate || data.Length < 5 || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        if (data.Length == 5) { _shown = null; return; }
+        if (data.Length == 5) { _shown = null; _rooms.SetPeerOffer(null); return; }
         var old = _shown;
         try
         {
@@ -100,6 +102,7 @@ internal sealed class DraftView
             for (var i = 0; i < cards.Length; i++)
                 cards[i] = new DraftCard(Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), reader.ReadByte());
             _shown = new DraftOffer(cards, hovered);
+            _rooms.SetPeerOffer(_shown);
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {

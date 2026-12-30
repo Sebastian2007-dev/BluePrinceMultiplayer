@@ -22,11 +22,13 @@ internal sealed class Doors
         public PlayMakerFSM Fsm;
         public FsmGameObject Target;
         public Vector3 Position;
+        public bool Outer; // die eine Tür draußen
         public bool Blocked;
         public List<(FsmTransition Click, FsmState Normal, FsmState Wait)> Clicks;
 
         public bool LeadsTo(int tile)
         {
+            if (Outer) return tile == RoomBuilder.OuterTile;
             var target = Target.Value;
             return target != null && target.name == "Tile " + tile;
         }
@@ -45,6 +47,15 @@ internal sealed class Doors
             var target = fsm.FsmVariables.FindFsmGameObject("TargetTile");
             if (target != null) _doors.Add(new Door { Fsm = fsm, Target = target, Position = fsm.transform.position });
         }
+    }
+
+    /// <summary>Mehrfacher Aufruf ist unschädlich.</summary>
+    public void AddOuter(PlayMakerFSM door)
+    {
+        if (door == null) return;
+        foreach (var known in _doors)
+            if (known.Outer && known.Fsm != null) return;
+        _doors.Add(new Door { Fsm = door, Outer = true, Position = door.transform.position });
     }
 
     /// <summary>Gesperrte Türen führen den Klick in ihren Wartezustand zurück. Regelmäßig aufrufen, neue Türen kennen ihr Feld erst später.</summary>
@@ -82,7 +93,7 @@ internal sealed class Doors
             if (trigger == null) continue;
             FsmState wait = null;
             foreach (var other in fsm.FsmStates)
-                if (other.Name == waitName) wait = other;
+                if (other.Name == waitName || waitName == "Wait" && other.Name == "Off") wait = other; // "Off": die Tür draußen
             foreach (var transition in state.Transitions)
             {
                 if (transition.EventName != trigger) continue;
@@ -149,6 +160,10 @@ internal sealed class Doors
     {
         foreach (var door in _doors)
             if (door.Fsm != null && door.Fsm.ActiveStateName is "State Hooper" or "Secret Hooper" or "Library Hooper")
-                door.Fsm.Fsm.SetState("Reset");
+            {
+                if (!door.Outer) { door.Fsm.Fsm.SetState("Reset"); continue; }
+                door.Fsm.Fsm.SetState("Off");
+                Fsms.Find("__SYSTEM/FPS Home", "FPSController - Prince")?.SendEvent("UnFreeze");
+            }
     }
 }

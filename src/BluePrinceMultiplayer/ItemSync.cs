@@ -19,7 +19,7 @@ namespace BluePrinceMultiplayer;
 internal sealed class ItemSync
 {
     private const string PoolName = "Pickup";
-    private const string RoomItems = "_Pickup Items";
+    private const string RoomItems = "Pickup Items";
     private const string TrunkPrefab = "TRUNK";
     private const string TrunkLock = "Trunk Code";
     private const string TrunkContent = "Trunk Code/ItemSpawn";
@@ -91,6 +91,14 @@ internal sealed class ItemSync
         _nextNumber = 0;
     }
 
+    /// <summary>Öffnet hier gerade der Mitspieler etwas? Dann kommt der Inhalt von ihm.</summary>
+    public Func<Transform, bool> OpenedByPeer { get; set; }
+
+    /// <summary>Nummer des Gegenstands, die beide Spiele kennen, sonst 0.</summary>
+    public int IdOf(Transform transform) => _ids.TryGetValue(transform.GetInstanceID(), out var id) ? id : 0;
+
+    public Transform Find(int id) => _items.TryGetValue(id, out var item) ? item.Object : null;
+
     // ---- Eigenes Würfeln unterdrücken
 
     /// <summary>Läuft mitten im Spielcode: Ausnahmen dürfen nicht dorthin gelangen.</summary>
@@ -118,6 +126,7 @@ internal sealed class ItemSync
         if (action.poolName?.Value != PoolName) return false;
         var owner = action.Fsm?.GameObject;
         if (owner == null) return false;
+        if (OpenedByPeer?.Invoke(owner.transform) == true) return true;
         var tile = RoomSync.TileAt(owner.transform.position);
         if (!_rooms.IsPeers(tile)) return false;
         // Truhen, Schränke und Ähnliches öffnet jemand von Hand. Das passiert erst, wenn der Raum steht.
@@ -127,7 +136,7 @@ internal sealed class ItemSync
     private static bool IsRoomItems(Transform transform)
     {
         for (; transform != null; transform = transform.parent)
-            if (transform.name.StartsWith(RoomItems, StringComparison.Ordinal)) return true;
+            if (transform.name.Contains(RoomItems, StringComparison.Ordinal)) return true;
         return false;
     }
 

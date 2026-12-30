@@ -33,6 +33,13 @@ internal static class RoomBuilder
     private const string DraftIdleState = "Listener";
     private const string DraftOpenState = "Animate In 2"; // bleibt so, bis ein Raum gewählt ist
     private const string PickState = "State 3"; // wartet auf die Wahl
+    private const string OuterPickState = "Stand Alone Pick"; // ebenso, für den Raum draußen
+    private const string PickerObject = "MASTER PICKER - OVERRIDE";
+    private const string OuterDoorObject = "Standalone Door Code";
+    private const string OuterSlotObject = "OUTER ROOM";
+    private const string OuterFlag = "Standalone";
+    /// <summary>Kein Rasterfeld: der eine Raum draußen auf dem Gelände.</summary>
+    public const int OuterTile = RoomPlacement.Columns * RoomPlacement.Ranks + 1;
     private const string BuildState = "Floor Plan 1 "; // Leerzeichen stammt aus dem Spiel
     private const string DiscardMethod = "Record_DiscardedRoom";
 
@@ -49,7 +56,7 @@ internal static class RoomBuilder
     public static bool IsDraftOpen => Find(DraftObject) is { } window && window.ActiveStateName != DraftIdleState;
 
     /// <summary>Alle Karten liegen, der Spieler kann wählen. Auch wahr, wenn die Platzier-FSM die Auswahl verpasst hat.</summary>
-    public static bool IsDraftSettled => Find(DraftObject)?.ActiveStateName == DraftOpenState && Find(PlanObject)?.ActiveStateName is PickState or IdleState;
+    public static bool IsDraftSettled => Find(DraftObject)?.ActiveStateName == DraftOpenState && Find(PlanObject)?.ActiveStateName is PickState or OuterPickState or IdleState;
 
     /// <summary>Feld, für das gerade ein Raum ausgewählt wird, sonst 0.</summary>
     public static int DraftTile
@@ -57,6 +64,7 @@ internal static class RoomBuilder
         get
         {
             if (IsPlanIdle && !IsDraftOpen || !IsDayRunning) return 0;
+            if (Find(PlanObject)?.FsmVariables.FindFsmBool(OuterFlag)?.Value == true) return OuterTile;
             var tile = Find(GridObject)?.FsmVariables.GetFsmInt("Target Tile").Value ?? 0;
             return tile is >= 1 and <= RoomPlacement.Columns * RoomPlacement.Ranks ? tile : 0;
         }
@@ -67,13 +75,15 @@ internal static class RoomBuilder
     {
         Find(PlanObject).Fsm.SetState(IdleState);
         Find(DraftObject).SendEvent("loop back");
+        foreach (var name in new[] { PlanObject, PickerObject })
+            if (Find(name)?.FsmVariables.FindFsmBool(OuterFlag) is { } outer) outer.Value = false;
     }
 
     /// <summary>Die drei Karten der offenen Auswahl, sonst null.</summary>
     public static DraftOffer ReadOffer()
     {
         var plan = Find(PlanObject);
-        if (plan == null || plan.ActiveStateName != PickState || !IsDraftSettled) return null;
+        if (plan == null || plan.ActiveStateName is not (PickState or OuterPickState) || !IsDraftSettled) return null;
         var variables = plan.FsmVariables;
         var cards = new DraftCard[DraftOffer.Count];
         for (var i = 1; i <= cards.Length; i++)
@@ -89,6 +99,52 @@ internal static class RoomBuilder
             if (Find("DRAFT PLAN " + i)?.ActiveStateName.StartsWith("Hover") == true) hovered = i;
         return new DraftOffer(cards, (byte)hovered);
     }
+
+    /// <summary>Während der Host noch prüft, ob das Feld frei ist, nehmen die Karten keine Klicks an.</summary>
+    public static void EnableCards(bool enabled)
+    {
+        for (var i = 1; i <= DraftOffer.Count; i++)
+        {
+            var card = Find("DRAFT PLAN " + i);
+            var area = card == null ? null : card.GetComponent<Collider>();
+            if (area != null && area.enabled != enabled) area.enabled = enabled;
+        }
+    }
+
+    /// <summary>Der heute draußen gezogene Raum als Anzeigename und Raum-Objekt, sonst null.</summary>
+    public static (string Title, string Engine)? OuterRoom
+    {
+        get
+        {
+            var door = Find(OuterDoorObject);
+            if (door == null || door.FsmVariables.FindFsmBool("outer drafted")?.Value != true) return null;
+            var title = door.FsmVariables.FindFsmString("Room Name")?.Value;
+            var engine = Find(OuterSlotObject)?.FsmVariables.FindFsmGameObject("Room Engine")?.Value;
+            return string.IsNullOrEmpty(title) ? null : (title, engine == null ? "" : engine.name);
+        }
+    }
+
+    /// <summary>Stellt den Raum draußen auf und öffnet dessen Tür, wie nach einer eigenen Wahl.</summary>
+    public static string BuildOuter(string title, string engineName)
+    {
+        var door = Find(OuterDoorObject);
+        var slot = Find(OuterSlotObject);
+        if (door == null) return "outer door not found";
+        if (OuterRoom != null) return "an outer room is already there";
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        var engine = helper == null ? null : FindEngine(helper, engineName);
+        door.FsmVariables.GetFsmString("Room Name").Value = title;
+        if (slot != null)
+        {
+            slot.FsmVariables.GetFsmString("ROOM NAME").Value = title;
+            if (engine != null) slot.FsmVariables.GetFsmGameObject("Room Engine").Value = engine;
+        }
+        door.Fsm.SetState("State 10");
+        return null;
+    }
+
+    /// <summary>Die Tür draußen, null solange das Gelände nicht geladen ist.</summary>
+    public static PlayMakerFSM OuterDoor => Find(OuterDoorObject);
 
     /// <summary>Bild einer Karte. Beide Spiele haben dieselben Bilder, deshalb genügt der Name.</summary>
     public static Texture FindPicture(DraftCard card)
@@ -176,7 +232,33 @@ internal static class RoomBuilder
         return changed;
     }
 
-    private static GameObject FindEngine(RoomDraftHelper helper, string name)
+    private const string RemoveState = "Remove from Plan Categories";
+
+    /// <summary>
+    /// Die Vorratslisten nach Lage und Seltenheit, aus denen das Spiel zieht. Jeder gebaute Raum fällt je Liste einmal heraus,
+    /// deshalb nennt der Schritt, der das tut, sie alle.
+    /// </summary>
+    public static List<Il2CppSystem.Collections.ArrayList> PlanLists()
+    {
+        var lists = new List<Il2CppSystem.Collections.ArrayList>();
+        var plan = Find(PlanObject);
+        if (plan == null) return lists;
+        foreach (var state in plan.FsmStates)
+        {
+            if (state.Name != RemoveState) continue;
+            foreach (var action in state.Actions)
+            {
+                var remove = action.TryCast<Il2CppHutongGames.PlayMaker.Actions.ArrayListRemove>();
+                var holder = remove == null ? null : plan.Fsm.GetOwnerDefaultTarget(remove.gameObject);
+                if (holder == null) continue;
+                foreach (var proxy in holder.GetComponents<PlayMakerArrayListProxy>())
+                    if (proxy.referenceName == remove.reference?.Value && proxy.arrayList != null) lists.Add(proxy.arrayList);
+            }
+        }
+        return lists;
+    }
+
+    public static GameObject FindEngine(RoomDraftHelper helper, string name)
     {
         foreach (var transform in helper.RoomSources.GetComponentsInChildren<Transform>(true))
             if (transform.name == name && transform.GetComponent<PlayMakerFSM>() != null) return transform.gameObject;

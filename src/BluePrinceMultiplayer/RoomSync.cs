@@ -21,12 +21,13 @@ internal sealed class RoomSync
     private const float SweepInterval = 0.5f;
     private const float SweepDelay = 1f; // vorher sehen die Türen selbst nach
     private const float StuckSeconds = 3f;
+    private const float GrantTimeout = 5f;
     private const float NoticeSeconds = 6f;
     private const int DoorBytes = 8;
     private const int MaxNameBytes = 80;
     private const float BasementHeight = -5f;
 
-    private enum Kind : byte { EnteredEstate = 1, Room = 3, Draft = 4 }
+    private enum Kind : byte { EnteredEstate = 1, Room = 3, Draft = 4, Grant = 5, Outer = 6 }
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -39,6 +40,12 @@ internal sealed class RoomSync
     private Vector2? _buildingDoor;
     private float _buildDeadline, _nextBuild, _nextDoors, _nextSweep, _stuckSince, _noticeUntil;
     private bool _allBlocked;
+    private int _granted, _denied; // Antwort des Hosts auf die eigene Auswahl (nur Gast)
+    private float _draftSince;
+    private (string Title, string Engine)? _outer; // vom Mitspieler gezogen, noch nicht aufgestellt
+    private bool _outerDone;
+    private readonly Pool _pool = new();
+    private DraftOffer _peerOffer;
     private int _ownDraft, _peerDraft; // Feld der offenen Raumauswahl, 0: keine
     private bool _inEstate;
     private int _seenRooms;
@@ -56,7 +63,7 @@ internal sealed class RoomSync
     /// <summary>Hinweis für den Spieler, wenn die Häuser nicht mehr übereinstimmen.</summary>
     public string Problem { get; private set; } = "";
     /// <summary>Kurzer Hinweis, etwa nach einer abgebrochenen Raumauswahl.</summary>
-    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster and is drafting this room." : "";
+    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster. Your draft was closed." : "";
     /// <summary>Der Mitspieler wählt gerade einen Raum aus.</summary>
     public bool PeerIsDrafting => _peerDraft != 0;
 
@@ -84,7 +91,11 @@ internal sealed class RoomSync
         _building = null;
         _seenRooms = 0;
         _dayRunningAt = 0f;
-        _ownDraft = _peerDraft = 0;
+        _ownDraft = _peerDraft = _granted = _denied = 0;
+        _outer = null;
+        _outerDone = false;
+        _peerOffer = null;
+        _pool.Forget();
         _doors.Forget();
         Problem = "";
         _nextBuild = Time.realtimeSinceStartup + BuildInterval;
@@ -94,7 +105,8 @@ internal sealed class RoomSync
     /// <summary>Beide Seiten melden sich an und bekommen daraufhin alles, was der andere schon hat.</summary>
     private void Announce()
     {
-        _peerDraft = 0;
+        _peerDraft = _granted = 0;
+        _peerOffer = null;
         _doors.Block(0, false);
         if (!_inEstate || !_session.IsLinked || _day == 0) return;
         var message = new byte[5];
@@ -130,7 +142,71 @@ internal sealed class RoomSync
     {
         foreach (var room in _rooms.Values) SendRoom(room);
         SendDraft();
+        if (RoomBuilder.OuterRoom is { } outer) SendOuter(outer);
     }
+
+    private void SendOuter((string Title, string Engine) room)
+    {
+        byte[] title = Encoding.UTF8.GetBytes(room.Title), engine = Encoding.UTF8.GetBytes(room.Engine);
+        if (title.Length > MaxNameBytes || engine.Length > MaxNameBytes) return;
+        var message = new byte[7 + title.Length + engine.Length];
+        message[0] = (byte)Kind.Outer;
+        BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _day);
+        message[5] = (byte)title.Length;
+        message[6] = (byte)engine.Length;
+        title.CopyTo(message, 7);
+        engine.CopyTo(message, 7 + title.Length);
+        _session.SendGameMessage(message);
+    }
+
+    /// <summary>Der Host vergibt jedes Feld genau einmal. Seine Antwort entscheidet, nicht die Reihenfolge der Nachrichten.</summary>
+    private void OnPeerDraft(int tile)
+    {
+        _nextDoors = 0f;
+        if (!_session.IsRunningAsGuest && tile != 0)
+        {
+            var free = tile != _ownDraft && _building?.Tile != tile && !_rooms.ContainsKey(tile) && !(tile == RoomBuilder.OuterTile && RoomBuilder.OuterRoom != null);
+            var message = new byte[7];
+            message[0] = (byte)Kind.Grant;
+            BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _day);
+            message[5] = (byte)tile;
+            message[6] = free ? (byte)1 : (byte)0;
+            _session.SendGameMessage(message);
+            if (!free) return;
+        }
+        _peerDraft = tile;
+    }
+
+    /// <summary>Karten, die der Mitspieler vor sich hat, zieht hier niemand.</summary>
+    public void SetPeerOffer(DraftOffer offer) => _peerOffer = offer;
+
+    private void HoldPeerCards()
+    {
+        var rooms = new HashSet<string>();
+        if (_session.IsLinked)
+        {
+            if (_peerOffer != null)
+                foreach (var card in _peerOffer.Cards)
+                    if (card.Room.Length > 0) rooms.Add(card.Room);
+            foreach (var (room, _) in _queue) rooms.Add(room.Room);
+        }
+#if DEV
+        if (_testHeld != null) rooms.UnionWith(_testHeld);
+#endif
+        _pool.Hold(rooms);
+    }
+
+#if DEV
+    private HashSet<string> _testHeld;
+
+    /// <summary>Hält alle Räume zurück außer den genannten.</summary>
+    public void TestHold(string[] except)
+    {
+        _testHeld = except.Length == 0 ? null : _pool.AllRooms();
+        _testHeld?.ExceptWith(except);
+        _log.Msg($"Test hält {_testHeld?.Count ?? 0} Räume zurück.");
+    }
+#endif
 
     private void SendRoom(RoomPlacement room) => _session.SendGameMessage(Encode(_day, room, _usedDoors.TryGetValue(room.Tile, out var door) ? door : null));
 
@@ -182,7 +258,7 @@ internal sealed class RoomSync
 
     private void OnMessage(byte[] data)
     {
-        if (!_inEstate || data[0] > (byte)Kind.Draft) return; // beim Betreten des Anwesens wird alles neu geschickt
+        if (!_inEstate || data[0] > (byte)Kind.Outer) return; // beim Betreten des Anwesens wird alles neu geschickt
         switch ((Kind)data[0])
         {
             case Kind.EnteredEstate when data.Length == 5:
@@ -201,10 +277,20 @@ internal sealed class RoomSync
                 _queue.Enqueue((room, door));
                 return;
 
-            case Kind.Draft when data.Length == 6 && data[5] <= RoomPlacement.Columns * RoomPlacement.Ranks:
+            case Kind.Draft when data.Length == 6 && data[5] <= RoomBuilder.OuterTile:
                 if (BitConverter.ToInt32(data, 1) != _day) return;
-                _peerDraft = data[5];
-                _nextDoors = 0f;
+                OnPeerDraft(data[5]);
+                return;
+
+            case Kind.Grant when data.Length == 7 && _session.IsRunningAsGuest:
+                if (BitConverter.ToInt32(data, 1) != _day || data[5] != _ownDraft) return;
+                if (data[6] != 0) _granted = data[5];
+                else _denied = data[5];
+                return;
+
+            case Kind.Outer when data.Length > 7 && data.Length == 7 + data[5] + data[6]:
+                if (BitConverter.ToInt32(data, 1) != _day) return;
+                _outer = (Encoding.UTF8.GetString(data, 7, data[5]), Encoding.UTF8.GetString(data, 7 + data[5], data[6]));
                 return;
 
             default:
@@ -271,6 +357,8 @@ internal sealed class RoomSync
         UpdateDrafts(now);
         GiveUpLostDraft(now);
         SweepDoors(now);
+        HoldPeerCards();
+        UpdateOuter();
         if (_building != null && now > _buildDeadline)
         {
             Conflict($"{_building.Value.Room} was not completed");
@@ -309,8 +397,12 @@ internal sealed class RoomSync
         if (tile != _ownDraft)
         {
             _ownDraft = tile;
+            _granted = _denied = 0;
+            _draftSince = now;
             SendDraft();
         }
+        // Meist ist die Antwort da, bevor die Karten liegen. Bleibt sie aus, soll niemand festhängen.
+        RoomBuilder.EnableCards(_ownDraft == 0 || !_session.IsRunningAsGuest || _granted == _ownDraft || now - _draftSince > GrantTimeout);
 
         // Während das Spiel einen Raum aufstellt, geht eine neue Auswahl verloren und der Spieler bliebe eingefroren.
         var all = !RoomBuilder.IsPlanIdle && !RoomBuilder.IsDraftOpen && RoomBuilder.IsDayRunning;
@@ -331,8 +423,16 @@ internal sealed class RoomSync
     {
         if (!RoomBuilder.IsDraftSettled) { _stuckSince = 0f; return; }
         var tile = RoomBuilder.DraftTile;
-        var lost = tile != 0 && _session.IsLinked && _session.IsRunningAsGuest && _peerDraft == tile;
-        foreach (var (room, _) in _queue) lost |= room.Tile == tile;
+        // Der Gast verliert auf Antwort des Hosts, der Host nur ein Feld, das er im selben Moment schon vergeben hat.
+        var lost = tile != 0 && _session.IsLinked && (_session.IsRunningAsGuest ? _denied == tile : _peerDraft == tile);
+        lost |= tile == RoomBuilder.OuterTile && _outer != null;
+        var offer = _queue.Count == 0 ? null : RoomBuilder.ReadOffer();
+        foreach (var (room, _) in _queue)
+        {
+            lost |= room.Tile == tile;
+            if (offer == null) continue;
+            foreach (var card in offer.Cards) lost |= card.Room == room.Room && _pool.IsUnique(room.Room); // diese Karte ist jetzt weg
+        }
         if (!lost)
         {
             // Auswahl offen, aber das Spiel wartet auf keine Wahl mehr oder das Feld ist längst bebaut.
@@ -345,6 +445,29 @@ internal sealed class RoomSync
         if (lost) _noticeUntil = now + NoticeSeconds;
         RoomBuilder.CancelDraft();
         _doors.Reset();
+    }
+
+    /// <summary>Der eine Raum draußen läuft über eine eigene Tür und liegt auf keinem Rasterfeld.</summary>
+    private void UpdateOuter()
+    {
+        if (_day == 0 || !RoomBuilder.IsDayRunning) return;
+        _doors.AddOuter(RoomBuilder.OuterDoor);
+        if (_outerDone) return;
+        if (RoomBuilder.OuterRoom is { } own)
+        {
+            _outerDone = true;
+            _log.Msg($"Außenraum: {own.Title}");
+            if (_session.IsLinked && _outer == null) SendOuter(own);
+            _outer = null;
+            return;
+        }
+        if (_outer == null || !RoomBuilder.IsReady || _doors.IsClickPending()) return;
+        var (title, engine) = _outer.Value;
+        _outer = null;
+        _outerDone = true;
+        var error = RoomBuilder.BuildOuter(title, engine);
+        if (error != null) Conflict($"outer room {title}: {error}");
+        else _log.Msg($"Außenraum des Mitspielers aufgestellt: {title}");
     }
 
     private void SweepDoors(float now)
@@ -365,6 +488,8 @@ internal sealed class RoomSync
 #if DEV
     /// <summary>Schickt einen Raum, als hätte ihn der Mitspieler gezogen. Im Solo-Modus kommt er hier wieder an.</summary>
     public void SendTest(RoomPlacement room) => SendRoom(room);
+
+    public void LogPool() => _log.Msg($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
 
     /// <summary>Tut so, als würde der Mitspieler gerade für dieses Feld auswählen.</summary>
     public void TestPeerDraft(int tile)

@@ -1,0 +1,535 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using HarmonyLib;
+using Il2Cpp;
+using Il2CppHutongGames.PlayMaker;
+using Il2CppHutongGames.PlayMaker.Actions;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using MelonLoader;
+using UnityEngine;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>
+/// Hebel, Ventile, Schränke, Tresore, Rätselkästen, Grabstellen und Ähnliches. Klickt jemand etwas an, schickt der Mod
+/// die Zustände, die das Objekt danach durchläuft. Beim anderen spielt dasselbe Objekt genau diese Zustände ab, ohne die
+/// Teile, die nur den Klickenden betreffen (Kamera, Einfrieren, Inventar, Fenster).
+/// </summary>
+internal sealed class WorldSync
+{
+    private const byte Kind = 61;
+    private const string ClickEvent = "click";
+    private const string TreasureSpot = "Dig Trigger";
+    private const float RetryInterval = 0.5f;
+    private const float ContentSeconds = 8f;
+    private const int MaxStates = 2000;
+    private const int MaxText = 600;
+
+    // Eigene Abgleiche (Türen, Gegenstände), reine Ansichten, Läden und alles, was nur eine Person tun kann.
+    private static readonly Regex SkippedNames = new(
+        @"(^| )(doc|pic|frame)$|^Door Code$|^Standalone Door Code|EXITCLICK|Exit|EXIT|MEMO|Tent Blue|First Collider|STAIRS SKIP|End Game|Boat|Pet trigger|View$|clickright|^Click .*Collider$|Showroom" +
+        @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - |Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
+        RegexOptions.IgnoreCase);
+    private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global |MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
+    private static readonly Regex DigItems = new(@"^(Dig Trigger|DIRT PILE)");
+
+    // Wer oder was nur den Klickenden betrifft.
+    private static readonly Regex PersonalObjects = new(
+        @"FPS|Prince|TEXT POP|UI OVERLAY|Inventory|PickedUp|Gem Manager|^Gems$|^GOLD$|^Gold$|^Keys$|^STEPS$|Steps$|Camera|\bCAM\b|MENU|Menu|DARE|Door Code|DRAFT|PLAN MANAGEMENT|MASTER PICKER|StatsLogger|Persistent|Persitent|Coat ?check" +
+        @"|Locked |Popup| Target$|Fruit Counter|Trunk Counter|Coin Purse|Dig Engine|Detector Panel|Packing Slip|^LAB|UI Documents|You Found|Upgrade Disks|Page Turn|Sanctum Keys",
+        RegexOptions.IgnoreCase);
+    private static readonly Regex PersonalActions = new(
+        @"Camera|MouseCursor|MousePick|Rewired|GetKey|GetButton|GetMouse|LoadScene|LoadLevel|ActionPrompt|SaveAll|SaveFury|Achievement|Vibrat");
+
+    private enum Place : byte { World = 0, Tile = 1, Item = 2 }
+
+    /// <summary>Alles, was ein Objekt seit dem Klick durchlaufen hat.</summary>
+    private sealed class Chain
+    {
+        public int Id;
+        public Place Place;
+        public int Number; // Feld oder Gegenstand
+        public string Path;
+        public byte Component;
+        public readonly List<string> States = new();
+        public bool Ended;
+        public int Sent; // eigene: verschickt; fremde: abgespielt
+        public PlayMakerFSM Fsm;
+        public List<(FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> Transitions; // während des Abspielens abgehängt
+        public List<FsmStateAction> Muted;
+    }
+
+    private static WorldSync _active;
+
+    private readonly MelonLogger.Instance _log;
+    private readonly SteamSession _session;
+    private readonly DaySync _day;
+    private readonly ItemSync _items;
+    private readonly Dictionary<IntPtr, Chain> _recording = new();
+    private readonly Dictionary<IntPtr, Chain> _playing = new();
+    private readonly Dictionary<int, Chain> _chains = new(); // der ganze Tag, für Nachzügler
+    private readonly List<Chain> _unsent = new();
+    private readonly List<Chain> _pending = new(); // fremde mit offenen Zuständen
+    private readonly System.Random _random = new();
+    private readonly List<(Transform Object, bool Peer, float At)> _operated = new(); // zuletzt bedient, neueste am Ende
+    private bool _inEstate;
+    private float _nextRetry;
+
+    public WorldSync(SteamSession session, RoomSync rooms, DaySync day, ItemSync items, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
+    {
+        _session = session;
+        _day = day;
+        _items = items;
+        _log = log;
+        _active = this;
+        items.OpenedByPeer = IsPeersContent;
+        _session.GameMessageReceived += OnMessage;
+        _session.LinkChanged += ReleaseAll;
+        rooms.PeerEntered += SendAll;
+        harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.EnterState)),
+            prefix: new HarmonyMethod(typeof(WorldSync).GetMethod(nameof(OnEnterState), BindingFlags.NonPublic | BindingFlags.Static)));
+    }
+
+    public void SceneLoaded(bool inEstate)
+    {
+        _inEstate = inEstate;
+        _recording.Clear();
+        _playing.Clear();
+        _chains.Clear();
+        _unsent.Clear();
+        _pending.Clear();
+        _operated.Clear();
+    }
+
+    /// <summary>
+    /// Tresore und Schließfächer legen ihren Inhalt über andere Objekte hin, oft erst nach einer Animation.
+    /// Es zählt, wer zuletzt das im Aufbau nächstgelegene Objekt bedient hat.
+    /// </summary>
+    private bool IsPeersContent(Transform spawner)
+    {
+        var now = Time.realtimeSinceStartup;
+        _operated.RemoveAll(entry => entry.Object == null || now - entry.At > ContentSeconds);
+        for (var parent = spawner; parent != null; parent = parent.parent)
+            for (var i = _operated.Count - 1; i >= 0; i--)
+                if (_operated[i].Object.IsChildOf(parent)) return _operated[i].Peer;
+        return false;
+    }
+
+    private void Operated(Chain chain, bool peer)
+    {
+        var target = chain.Fsm.transform;
+        _operated.RemoveAll(entry => entry.Object == null || entry.Object.Pointer == target.Pointer);
+        _operated.Add((target, peer, Time.realtimeSinceStartup));
+    }
+
+    // ---- Mitlesen
+
+    /// <summary>Läuft bei jedem Zustandswechsel des Spiels: schnell aussteigen und nie eine Ausnahme durchlassen.</summary>
+    private static void OnEnterState(Fsm __instance, FsmState state)
+    {
+        try { _active?.Entered(__instance, state); }
+        catch (Exception e) { _active?._log.Warning($"Interaktion: {e.Message}"); }
+    }
+
+    private void Entered(Fsm fsm, FsmState state)
+    {
+        if (!_inEstate || _day.Day == 0 || state == null) return;
+        if (_recording.Count > 0 && _recording.TryGetValue(fsm.Pointer, out var chain))
+        {
+            Record(chain, state);
+            return;
+        }
+        var transition = fsm.LastTransition;
+        if (transition == null || transition.EventName != ClickEvent || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
+        if (!RoomBuilder.IsDayRunning) return;
+        chain = Describe(fsm);
+        if (chain == null) return;
+        _recording[fsm.Pointer] = chain;
+        _chains[chain.Id] = chain;
+        Record(chain, state);
+    }
+
+    private void Record(Chain chain, FsmState state)
+    {
+        chain.States.Add(state.Name);
+        Operated(chain, false);
+        var transitions = state.Transitions;
+        chain.Ended = chain.States.Count >= MaxStates || transitions == null || transitions.Length == 0;
+        if (!chain.Ended)
+            foreach (var transition in transitions)
+                if (transition.EventName is ClickEvent or "hov" or "hovoff") chain.Ended = true; // wartet wieder auf einen Klick
+        if (chain.Ended) _recording.Remove(chain.Fsm.Fsm.Pointer);
+        if (!_unsent.Contains(chain)) _unsent.Add(chain);
+    }
+
+    private Chain Describe(Fsm fsm)
+    {
+        var component = fsm.FsmComponent;
+        if (component == null) return null;
+        var target = component.transform;
+        if (SkippedNames.IsMatch(target.name)) return null;
+        var chain = new Chain { Id = _random.Next(), Fsm = component };
+        var parts = component.GetComponents<PlayMakerFSM>();
+        for (var i = 0; i < parts.Length; i++)
+            if (parts[i].Pointer == component.Pointer) chain.Component = (byte)i;
+
+        for (var parent = target; parent != null; parent = parent.parent)
+        {
+            var item = _items.IdOf(parent);
+            if (item != 0)
+            {
+                if (!DigItems.IsMatch(target.name)) return null; // alles andere gleicht ItemSync ab
+                chain.Place = Place.Item;
+                chain.Number = item;
+                chain.Path = PathBetween(parent, target);
+                return chain;
+            }
+            var room = parent.GetComponent<Room>();
+            var tile = room == null ? 0 : RoomSync.TileAt(parent.position);
+            if (tile == 0) continue;
+            chain.Place = Place.Tile;
+            chain.Number = tile;
+            chain.Path = PathBetween(parent, target);
+            return chain;
+        }
+        chain.Path = PathBetween(null, target);
+        return SkippedRoots.IsMatch(chain.Path) ? null : chain;
+    }
+
+    /// <summary>Gleichnamige Geschwister bekommen ihre Nummer: "Hebel#2".</summary>
+    private static string PathBetween(Transform root, Transform target)
+    {
+        var path = "";
+        for (var step = target; step != null && step != root; step = step.parent)
+        {
+            var name = step.name;
+            if (step.parent != null)
+            {
+                var number = 0;
+                for (var i = 0; i < step.GetSiblingIndex(); i++)
+                    if (step.parent.GetChild(i).name == name) number++;
+                if (number > 0) name += "#" + number;
+            }
+            path = path.Length == 0 ? name : name + "/" + path;
+        }
+        return path;
+    }
+
+    private static Transform Walk(Transform root, string path)
+    {
+        var names = path.Split('/');
+        var start = 0;
+        if (root == null)
+        {
+            var go = GameObject.Find("/" + names[0]);
+            if (go == null) return null;
+            root = go.transform;
+            start = 1;
+        }
+        for (var i = start; i < names.Length && names[i].Length > 0; i++)
+        {
+            var name = names[i];
+            var number = 0;
+            var mark = name.LastIndexOf('#');
+            if (mark > 0 && int.TryParse(name[(mark + 1)..], out var parsed)) { number = parsed; name = name[..mark]; }
+            Transform next = null;
+            for (var child = 0; child < root.childCount && next == null; child++)
+                if (root.GetChild(child).name == name && number-- == 0) next = root.GetChild(child);
+            if (next == null) return null;
+            root = next;
+        }
+        return root;
+    }
+
+    // ---- Übertragung
+
+    private void SendAll()
+    {
+        foreach (var chain in _chains.Values) Send(chain, 0);
+    }
+
+    private void Send(Chain chain, int from)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8);
+        writer.Write(Kind);
+        writer.Write(_day.Day);
+        writer.Write(chain.Id);
+        writer.Write((byte)chain.Place);
+        writer.Write(chain.Number);
+        writer.Write(chain.Path);
+        writer.Write(chain.Component);
+        writer.Write(chain.Ended);
+        writer.Write((ushort)from);
+        writer.Write((ushort)(chain.States.Count - from));
+        for (var i = from; i < chain.States.Count; i++) writer.Write(chain.States[i]);
+        _session.SendGameMessage(stream.ToArray());
+    }
+
+    private void OnMessage(byte[] data)
+    {
+        if (data[0] != Kind || !_inEstate || _session.IsSolo || data.Length < 10 || _day.Day == 0 || BitConverter.ToInt32(data, 1) != _day.Day) return;
+        try
+        {
+            using var reader = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
+            reader.ReadBytes(5);
+            var id = reader.ReadInt32();
+            var place = (Place)reader.ReadByte();
+            var number = reader.ReadInt32();
+            var path = reader.ReadString();
+            var component = reader.ReadByte();
+            var ended = reader.ReadBoolean();
+            int from = reader.ReadUInt16(), count = reader.ReadUInt16();
+            if (place > Place.Item || path.Length > MaxText || from + count > MaxStates) return;
+            var last = path[(path.LastIndexOf('/') + 1)..];
+            if (SkippedNames.IsMatch(last) || place == Place.World && SkippedRoots.IsMatch(path)) return;
+            if (!_chains.TryGetValue(id, out var chain))
+            {
+                chain = new Chain { Id = id, Place = place, Number = number, Path = path, Component = component };
+                _chains[id] = chain;
+            }
+            if (_recording.ContainsValue(chain) || from > chain.States.Count) return;
+            for (var i = 0; i < count; i++)
+            {
+                var name = reader.ReadString();
+                if (from + i >= chain.States.Count) chain.States.Add(name);
+            }
+            chain.Ended |= ended;
+            if (!_pending.Contains(chain)) _pending.Add(chain);
+            Play(chain);
+        }
+        catch (Exception e) when (e is IOException or FormatException or ArgumentException)
+        {
+            _log.Warning("Unlesbare Interaktion verworfen.");
+        }
+    }
+
+    public void Update()
+    {
+        if (!_inEstate || _day.Day == 0) return;
+        if (_unsent.Count > 0)
+        {
+            foreach (var chain in _unsent)
+            {
+                if (_session.IsLinked) Send(chain, chain.Sent);
+                chain.Sent = chain.States.Count;
+            }
+            _unsent.Clear();
+        }
+        var now = Time.realtimeSinceStartup;
+        if (_pending.Count == 0 || now < _nextRetry) return;
+        _nextRetry = now + RetryInterval;
+        foreach (var chain in _pending.ToArray()) Play(chain);
+    }
+
+    // ---- Abspielen
+
+    /// <summary>Räume und Gegenstände können noch fehlen, ferne Bereiche sind ausgeschaltet. Dann später noch einmal.</summary>
+    private void Play(Chain chain)
+    {
+        if (!RoomBuilder.IsDayRunning) return;
+        // Dasselbe Objekt der Reihe nach, sonst überholt ein später Klick einen früheren.
+        foreach (var other in _pending)
+        {
+            if (other == chain) break;
+            if (other.Path == chain.Path && other.Number == chain.Number && other.Place == chain.Place) return;
+        }
+        if (chain.Fsm == null)
+        {
+            chain.Fsm = Find(chain);
+            if (chain.Fsm == null) return;
+        }
+        // Die Stelle der Schatzkarte erscheint nur bei dem, der die Karte hat.
+        if (chain.Fsm.gameObject.name == TreasureSpot && !chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
+        if (!chain.Fsm.gameObject.activeInHierarchy || !chain.Fsm.enabled || string.IsNullOrEmpty(chain.Fsm.ActiveStateName)) return;
+        var pointer = chain.Fsm.Fsm.Pointer;
+        if (_recording.ContainsKey(pointer))
+        {
+            _pending.Remove(chain); // beide haben zugleich geklickt: Jeder führt seine Aktion selbst zu Ende
+            return;
+        }
+
+        if (chain.Transitions == null && chain.Sent < chain.States.Count) Hold(chain, pointer);
+        while (chain.Sent < chain.States.Count)
+        {
+            var name = chain.States[chain.Sent++];
+            var last = chain.Ended && chain.Sent == chain.States.Count;
+            FsmState state = null;
+            foreach (var candidate in chain.Fsm.FsmStates)
+                if (candidate.Name == name) state = candidate;
+            if (state == null) continue;
+            Mute(chain, state);
+            Operated(chain, true);
+            if (last) Release(chain, pointer, false);
+            chain.Fsm.Fsm.SetState(name);
+        }
+        if (!chain.Ended) return;
+        Unmute(chain);
+        _playing.Remove(pointer);
+        _pending.Remove(chain);
+        _log.Msg($"Vom Mitspieler bedient: {chain.Path} ({string.Join(" > ", chain.States)})");
+    }
+
+    private PlayMakerFSM Find(Chain chain)
+    {
+        Transform root = null;
+        if (chain.Place == Place.Item)
+        {
+            root = _items.Find(chain.Number);
+            if (root == null) return null;
+        }
+        else if (chain.Place == Place.Tile)
+        {
+            var list = GridManager.Instance?.InstantiatedRoomList;
+            if (list == null) return null;
+            for (var i = 0; i < list.Count; i++)
+                if (list[i] != null && RoomSync.TileAt(list[i].transform.position) == chain.Number) root = list[i].transform;
+            if (root == null) return null;
+        }
+        var target = Walk(root, chain.Path);
+        if (target == null) return null;
+        var parts = target.GetComponents<PlayMakerFSM>();
+        return chain.Component < parts.Length ? parts[chain.Component] : null;
+    }
+
+    /// <summary>Solange der andere das Objekt bedient, entscheidet es hier nichts selbst und nimmt keine Klicks an.</summary>
+    private void Hold(Chain chain, IntPtr pointer)
+    {
+        chain.Transitions = new();
+        chain.Muted = new();
+        foreach (var state in chain.Fsm.FsmStates)
+        {
+            chain.Transitions.Add((state, state.Transitions));
+            state.Transitions = new Il2CppReferenceArray<FsmTransition>(0);
+        }
+        _playing[pointer] = chain;
+    }
+
+    private void Release(Chain chain, IntPtr pointer, bool unmute)
+    {
+        if (chain.Transitions != null && chain.Fsm != null)
+            foreach (var (state, transitions) in chain.Transitions) state.Transitions = transitions;
+        chain.Transitions = null;
+        if (!unmute) return;
+        Unmute(chain);
+        _playing.Remove(pointer);
+    }
+
+    private static void Unmute(Chain chain)
+    {
+        if (chain.Muted != null && chain.Fsm != null)
+            foreach (var action in chain.Muted) action.Enabled = true;
+        chain.Muted = null;
+    }
+
+    /// <summary>Verbindung beendet: Kein Objekt darf gesperrt zurückbleiben.</summary>
+    private void ReleaseAll()
+    {
+        foreach (var (pointer, chain) in new Dictionary<IntPtr, Chain>(_playing))
+        {
+            Release(chain, pointer, true);
+            // Das Ende des letzten Zustands ging ohne Übergänge verloren: Die Aktion läuft hier von selbst weiter.
+            if (chain.Fsm != null) chain.Fsm.SendEvent("FINISHED");
+        }
+        _pending.RemoveAll(chain => !chain.Ended);
+    }
+
+    private static void Mute(Chain chain, FsmState state)
+    {
+        var last = false;
+        foreach (var transition in chain.Transitions ?? new())
+            if (transition.State.Pointer == state.Pointer)
+                foreach (var way in transition.Transitions) last |= way.EventName is ClickEvent or "hov";
+        Resolve(state);
+        if (last) return; // Wartezustand: Hier gehört die Maus wieder dem eigenen Spieler
+        foreach (var action in state.Actions)
+        {
+            if (action == null || !action.Enabled || !IsPersonal(action, state.Fsm)) continue;
+            action.Enabled = false;
+            chain.Muted.Add(action);
+        }
+    }
+
+    /// <summary>Viele Zustände holen ihr Ziel erst selbst in eine Variable. Vorab, damit die Prüfung es schon kennt.</summary>
+    private static void Resolve(FsmState state)
+    {
+        foreach (var action in state.Actions)
+        {
+            var get = action == null || !action.Enabled ? null : action.TryCast<GetFsmGameObject>();
+            if (get?.storeValue == null || get.variableName == null) continue;
+            var source = state.Fsm.GetOwnerDefaultTarget(get.gameObject);
+            var name = get.fsmName?.Value;
+            foreach (var fsm in source == null ? Array.Empty<PlayMakerFSM>() : (PlayMakerFSM[])source.GetComponents<PlayMakerFSM>())
+            {
+                if (!string.IsNullOrEmpty(name) && fsm.FsmName != name) continue;
+                if (fsm.FsmVariables.FindFsmGameObject(get.variableName.Value) is { } found) get.storeValue.Value = found.Value;
+                break;
+            }
+        }
+    }
+
+    private static bool IsPersonal(FsmStateAction action, Fsm fsm)
+    {
+        var type = action.GetIl2CppType().Name;
+        if (PersonalActions.IsMatch(type)) return true;
+        switch (type)
+        {
+            case nameof(SendEvent): return IsPersonal(action.Cast<SendEvent>().eventTarget, fsm);
+            case nameof(SendEventByName): return IsPersonal(action.Cast<SendEventByName>().eventTarget, fsm);
+            case nameof(setTextmeshProText): return IsPersonal(action.Cast<setTextmeshProText>().gameObject, fsm);
+            case nameof(PmtSpawn): return action.Cast<PmtSpawn>().poolName?.Value == "Pickup"; // kommt über ItemSync
+            case nameof(ActivateGameObject): return IsPersonal(action.Cast<ActivateGameObject>().gameObject, fsm);
+            case nameof(ArrayListAdd): return IsPersonal(action.Cast<ArrayListAdd>().gameObject, fsm);
+            case nameof(ArrayListRemove): return IsPersonal(action.Cast<ArrayListRemove>().gameObject, fsm);
+            case nameof(SetProperty):
+                var property = action.Cast<SetProperty>().targetProperty?.TargetObject;
+                var part = property?.Value == null ? null : property.Value.TryCast<Component>();
+                return IsPersonal(property?.Name) || property?.Value != null && IsPersonal(property.Value.name) || part != null && IsPersonal(part.transform.root.name);
+            case nameof(CallMethod):
+                var behaviour = action.Cast<CallMethod>().behaviour?.Value;
+                return behaviour != null && IsPersonal(behaviour.name);
+            case nameof(SetFsmBool):
+                var flag = action.Cast<SetFsmBool>();
+                return IsPersonal(flag.gameObject, fsm);
+            case nameof(SetFsmInt):
+                var number = action.Cast<SetFsmInt>();
+                return number.variableName?.Value == "NewCursor" || IsPersonal(number.gameObject, fsm);
+            case nameof(SetFsmFloat): return IsPersonal(action.Cast<SetFsmFloat>().gameObject, fsm);
+            case nameof(SetFsmString): return IsPersonal(action.Cast<SetFsmString>().gameObject, fsm);
+            case nameof(SetFsmGameObject): return IsPersonal(action.Cast<SetFsmGameObject>().gameObject, fsm);
+            default: return false;
+        }
+    }
+
+    private static bool IsPersonal(FsmEventTarget target, Fsm fsm)
+    {
+        if (target == null) return false;
+        if (target.target == FsmEventTarget.EventTarget.BroadcastAll) return true;
+        return target.target is FsmEventTarget.EventTarget.GameObject or FsmEventTarget.EventTarget.GameObjectFSM &&
+               (IsPersonal(target.gameObject, fsm) || target.gameObject?.GameObject?.Name == "Global Manager"); // dort landen nur Funde des Klickenden
+    }
+
+    private static bool IsPersonal(FsmOwnerDefault owner, Fsm fsm)
+    {
+        if (owner == null || owner.OwnerOption == OwnerDefaultOption.UseOwner) return false;
+        var variable = owner.GameObject;
+        if (variable == null) return false;
+        if (IsPersonal(variable.Name)) return true;
+        var go = variable.Value;
+        return go != null && (IsPersonal(go.name) || IsPersonal(go.transform.root.name));
+    }
+
+    private static bool IsPersonal(string name) => !string.IsNullOrEmpty(name) && PersonalObjects.IsMatch(name);
+
+#if DEV
+    public void LogChains()
+    {
+        foreach (var chain in _chains.Values) _log.Msg($"Interaktion {chain.Place} {chain.Number} {chain.Path}#{chain.Component}: {string.Join(" > ", chain.States)}, fertig {chain.Ended}, offen {_pending.Contains(chain)}");
+        _log.Msg($"Interaktionen: {_chains.Count}, läuft {_recording.Count}/{_playing.Count}");
+    }
+#endif
+}

@@ -50,9 +50,13 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Figur | steht an der richtigen Stelle, richtiger Name, kein starkes Ruckeln |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn danach |
 | Zuschauen | während einer auswählt, sieht der andere oben rechts die drei Karten; die Karte unter dem Zeiger ist umrandet |
-| Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht. Klicken beide gleichzeitig, behält der Host die Auswahl; beim anderen schließt sie sich, und er kann weiterlaufen |
+| Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht. Klicken beide gleichzeitig, entscheidet der Host, wer sie behält; beim anderen schließt sie sich, und er kann weiterlaufen |
+| Raumvorrat | was der andere gerade zur Auswahl hat, bekommt man nicht angeboten; kein Raum kommt öfter vor als im Spiel allein. Ausnahme: Die allererste Auswahl an Tag 1 ist fest vorgegeben |
+| Außenraum | zieht einer den Raum draußen, steht er bei beiden |
 | Gegenstände | gleiche Gegenstände an gleicher Stelle; was einer aufhebt, verschwindet beim anderen |
 | Truhen | öffnet einer eine Truhe, ist sie bei beiden offen, mit demselben Inhalt |
+| Tresore, Schränke, Schließfächer, Ventile, Hebel, Rätselkästen, Graben | bedient einer etwas, bewegt es sich auch beim anderen. Der darf dabei nicht einfrieren und kein Fenster aufgehen sehen. Der Inhalt liegt nur einmal da |
+| Fortschritt | was der Mitspieler dauerhaft freischaltet, gilt auch am nächsten Tag |
 | Schlösser | dieselben Türen sind verschlossen; was einer aufschließt, ist für beide offen |
 | Tagesende | wer zuerst fertig ist und „Save & Continue“ wählt, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
 | Danach | beide wählen im Hauptmenü die normalen Profile: Sie müssen unverändert sein |
@@ -63,10 +67,10 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 - Schritte, Schlüssel, Edelsteine, Münzen und Inventar hat jeder für sich.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
-- Beide ziehen aus ihrem eigenen Vorrat, ein Raum kann also doppelt vorkommen.
-- Nicht abgeglichen werden: Sicherheitstüren, Tresore, Schränke, Erdhaufen beim Graben, Hebel und Rätsel, Außenräume.
+- Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
+- Nicht abgeglichen werden: Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot und der Raum hinter der Antechamber.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.
-- In den Spielstand kommt nur, was beim Host passiert. Was der Mitspieler allein löst oder findet, zählt am nächsten Tag nicht.
+- Einige Listen im Spielstand (Raumstatistik, Seltenheiten, Tagebuch) führt nur der Host.
 - Trennt sich die Verbindung, kann der Mitspieler sich noch umsehen. Nach dem Tagesende landet er im Hauptmenü.
 
 **Wenn die Einladung nicht funktioniert:** Der Host wählt **COPY LOBBY ID** und schickt die Zahl. Der Mitspieler kopiert sie und wählt im Spiel **JOIN** und dann **JOIN LOBBY**.
