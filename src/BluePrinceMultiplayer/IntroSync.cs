@@ -120,7 +120,7 @@ internal sealed class IntroSync
                 _holding = true;
                 _holdUntil = now + (guest ? GuestWait : HostWait);
                 AudioListener.pause = true;
-                _log.Msg("Vorspann wartet auf den Mitspieler.");
+                _log.Detail("Vorspann wartet auf den Mitspieler.");
             }
         }
         else if (!intro && (_wasIntro || RoomBuilder.IsDayRunning))
@@ -150,7 +150,7 @@ internal sealed class IntroSync
 
         if (_hostPhase is Phase.Ended or Phase.Skipped)
         {
-            _log.Msg($"Vorspann endet mit dem Host ({_hostPhase}).");
+            _log.Detail($"Vorspann endet mit dem Host ({_hostPhase}).");
             day.SendEvent(_hostPhase == Phase.Ended ? "Event 9" : "skipvideo");
             return;
         }
@@ -180,7 +180,7 @@ internal sealed class IntroSync
             Seek(player, guest && _hostPhase == Phase.Running ? _hostTime + now - _hostTimeAt : 0f);
         }
         _nextSend = 0f;
-        _log.Msg("Vorspann beginnt.");
+        _log.Detail("Vorspann beginnt.");
         return true;
     }
 
@@ -191,13 +191,16 @@ internal sealed class IntroSync
         AudioListener.pause = false;
     }
 
-    /// <summary>In OnGUI im Anwesen. Wahr, solange der Ladebildschirm alles verdeckt.</summary>
+    /// <summary>Im Anwesen. Wahr, solange der Ladebildschirm alles verdeckt.</summary>
     public bool DrawCover()
     {
         if (!_holding) return false;
         Cover.Draw($"Waiting for {_session.PeerName}");
         return true;
     }
+
+    /// <summary>Der Vorspann wartet auf den Mitspieler.</summary>
+    public bool IsHolding => _holding;
 
     private void ShowSkip(bool show)
     {
@@ -209,6 +212,6 @@ internal sealed class IntroSync
     }
 
 #if DEV
-    public void LogState() => _log.Msg($"Vorspann: {Fsms.Find("DAY")?.ActiveStateName}, Film {Player?.time:0.0} s, läuft {Player?.isPlaying}, Host {_hostPhase} {_hostTime:0.0}, vorbei {_over}, hält an {_holding}");
+    public void LogState() => _log.Detail($"Vorspann: {Fsms.Find("DAY")?.ActiveStateName}, Film {Player?.time:0.0} s, läuft {Player?.isPlaying}, Host {_hostPhase} {_hostTime:0.0}, vorbei {_over}, hält an {_holding}");
 #endif
 }

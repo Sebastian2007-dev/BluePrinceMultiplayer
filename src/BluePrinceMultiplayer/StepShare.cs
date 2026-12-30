@@ -47,7 +47,7 @@ internal sealed class StepShare
         if (now > _runningSince + GiveUpAfter)
         {
             _done = true;
-            _log.Warning("Schritte nicht aufgeteilt: Der Zähler ist nicht bereit.");
+            _log.Unusual("Schritte nicht aufgeteilt: Der Zähler ist nicht bereit.");
             return;
         }
 
@@ -61,7 +61,7 @@ internal sealed class StepShare
         var own = Share(total, _day.Day, !_session.IsRunningAsGuest);
         change.Value = own - total;
         steps.SendEvent("Update");
-        _log.Msg($"Schritte aufgeteilt: {own} von {total}, Zähler steht auf {steps.FsmVariables.GetFsmInt("STEPS").Value}");
+        _log.Detail($"Schritte aufgeteilt: {own} von {total}, Zähler steht auf {steps.FsmVariables.GetFsmInt("STEPS").Value}");
     }
 
     /// <summary>Beide rechnen für sich und kommen zusammen auf die volle Zahl. Der übrige Schritt wechselt mit der Tagesnummer.</summary>

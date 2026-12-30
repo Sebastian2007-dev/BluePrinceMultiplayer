@@ -163,7 +163,7 @@ internal sealed class ShopSync
         else shop.Sales.TryGetValue(state, out slot);
         if (slot == null || !shop.Sold.Add(slot)) return;
         shop.Changed = true;
-        _log.Msg($"Laden {shop.Room}: selbst gekauft, Platz {slot}");
+        _log.Detail($"Laden {shop.Room}: selbst gekauft, Platz {slot}");
     }
 
     private void UpdateCounters(Shop shop)
@@ -175,7 +175,7 @@ internal sealed class ShopSync
             counter.Own += bought;
             counter.Shown += bought; // den eigenen Kauf zeigt das Spiel selbst
             shop.Changed = true;
-            _log.Msg($"Laden {shop.Room}: selbst gekauft, {counter.Variable} {counter.Own}");
+            _log.Detail($"Laden {shop.Room}: selbst gekauft, {counter.Variable} {counter.Own}");
         }
     }
 
@@ -242,13 +242,13 @@ internal sealed class ShopSync
             {
                 shop.Offer = actual;
                 shop.Changed = true;
-                _log.Msg($"Laden {shop.Room}: Angebot {actual}");
+                _log.Detail($"Laden {shop.Room}: Angebot {actual}");
             }
             else if (shop.FromPeer && !shop.MenuFsm.gameObject.activeInHierarchy && (index == Armory ? !shop.Applied : actual != shop.Offer))
             {
                 ApplyOffer(index, shop);
                 shop.Applied = true;
-                _log.Msg($"Laden {shop.Room}: Angebot {actual} -> {ReadOffer(index, shop)} (vom Mitspieler: {shop.Offer})");
+                _log.Detail($"Laden {shop.Room}: Angebot {actual} -> {ReadOffer(index, shop)} (vom Mitspieler: {shop.Offer})");
             }
         }
 
@@ -465,7 +465,7 @@ internal sealed class ShopSync
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
-            _log.Warning("Unlesbare Ladennachricht verworfen.");
+            _log.Unusual("Unlesbare Ladennachricht verworfen.");
         }
     }
 
@@ -474,14 +474,14 @@ internal sealed class ShopSync
         foreach (var name in taken)
         {
             _gone.Add(name);
-            if (_poolKnown && TakeFromPool(name)) _log.Msg($"Beim Mitspieler vergeben: {name}");
+            if (_poolKnown && TakeFromPool(name)) _log.Detail($"Beim Mitspieler vergeben: {name}");
         }
         foreach (var name in returned)
         {
             _gone.Remove(name);
             if (!_poolKnown || !Inventory.MarkUnplaced(name)) continue;
             _pool.Add(name);
-            _log.Msg($"Beim Mitspieler wieder frei: {name}");
+            _log.Detail($"Beim Mitspieler wieder frei: {name}");
         }
         Remark(_shops[Commissary]); // ein offener Laden prüft seine Ware neu
     }
@@ -512,13 +512,13 @@ internal sealed class ShopSync
             counter.Own = own;
             shop.MenuFsm.FsmVariables.GetFsmInt(counter.Variable).Value = counter.Base + own + peer;
             Remark(shop);
-            _log.Msg($"Laden {shop.Room}: Mitspieler hat gekauft, {counter.Variable} zusammen {own + peer}");
+            _log.Detail($"Laden {shop.Room}: Mitspieler hat gekauft, {counter.Variable} zusammen {own + peer}");
         }
         foreach (var slot in sold)
         {
             if (!shop.Sold.Add(slot)) continue;
             Remark(shop);
-            _log.Msg($"Laden {shop.Room}: Mitspieler hat gekauft, Platz {slot}");
+            _log.Detail($"Laden {shop.Room}: Mitspieler hat gekauft, Platz {slot}");
         }
         if (index == Showroom) shop.MenuFsm.FsmVariables.GetFsmInt("Showroom Purchases").Value = shop.Sold.Count;
     }

@@ -26,7 +26,6 @@ internal sealed class MultiplayerMenu
     private const int BreaksPerRow = 3;
     private const int FullRows = 5; // längere Seiten rücken zusammen, damit der Text darunter im Bild bleibt
     private const float SaveTimeout = 2f;
-    private const float ClipboardInterval = 0.5f;
     private const float HiddenSlotOffset = 50f;
     private const float StatusWidth = 5.4f;
     private const float StatusGap = 0.02f;
@@ -43,20 +42,24 @@ internal sealed class MultiplayerMenu
     private float _slot4Y, _button4Y;
     private ControllerSelector _selector;
     private TextMeshPro _frame, _status;
-    private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _copyReport, _leave, _return;
-    private MenuItem _settings, _rules, _name, _streamer, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
+    private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _leave, _return;
+    private MenuItem _settings, _rules, _name, _streamer, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
+    private MenuItem _invites, _byId;
+    private readonly MenuItem[] _from = new MenuItem[SteamInvites.Shown];
     private MenuItem[] _all;
     private MenuItem[] _shown = Array.Empty<MenuItem>();
     private PlayMakerFSM _profilesSource;
 
     private bool _inMenu, _failed, _open, _submenu, _joining, _returning, _starting;
-    private bool _inSettings, _inRules; // Unterseiten
+    private bool _inSettings, _inRules, _inInvites, _inId; // Unterseiten
+    private string _id = ""; // eingetippte Lobby-ID
     private string _typed; // Name während der Eingabe, sonst null
+    private bool _askKey, _keyTaken; // wartet auf die neue Taste für den Chat
     private float _selectorAt;
     private LobbyPanel _panel;
     private const float SelectorDelay = 0.3f; // sonst wählt dieselbe Eingabetaste den Punkt gleich wieder
-    private float _returnUntil, _nextClipboardCheck;
-    private ulong _clipboardLobby;
+    private float _returnUntil;
+    private const int MaxId = 20; // Stellen einer Steam-ID
     private string _problem = "", _statusText = "", _copied = "";
 
     public MultiplayerMenu(SteamSession session, DaySync day, LobbySync lobby, MelonLogger.Instance log)
@@ -71,8 +74,9 @@ internal sealed class MultiplayerMenu
     public void SceneLoaded(bool inMenu)
     {
         _inMenu = inMenu;
-        _open = _submenu = _joining = _returning = _starting = _failed = _inSettings = _inRules = false;
+        _open = _submenu = _joining = _returning = _starting = _failed = _inSettings = _inRules = _inInvites = _inId = false;
         _typed = null;
+        _askKey = false;
         _panel = null;
         _problem = "";
         _page = null;
@@ -91,7 +95,7 @@ internal sealed class MultiplayerMenu
         catch (Exception e)
         {
             _failed = true; // sonst eine Fehlermeldung pro Bild
-            _log.Error($"Multiplayer-Menü deaktiviert: {e}");
+            _log.Fault($"Multiplayer-Menü deaktiviert: {e}");
         }
     }
 
@@ -140,15 +144,18 @@ internal sealed class MultiplayerMenu
         _host = Own("Host Click", "HOST");
         _join = Own("Join Click", "JOIN");
         _joinNow = Own("Join Lobby Click", "JOIN LOBBY");
+        _invites = Own("Invites Click", "INVITES");
+        for (var i = 0; i < _from.Length; i++) _from[i] = Own($"Invite {i + 1} Click", "FRIEND");
+        _byId = Own("Lobby ID Click", "LOBBY ID");
         _invite = Own("Invite Click", "INVITE FRIEND");
         _copyId = Own("Copy Lobby Click", "COPY LOBBY ID");
-        _copyReport = Own("Copy Report Click", "COPY REPORT");
         _leave = Own("Leave Click", "LEAVE LOBBY");
         _return = Own("Multiplayer Return Click", "RETURN");
         _settings = Own("Multiplayer Settings Click", "SETTINGS");
         _rules = Own("Lobby Settings Click", "LOBBY SETTINGS");
         _name = Own("Name Click", "NAME");
         _streamer = Own("Streamer Click", "STREAMER MODE");
+        _chatKey = Own("Chat Key Click", "CHAT KEY");
         _steps = Own("Steps Click", "STEPS");
         _collision = Own("Collision Click", "PLAYER COLLISION");
         _trading = Own("Trading Click", "ITEM TRADING");
@@ -159,7 +166,7 @@ internal sealed class MultiplayerMenu
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _steps, _collision, _trading, _inventory, _resources, _access, _kick };
+        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -172,7 +179,7 @@ internal sealed class MultiplayerMenu
         _button4Y = _button4.localPosition.y;
         _shown = Array.Empty<MenuItem>();
         _page = page;
-        _log.Msg("Multiplayer-Menü eingerichtet.");
+        _log.Detail("Multiplayer-Menü eingerichtet.");
         return true;
     }
 
@@ -262,8 +269,13 @@ internal sealed class MultiplayerMenu
         if (!_page.activeSelf) return;
         if (UpdateStart()) { _panel.Hide(); return; }
         if (_typed != null) Type(Input.inputString);
-        else HandleClicks();
-        var selectable = _typed == null && Time.realtimeSinceStartup >= _selectorAt;
+        else if (_askKey) ReadKey();
+        else
+        {
+            if (_inId) TypeId(Input.inputString);
+            HandleClicks();
+        }
+        var selectable = _typed == null && !_askKey && Time.realtimeSinceStartup >= _selectorAt;
         if (_selector.enabled != selectable) _selector.enabled = selectable;
         if (_open && !_returning) Refresh();
     }
@@ -283,12 +295,12 @@ internal sealed class MultiplayerMenu
         try { MultiplayerSave.Activate(_log); }
         catch (Exception e)
         {
-            _log.Error($"Multiplayer-Profile nicht verfügbar: {e}");
+            _log.Fault($"Multiplayer-Profile nicht verfügbar: {e}");
             _problem = "The multiplayer profiles could not be loaded. You can still join a friend.";
         }
         if (MultiplayerSave.Active && !GuestSave.Active) _currentSave.Fsm.SetState(SaveReadState);
         _open = true;
-        _joining = _starting = _inSettings = _inRules = false;
+        _joining = _starting = _inSettings = _inRules = _inInvites = _inId = false;
         _typed = null;
         _main.SetActive(false);
         _page.SetActive(true);
@@ -350,15 +362,21 @@ internal sealed class MultiplayerMenu
     private void HandleClicks()
     {
         if (_host.WasClicked()) _session.StartHost();
-        else if (_join.WasClicked()) { _joining = true; _nextClipboardCheck = 0f; }
-        else if (_joinNow.WasClicked()) { _joining = false; _session.StartGuest(_clipboardLobby); }
+        else if (_join.WasClicked()) _joining = true;
+        else if (_invites.WasClicked()) _inInvites = true;
+        else if (_byId.WasClicked())
+        {
+            if (!_inId) _id = SteamSession.TryParseLobbyId(GUIUtility.systemCopyBuffer, out var copied) ? copied.ToString() : "";
+            _inId = true;
+        }
+        else if (_joinNow.WasClicked()) JoinTyped();
         else if (_invite.WasClicked()) _session.InviteFriend();
         else if (_copyId.WasClicked()) Copy(_session.LobbyId.ToString());
-        else if (_copyReport.WasClicked()) Copy(_session.Report);
         else if (_leave.WasClicked()) _session.Stop("by user");
         else if (_settings.WasClicked()) _inSettings = true;
         else if (_rules.WasClicked()) _inRules = true;
         else if (_name.WasClicked()) _typed = ModSettings.Name;
+        else if (_chatKey.WasClicked()) { _askKey = true; _keyTaken = false; }
         else if (_streamer.WasClicked()) ModSettings.StreamerMode = !ModSettings.StreamerMode;
         else if (_steps.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedSteps = !ModSettings.Rules.SharedSteps };
         else if (_collision.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Collision = !ModSettings.Rules.Collision };
@@ -368,6 +386,49 @@ internal sealed class MultiplayerMenu
         else if (_access.WasClicked()) ModSettings.FriendsCanJoin = !ModSettings.FriendsCanJoin;
         else if (_kick.WasClicked()) { _session.Kick(); _inRules = false; }
         else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && (!_session.IsRunning || _inSettings || _inRules)) GoBack();
+        else if (_inInvites) HandleInvites();
+    }
+
+    private void HandleInvites()
+    {
+        for (var i = 0; i < _from.Length && i < _session.Invites.Open.Count; i++)
+        {
+            if (!_from[i].WasClicked()) continue;
+            Join(_session.Invites.Open[i].Lobby);
+            return;
+        }
+    }
+
+    private void JoinTyped()
+    {
+        if (SteamSession.TryParseLobbyId(_id, out var id)) Join(id);
+    }
+
+    private void Join(ulong lobby)
+    {
+        _joining = _inInvites = _inId = false;
+        _session.StartGuest(lobby);
+    }
+
+    /// <summary>Nimmt Ziffern für die Lobby-ID an. Strg+V fügt ein, Eingabetaste tritt bei.</summary>
+    public void TypeId(string characters)
+    {
+        if (!_inId) return;
+        if (Input.GetKeyDown(KeyCode.V) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)))
+        {
+            _id = "";
+            characters = (GUIUtility.systemCopyBuffer ?? "").Trim();
+        }
+        foreach (var c in characters)
+        {
+            if (c == '\b') { if (_id.Length > 0) _id = _id[..^1]; }
+            else if (c is '\n' or '\r')
+            {
+                if (_selector.CurrentSelection?.Pointer != _return.Selectable.Pointer) JoinTyped();
+                return;
+            }
+            else if (c is >= '0' and <= '9' && _id.Length < MaxId) _id += c;
+        }
     }
 
     /// <summary>Nimmt getippte Zeichen an, solange der Name bearbeitet wird. Eingabetaste speichert, Escape verwirft.</summary>
@@ -391,10 +452,32 @@ internal sealed class MultiplayerMenu
         _selectorAt = Time.realtimeSinceStartup + SelectorDelay;
     }
 
+    private void ReadKey()
+    {
+        if (!Input.anyKeyDown) return;
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0)) { EndAsking(); return; }
+        for (var key = KeyCode.Space; key < KeyCode.Mouse0; key++)
+        {
+            if (!Input.GetKeyDown(key)) continue;
+            _keyTaken = !ModSettings.IsFree(key);
+            if (_keyTaken) return;
+            ModSettings.ChatKey = key;
+            EndAsking();
+            return;
+        }
+    }
+
+    private void EndAsking()
+    {
+        _askKey = false;
+        _selectorAt = Time.realtimeSinceStartup + SelectorDelay;
+    }
+
     private void GoBack()
     {
         if (_inSettings || _inRules) _inSettings = _inRules = false;
         else if (_session.Status.Length > 0) _session.Reset();
+        else if (_inInvites || _inId) _inInvites = _inId = false;
         else if (_joining) _joining = false;
         else Return();
     }
@@ -416,9 +499,12 @@ internal sealed class MultiplayerMenu
             _name.SetLabel(_typed != null ? $"NAME: {_typed.ToUpperInvariant()}{caret}" : ModSettings.Name.Length > 0 ? $"NAME: {ModSettings.Name.ToUpperInvariant()}" : "NAME: FROM STEAM");
             _streamer.SetLabel($"STREAMER MODE: {(ModSettings.StreamerMode ? "ON" : "OFF")}");
             items.Add(_name);
+            _chatKey.SetLabel(_askKey ? "CHAT KEY: PRESS A KEY" : $"CHAT KEY: {ModSettings.ChatKeyName}");
             items.Add(_streamer);
+            items.Add(_chatKey);
             items.Add(_return);
-            status = _typed != null ? "Type the name others will see, then press Enter. Leave it empty to use your Steam name."
+            status = _askKey ? _keyTaken ? "This key cannot be used, the game needs it. Press another one, or Escape to cancel." : "Press the key that should open the chat, or Escape to cancel."
+                : _typed != null ? "Type the name others will see, then press Enter. Leave it empty to use your Steam name."
                 : "These settings only affect you.";
         }
         else if (_inRules)
@@ -460,34 +546,62 @@ internal sealed class MultiplayerMenu
         else if (_session.Status.Length > 0)
         {
             status = _session.Status;
-            if (_session.Report.Length > 0) items.Add(_copyReport);
-            if (_copied.Length > 0 && _copied == _session.Report) status += "\nReport copied.";
             items.Add(_return);
         }
         else if (_joining)
         {
-            CheckClipboard();
-            status = _clipboardLobby != 0
-                ? "Lobby ID found. You will play in the host's profile, your own profiles stay untouched."
-                : "Accept the invite in Steam and the game will connect automatically. Or copy the lobby ID you were sent.";
-            if (_clipboardLobby != 0) items.Add(_joinNow);
+            var invites = _session.Invites;
+            invites.Check();
+            if (_inInvites)
+            {
+                for (var i = 0; i < _from.Length && i < invites.Open.Count; i++)
+                {
+                    _from[i].SetLabel(SteamInvites.NameOf(invites.Open[i]).ToUpperInvariant());
+                    items.Add(_from[i]);
+                }
+                status = invites.Open.Count > 0 ? "Choose whose lobby you want to join."
+                    : "No invites yet. When a friend invites you through Steam, their name appears here.";
+            }
+            else if (_inId)
+            {
+                var caret = Time.unscaledTime % 1f < 0.5f ? "_" : " ";
+                _byId.SetLabel($"LOBBY ID: {_id}{caret}");
+                var valid = SteamSession.TryParseLobbyId(_id, out _);
+                items.Add(_byId);
+                if (valid) items.Add(_joinNow);
+                status = valid ? "Press Enter or Join Lobby. You play in a copy of the host's profile."
+                    : _id.Length >= 18 ? "This is not a lobby ID. Ask the host to copy it again."
+                    : "Type the lobby ID the host sent you, or paste it with Ctrl+V.";
+            }
+            else
+            {
+                _invites.SetLabel(InviteLabel("INVITES"));
+                _byId.SetLabel("LOBBY ID");
+                items.Add(_invites);
+                items.Add(_byId);
+                status = "";
+            }
             items.Add(_return);
         }
         else
         {
             status = _problem;
             if (MultiplayerSave.Active) items.Add(_host);
+            _session.Invites.Check();
+            _join.SetLabel(InviteLabel("JOIN"));
             items.Add(_join);
             if (MultiplayerSave.Active) items.Add(_profiles);
             items.Add(_settings);
             items.Add(_return);
         }
-        var help = _typed == null ? Explain(items) : "";
+        var help = _typed == null && !_askKey ? Explain(items) : "";
         if (help.Length > 0) status = _session.IsRunning && !_inSettings && !_inRules && status.Length > 0 ? status + "\n\n" + help : _session.Status.Length > 0 && !_session.IsRunning ? status : help;
         Show(items, status);
         if (_session.IsRunning) _panel.Show(_lobby.Players(), SteamSession.LobbySize);
         else _panel.Hide();
     }
+
+    private string InviteLabel(string label) => _session.Invites.Open.Count is > 0 and var count ? $"{label} ({count})" : label;
 
     /// <summary>Was der Punkt unter dem Zeiger bewirkt, sonst leer.</summary>
     private string Explain(List<MenuItem> items)
@@ -495,21 +609,25 @@ internal sealed class MultiplayerMenu
         var selected = _selector.CurrentSelection;
         var item = selected == null ? null : items.Find(entry => entry.Selectable.Pointer == selected.Pointer);
         if (item == null) return "";
+        if (_inInvites || _inId) return ""; // dort steht schon, was zu tun ist
         var rules = ModSettings.Rules;
-        if (item == _host) return "Open a lobby for a friend. You play in one of your multiplayer profiles.";
+        if (item == _invites) return _session.Invites.Open.Count > 0 ? "See who invited you and join them." : "Lobbies you were invited to through Steam. There are none right now.";
+        if (item == _byId) return "Join with the number the host sent you.";
+        if (item == _host) return "Open a lobby for a friend.";
         if (item == _join) return "Join a friend. You play in a copy of their profile, your own profiles stay untouched.";
         if (item == _profiles) return "Choose one of the three multiplayer profiles. They are separate from your normal profiles.";
         if (item == _continue) return "Start the game with the chosen profile. Everyone in the lobby comes along.";
         if (item == _new) return "Start a new game in the chosen profile. Everyone in the lobby comes along.";
-        if (item == _invite) return "Pick a friend in Steam. Their game has to be running.";
-        if (item == _copyId) return "Copy the number of this lobby, in case the Steam invite does not work.";
-        if (item == _settings) return "Your name and streamer mode.";
+        if (item == _invite) return "Pick a friend in Steam. With their game running, they find your invite under Join, Invites.";
+        if (item == _copyId) return "Copy the number of this lobby. Your friend can join with it, too.";
+        if (item == _settings) return "Your name, streamer mode and the chat key.";
         if (item == _rules) return "What the players share, item trading, collision and who can join.";
         if (item == _leave) return _session.IsHost ? "Close the lobby for everyone." : "Leave the lobby.";
         if (item == _name) return "The name other players see. Without one it is your Steam name.";
         if (item == _streamer) return ModSettings.StreamerMode
             ? "On: Your Steam name and picture are hidden from everyone. Other players still appear with theirs."
             : "Off: Others see your Steam picture, and your Steam name unless you chose another.";
+        if (item == _chatKey) return "Opens the chat while you play. Click to choose another key.";
         if (item == _steps) return rules.SharedSteps
             ? "Shared: The steps of each day are split between the players."
             : "Full: Every player gets the full number of steps each day.";
@@ -525,8 +643,8 @@ internal sealed class MultiplayerMenu
         if (item == _trading) return rules.Trading switch
         {
             TradeRule.Off => "Off: Everyone keeps what they pick up.",
-            TradeRule.Anywhere => "Anywhere: Stand next to each other and press T to offer an item.",
-            _ => $"Items can only be traded while you are both in the {TradeSync.RoomNames(rules.Trading)}. Press T there to offer an item.",
+            TradeRule.Anywhere => "Anywhere: Go up to the other player and click on them to offer an item.",
+            _ => $"Items can only be traded while you are both in the {TradeSync.RoomNames(rules.Trading)}. Click on the other player to offer one.",
         };
         if (item == _access) return ModSettings.FriendsCanJoin
             ? "Friends: Your Steam friends can join without an invite."
@@ -565,12 +683,5 @@ internal sealed class MultiplayerMenu
         }
         if (status == _statusText) return;
         _status.text = _statusText = status;
-    }
-
-    private void CheckClipboard()
-    {
-        if (Time.realtimeSinceStartup < _nextClipboardCheck) return;
-        _nextClipboardCheck = Time.realtimeSinceStartup + ClipboardInterval;
-        _clipboardLobby = SteamSession.TryParseLobbyId(GUIUtility.systemCopyBuffer, out var id) ? id : 0;
     }
 }

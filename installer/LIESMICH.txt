@@ -6,17 +6,21 @@
    "Weitere Informationen", dann "Trotzdem ausführen".
 4. Spiel starten. Der erste Start dauert einige Minuten.
    Das schwarze Textfenster gehört dazu.
-5. Im Hauptmenü "MULTIPLAYER" wählen. Warten, bis dein Mitspieler dich
-   über Steam einlädt, und die Einladung annehmen. Das Spiel muss dabei
-   schon laufen.
-6. Erscheint statt "Connected" ein Fehler: "COPY REPORT" wählen und ihm
-   das Ergebnis schicken.
+5. Im Hauptmenü "MULTIPLAYER", "JOIN" und "INVITES" wählen. Sobald dein
+   Mitspieler dich über Steam einlädt, erscheint dort sein Name:
+   anklicken. Das Spiel muss beim Einladen schon laufen.
+6. Erscheint statt "Connected" ein Fehler: Sag deinem Mitspieler, was
+   dort steht. Mehr verrät die Datei "UserData\BluePrinceMultiplayer.log"
+   im Spielordner.
 7. Im Menü bleiben und nichts anklicken. Sobald dein Mitspieler sein
    Profil lädt, startet dein Spiel von selbst.
 8. Du spielst in einer Kopie seines Profils. Deine eigenen Profile werden
    dabei nicht verändert, und du bekommst keine Erfolge.
 9. Der nächste Tag beginnt erst, wenn ihr beide "Save & Continue"
    gewählt habt.
+10. Mit T öffnest du den Chat (Taste änderbar unter MULTIPLAYER,
+    SETTINGS). Zum Tauschen den anderen ansehen und anklicken, wenn der
+    Host das Tauschen erlaubt hat.
 
 Es ist eine Testversion. Sichere deinen Spielstand zur Sicherheit
 trotzdem. Dazu bei beendetem Spiel diesen Ordner kopieren:

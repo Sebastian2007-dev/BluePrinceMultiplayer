@@ -108,7 +108,7 @@ internal sealed class ProgressSync
         if (_session.IsLinked)
         {
             Send(changed, false);
-            foreach (var entry in changed) _log.Msg($"Fortschritt: {entry.Name} = {entry.Value}");
+            foreach (var entry in changed) _log.Detail($"Fortschritt: {entry.Name} = {entry.Value}");
         }
         foreach (var entry in changed) entry.Known = entry.Value;
     }
@@ -121,7 +121,7 @@ internal sealed class ProgressSync
         foreach (var variable in variables.IntVariables) Add(variable, Type.Int);
         foreach (var variable in variables.FloatVariables) Add(variable, Type.Float);
         foreach (var variable in variables.StringVariables) Add(variable, Type.Text);
-        _log.Msg($"Gemeinsamer Fortschritt: {_entries.Count} Werte.");
+        _log.Detail($"Gemeinsamer Fortschritt: {_entries.Count} Werte.");
     }
 
     private void Add(NamedVariable variable, Type type)
@@ -204,12 +204,12 @@ internal sealed class ProgressSync
                     (corrected ??= new()).Add(entry);
                 }
                 entry.Value = result;
-                if (!full) _log.Msg($"Fortschritt vom Mitspieler: {name} = {result}");
+                if (!full) _log.Detail($"Fortschritt vom Mitspieler: {name} = {result}");
             }
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
-            _log.Warning("Unlesbarer Fortschritt verworfen.");
+            _log.Unusual("Unlesbarer Fortschritt verworfen.");
         }
         if (corrected != null) Send(corrected, false);
         foreach (var entry in _entries) entry.Known = entry.Value;

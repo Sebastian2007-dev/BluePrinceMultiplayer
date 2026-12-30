@@ -186,11 +186,32 @@ Gegenstände weitergeben, geprüft mit 0.7.0 (30.12.2026) auf einem Rechner mit 
 | Inventar | Gegenstand und Symbol stehen in getrennten Listen (`PickedUp`, `Inventory Icons`), zugeordnet über `InventoryGameobjects` und `InventoryIcons`. `Inventory` ändert sie wie die Garderobe des Spiels |
 | Tauschen | `TradeSync`: Angebot, Antwort, Übergabe. Der Gegenstand verlässt das eine Inventar, bevor er ins andere kommt |
 | Gemeinsames Inventar | `InventoryShare` vergleicht die Liste mit dem letzten Stand und schickt, was dazukam oder fehlt. Verbrauchtes wird gemerkt und kommt nach einer Unterbrechung nicht zurück |
-| Durchsichtige Figur | Shader `Bequest Standard (Detail) Transparent (Dusty)` aus dem Spiel, blendet nach Abstand aus. Eine Kopie jedes Teils zeichnet vorher nur die Tiefe, sonst scheinen Zähne und Augen durch |
+| Durchsichtige Figur | Shader `Bequest Standard (Detail) Transparent (Dusty)` aus dem Spiel (seit 0.8.0 über `_Opacity`, siehe unten). Eine Kopie jedes Teils zeichnet vorher nur die Tiefe, sonst scheinen Zähne und Augen durch |
 | Gemeinsame Vorräte | `ResourceShare`: Der Host führt den Bestand. Der Gast meldet die Summe seiner Änderungen und bekommt Bestand und bereits eingerechnete Summe zurück, so zählt nichts doppelt. Der Wert wird direkt gesetzt, eine Änderung um null zeigt ihn nur an und löst keine Geldbeutel oder Zähler aus |
 | Angebot der Läden | Wird beim Bauen des Raums gewürfelt: Commissary im Zustand von `ITEMS FOR SALE`, Kitchen in `item 3`, Showroom in `showroom_items_int_A` und `_B`, Armory über die aktiven Gegenstände. `ShopSync` übernimmt das Ergebnis dessen, dem der Raum gehört |
 | Verkauftes | Zähler im Kaufmenü (Edelsteine, Schlüssel, Bananen) und Plätze, die beim Öffnen des Menüs mit `disable` gesperrt werden; geschlossene Menüs nehmen keine Ereignisse an. Einmalige Gegenstände laufen über die Liste `PreSpawn`, die beide gleich halten |
 | Gift Shop, Bookshop | Hängen am dauerhaften Fortschritt und sind damit schon gleich. Im Spiel nicht einzeln geprüft |
+
+Test zu zweit mit 0.7.0 (30.12.2026, rund neun Minuten): Verbindung, Vorspann, Räume, gemeinsame Edelsteine, Schlüssel und Gold und das gemeinsame Inventar liefen, keine Fehler im Protokoll. Gefunden wurde ein Hänger mit offener Karte.
+
+Folgen daraus, geprüft mit 0.8.0 (30.12.2026) auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Hänger mit offener Karte | Nach jeder Platzierung schickt `PLAN MANAGEMENT` (Zustand `Map Update Code`) `enable` an `UI OVERLAY CAM/MENU`. Ist die Karte offen, klappt sie zu, ohne den Spieler freizugeben. Nachgestellt; F4 befreit daraus. Beim Raum des Mitspielers bleibt das Signal jetzt aus, beim eigenen Draften kommt es wie bisher |
+| Raum unter dem Zeiger | `DraftView` überträgt zusätzlich das Kartenbild (`PLAN1 - MAP`, schon gedreht). `MapMarkers` legt es etwas kleiner in das gestrichelte Feld, `Prop` legt das Bild der Karte auf den Plan in der Hand |
+| Durchsichtige Figur | Gleichmäßige Deckkraft über `_Opacity`, von 0,9 m bis 0,4 m Abstand. Jenseits von `_GlassFadeDist2` macht der Shader alles deckend, die Werte stehen deshalb sehr weit weg. Die Tiefenkopie ist nur bis zu 60 % an, sonst stünde die Figur als Umriss in den Spiegelungen auf dem Boden |
+| Sequenzen | Figur, Name und Kollision sind aus, solange der Tag nicht läuft oder die Kamera des Spielers aus ist |
+| Einladungen | `SteamInvites` merkt sich `LobbyInvite_t` und fragt Steam alle fünf Sekunden, ob es die Lobby noch gibt. Eine tote Lobby verschwand aus der Liste. Eine echte Einladung braucht ein zweites Konto und ist ungeprüft |
+
+Anzeigen für den Endnutzer, geprüft mit 0.9.0 (30.12.2026) auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Anzeigen | `Hud` zeichnet mit den Schriften des Spiels auf eine eigene Leinwand statt mit OnGUI. Meldungen stehen im Chat, Protokolle ausführlich in `UserData\BluePrinceMultiplayer.log` |
+| Ladebildschirm | `Cover` kopiert `LOADING` weit abseits vor eine eigene Kamera. An Ort und Stelle schien beim Gast die Moduswahl durch, und fremde Lampen färbten das Zeichen um |
+| Chat | Nachricht 100. Während des Tippens ist die Tastatur in Rewired abgeschaltet, sonst liefe die Figur mit |
+| Tauschen | Die Figur ist anklickbar wie ein Gegenstand (`NewCursor` 5). `TradeTicket` ist eine Kopie des Zettels der Garderobe ohne deren FSMs |
 
 Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
@@ -652,7 +673,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Mitspieler und sein Draft-Feld auf der Karte (auf einem Rechner geprüft).
 - [x] Ladebildschirm für den Gast und gemeinsamer Beginn des Vorspanns (auf einem Rechner geprüft).
 - [x] Gegenstände tauschen, gemeinsames Inventar, Erklärungen im Menü, durchsichtige statt ausgeblendete Figur (auf einem Rechner geprüft).
-- [ ] Version 0.7.0 mit zwei Spielern testen.
+- [x] Version 0.7.0 mit zwei Spielern testen (lief; Hänger mit offener Karte gefunden).
+- [x] Hänger mit offener Karte beheben, Raum unter dem Zeiger auf Karte und Plan, Einladungen im Spiel, Figuren in Sequenzen ausblenden (auf einem Rechner geprüft).
+- [x] Texte und Anzeigen für Endnutzer im Stil des Spiels, Chat, Tauschen per Klick auf die Figur (auf einem Rechner geprüft).
+- [ ] Version 0.9.0 mit zwei Spielern testen (enthält alles aus 0.8.0).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
 - [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.

@@ -52,7 +52,7 @@ internal static class GuestSave
         }
         catch (Exception e)
         {
-            log.Error($"Schutz für Gast-Spielstände nicht verfügbar, Beitritt gesperrt: {e}");
+            log.Fault($"Schutz für Gast-Spielstände nicht verfügbar, Beitritt gesperrt: {e}");
             return false;
         }
     }
@@ -67,10 +67,10 @@ internal static class GuestSave
         try
         {
             Directory.CreateDirectory(folder);
-            _log.Msg($"Zugriff auf {Path.GetFileName(__result)} umgeleitet nach {Path.GetFileName(folder)}.");
+            _log.Detail($"Zugriff auf {Path.GetFileName(__result)} umgeleitet nach {Path.GetFileName(folder)}.");
             __result = Path.Combine(folder, Path.GetFileName(__result));
         }
-        catch (Exception e) { _log.Error($"Umleiten: {e}"); }
+        catch (Exception e) { _log.Fault($"Umleiten: {e}"); }
     }
 
     /// <summary>Der Fortschritt gehört dem Host, der Gast soll dafür keine Erfolge bekommen.</summary>
@@ -97,7 +97,7 @@ internal static class GuestSave
 
         using var packed = new MemoryStream();
         using (var gzip = new GZipStream(packed, CompressionLevel.Optimal, true)) gzip.Write(data, 0, data.Length);
-        _log.Msg($"Spielstand für den Mitspieler: Platz {slot}{(isNew ? " (neues Spiel)" : "")}, {data.Length / 1024} KB, gepackt {packed.Length / 1024} KB");
+        _log.Detail($"Spielstand für den Mitspieler: Platz {slot}{(isNew ? " (neues Spiel)" : "")}, {data.Length / 1024} KB, gepackt {packed.Length / 1024} KB");
         return packed.ToArray();
     }
 
@@ -131,7 +131,7 @@ internal static class GuestSave
         Active = true;
         ES3File.cachedFiles[CacheName] = file;
         BlockSaving();
-        _log.Msg("Gast: Kopie des Host-Spielstands geladen. Der eigene Spielstand bleibt unverändert.");
+        _log.Detail("Gast: Kopie des Host-Spielstands geladen. Der eigene Spielstand bleibt unverändert.");
     }
 
     /// <summary>Regelmäßig aufrufen, solange die Kopie aktiv ist: Die Speicher-FSM entsteht erst mit dem Anwesen.</summary>
@@ -153,7 +153,7 @@ internal static class GuestSave
         _own = null;
         if (_normalSaveState != null) SetSaveTarget(_normalSaveState);
         Active = IsNewGame = false;
-        _log.Msg("Gast: eigener Spielstand ist wieder aktiv.");
+        _log.Detail("Gast: eigener Spielstand ist wieder aktiv.");
     }
 
     private static void SetSaveTarget(string stateName)

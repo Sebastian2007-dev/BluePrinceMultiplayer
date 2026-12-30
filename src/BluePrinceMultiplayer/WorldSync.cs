@@ -143,10 +143,10 @@ internal sealed class WorldSync
     {
 #if DEV
         if (Trace != null && state != null && __instance.GameObject is { } traced && Trace.IsMatch(traced.name))
-            _active?._log.Msg($"Verfolgt {traced.name}/{__instance.Name}: {__instance.ActiveStateName} -> {state.Name}");
+            _active?._log.Detail($"Verfolgt {traced.name}/{__instance.Name}: {__instance.ActiveStateName} -> {state.Name}");
 #endif
         try { _active?.Entered(__instance, state); }
-        catch (Exception e) { _active?._log.Warning($"Interaktion: {e.Message}"); }
+        catch (Exception e) { _active?._log.Unusual($"Interaktion: {e.Message}"); }
     }
 
     private void Entered(Fsm fsm, FsmState state)
@@ -326,7 +326,7 @@ internal sealed class WorldSync
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
-            _log.Warning("Unlesbare Interaktion verworfen.");
+            _log.Unusual("Unlesbare Interaktion verworfen.");
         }
     }
 
@@ -393,7 +393,7 @@ internal sealed class WorldSync
         Unmute(chain);
         _playing.Remove(pointer);
         _pending.Remove(chain);
-        _log.Msg($"Vom Mitspieler bedient: {chain.Path} ({string.Join(" > ", chain.States)})");
+        _log.Detail($"Vom Mitspieler bedient: {chain.Path} ({string.Join(" > ", chain.States)})");
     }
 
     private PlayMakerFSM Find(Chain chain)
@@ -553,8 +553,8 @@ internal sealed class WorldSync
 
     public void LogChains()
     {
-        foreach (var chain in _chains.Values) _log.Msg($"Interaktion {chain.Place} {chain.Number} {chain.Path}#{chain.Component}: {string.Join(" > ", chain.States)}, fertig {chain.Ended}, offen {_pending.Contains(chain)}");
-        _log.Msg($"Interaktionen: {_chains.Count}, läuft {_recording.Count}/{_playing.Count}");
+        foreach (var chain in _chains.Values) _log.Detail($"Interaktion {chain.Place} {chain.Number} {chain.Path}#{chain.Component}: {string.Join(" > ", chain.States)}, fertig {chain.Ended}, offen {_pending.Contains(chain)}");
+        _log.Detail($"Interaktionen: {_chains.Count}, läuft {_recording.Count}/{_playing.Count}");
     }
 #endif
 }

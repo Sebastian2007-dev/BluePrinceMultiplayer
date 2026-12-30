@@ -153,7 +153,7 @@ internal sealed class ResourceShare
         var counter = Fsms.Find(path);
         if (counter == null || counter.ActiveStateName is not ("Start Game" or "State 1")) return false;
         var number = counter.FsmVariables.GetFsmInt(name);
-        _log.Msg($"Gemeinsame Vorräte: {name} {number.Value} -> {value}");
+        _log.Detail($"Gemeinsame Vorräte: {name} {number.Value} -> {value}");
         number.Value = value;
         counter.FsmVariables.GetFsmInt(change).Value = 0;
         counter.SendEvent("Update");

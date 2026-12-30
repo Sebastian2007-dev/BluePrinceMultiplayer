@@ -30,6 +30,18 @@ internal sealed class LocalPlayer
     /// <summary>Zuletzt getroffene Bodenfläche, zur Fehlersuche.</summary>
     public string GroundName { get; private set; } = "";
 
+    /// <summary>Ein Fenster oder Rätsel des Spiels hat gerade die Steuerung.</summary>
+    public bool IsFrozen
+    {
+        get
+        {
+            if (_player == null) return true;
+            foreach (var fsm in _player.GetComponents<Il2Cpp.PlayMakerFSM>())
+                if (fsm.FsmVariables.FindFsmBool("currently frozen") is { Value: true }) return true;
+            return false;
+        }
+    }
+
     public bool Refresh()
     {
         if (_player == null || !_player.activeInHierarchy || Camera == null)

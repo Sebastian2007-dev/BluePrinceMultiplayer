@@ -148,7 +148,7 @@ internal sealed class LockSync
     public void LogDoors()
     {
         foreach (var door in _doors)
-            if (door.Fsm != null) _log.Msg($"Tür Feld {RoomSync.TileAt(door.Position)} {door.Position.ToString()}: verschlossen {door.Lock.Value}, gemeinsam {door.Known?.ToString() ?? "?"}");
+            if (door.Fsm != null) _log.Detail($"Tür Feld {RoomSync.TileAt(door.Position)} {door.Position.ToString()}: verschlossen {door.Lock.Value}, gemeinsam {door.Known?.ToString() ?? "?"}");
     }
 #endif
 }

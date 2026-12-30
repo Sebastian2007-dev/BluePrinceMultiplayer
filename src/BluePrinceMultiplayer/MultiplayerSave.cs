@@ -37,7 +37,7 @@ internal static class MultiplayerSave
         _normal = normal;
         Active = true;
         ES3File.cachedFiles[GuestSave.CacheName] = file;
-        log.Msg($"Multiplayer-Profile aktiv: {string.Join(", ", file.GetKeys())}");
+        log.Detail($"Multiplayer-Profile aktiv: {string.Join(", ", file.GetKeys())}");
     }
 
     public static void Deactivate(MelonLogger.Instance log)
@@ -46,7 +46,7 @@ internal static class MultiplayerSave
         ES3File.cachedFiles[GuestSave.CacheName] = _normal;
         _normal = null;
         Active = false;
-        log.Msg("Normale Profile wieder aktiv.");
+        log.Detail("Normale Profile wieder aktiv.");
     }
 
     public static bool HasProfile(int slot) =>

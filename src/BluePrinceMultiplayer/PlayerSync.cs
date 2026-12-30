@@ -13,6 +13,9 @@ internal sealed class PlayerSync
     private const float EchoSeconds = 4f;
     private const float ClockDrift = 0.0005f; // je Nachricht; folgt langsam, falls die Laufzeit steigt
     private const float LogInterval = 60f;
+    private const float PeerRadius = 0.4f, PeerHeight = 1.85f; // so genau muss der Zeiger auf ihm liegen
+    private const float BehindPeer = 1f; // Türen und Schalter gleich hinter ihm bleiben erreichbar
+    private const int ClickLayer = 10; // alles, was das Spiel anklicken lässt
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -27,7 +30,7 @@ internal sealed class PlayerSync
     private int _lastTime;
     private float _clockOffset;
     private int _sent, _received;
-    private GUIStyle _style;
+    private bool _inSequence; // Vorspann, Tagesende und andere Sequenzen: keine Figuren zeigen
     private PlayerPose _peer;
 
     /// <summary>Eigene Spielfigur, null wenn gerade keine da ist.</summary>
@@ -39,6 +42,9 @@ internal sealed class PlayerSync
 
     /// <summary>Was der Mitspieler gerade tut.</summary>
     public ActionSync Actions { private get; set; }
+
+    /// <summary>Die Raumauswahl des Mitspielers.</summary>
+    public DraftView Drafts { private get; set; }
 
     public PlayerSync(SteamSession session, MelonLogger.Instance log)
     {
@@ -80,12 +86,16 @@ internal sealed class PlayerSync
         _avatar?.Push(time, pose.Position, pose.Yaw);
     }
 
+    /// <summary>Das Spiel hält die Figur an: Fenster, Rätsel, Dokumente.</summary>
+    public bool IsFrozen => _player.IsFrozen;
+
     public Vector3 OwnPosition => _player.Feet;
     /// <summary>Abstand zum Mitspieler in Metern, null ohne seine Position.</summary>
     public float? Distance => PeerPose is { } pose ? Vector3.Distance(pose.Position, _player.Feet) : null;
 
 #if DEV
     public void LogAvatar() => _avatar?.LogMaterials();
+    public void LogSequence() => _log.Detail($"Figur vorhanden {_avatar != null}, Sequenz {_inSequence}, unsichtbar {_avatar?.Invisible}");
     public void TestGhost(string[] args) => _avatar?.TestGhost(args);
 
     private PlayerPose? _testPeer;
@@ -124,7 +134,7 @@ internal sealed class PlayerSync
         if (_avatar == null) return;
         if (!_avatar.IsAlive || now - _lastArrival > PoseTimeout)
         {
-            _log.Msg("Mitspieler sendet keine Position mehr, Figur entfernt.");
+            _log.Detail("Mitspieler sendet keine Position mehr, Figur entfernt.");
             RemoveAvatar();
             return;
         }
@@ -136,20 +146,23 @@ internal sealed class PlayerSync
                 _actions = Actions.PeerSequence;
                 _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
             }
-            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo;
+            _inSequence = !RoomBuilder.IsDayRunning || _player.Camera == null || !_player.Camera.isActiveAndEnabled;
+            _avatar.Invisible = _inSequence;
+            _avatar.PlanPicture = Drafts?.PointedPicture;
+            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo && !_inSequence;
             if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position, collision);
             _avatar.Block(collision, _player.Feet, _player.Radius);
         }
         catch (Exception e)
         {
-            _log.Error($"Mitspieler-Figur: {e}");
+            _log.Fault($"Mitspieler-Figur: {e}");
             _nextTry = now + RetryDelay;
             RemoveAvatar();
         }
 
         if (now < _nextLog || _avatar == null) return;
         _nextLog = now + LogInterval;
-        _log.Msg($"Positionen: {_sent} gesendet, {_received} empfangen. Eigene {_player.Feet}, Figur {_avatar.Position}");
+        _log.Detail($"Positionen: {_sent} gesendet, {_received} empfangen. Eigene {_player.Feet}, Figur {_avatar.Position}");
     }
 
     private void CreateAvatar(float now)
@@ -162,11 +175,11 @@ internal sealed class PlayerSync
             _avatarName = name;
             if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
             _actions = -1;
-            _log.Msg("Figur des Mitspielers erstellt.");
+            _log.Detail("Figur des Mitspielers erstellt.");
         }
         catch (Exception e)
         {
-            _log.Error($"Mitspieler-Figur: {e}");
+            _log.Fault($"Mitspieler-Figur: {e}");
         }
     }
 
@@ -176,34 +189,27 @@ internal sealed class PlayerSync
         _avatar = null;
     }
 
-    /// <summary>In OnGUI im Anwesen aufrufen.</summary>
-    public void Draw(bool showStatus, string notice, string problem, bool peerIsDrafting, bool mapIsOpen)
+    /// <summary>Zeichnet den Namen des Mitspielers.</summary>
+    public void Draw(string note)
     {
-        if (_avatar != null && _player.Camera != null && !mapIsOpen) _avatar.DrawName(_player.Camera);
+        if (_avatar != null && _player.Camera != null && !_inSequence && !RoomBuilder.IsDraftOpen) _avatar.DrawName(_player.Camera, note);
+    }
 
-        var text = !_session.IsLinked ? _session.Status
-            : _avatar != null ? $"Connected to {_session.PeerName}"
-            : $"Connected to {_session.PeerName}, but not in the same estate yet";
-        if (_session.IsLinked && peerIsDrafting) text += $"\n{_session.PeerName} is drafting a room. The door to it is locked until they are done.";
-        if (_session.IsLinked && problem.Length > 0) text += "\n" + problem;
-        if (notice.Length > 0)
-        {
-            text = showStatus && text.Length > 0 ? text + "\n" + notice : notice; // wichtig, auch bei ausgeblendetem Fenster
-            showStatus = true;
-        }
-        if (!showStatus || text.Length == 0 || Event.current.type != EventType.Repaint) return;
-
-        _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerLeft, wordWrap = true };
-        _style.fontSize = Mathf.RoundToInt(Screen.height * 0.017f);
-        _style.normal.textColor = Color.white;
-        var margin = Screen.height * 0.02f;
-        var rect = new Rect(margin, Screen.height * 0.73f, // unten stehen Tastenhinweise des Spiels
-            Screen.width * 0.4f, Screen.height * 0.2f);
-        var old = GUI.color;
-        GUI.color = new Color(0f, 0f, 0f, 0.8f);
-        GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), text, _style);
-        GUI.color = Color.white;
-        GUI.Label(rect, text, _style);
-        GUI.color = old;
+    /// <summary>Der Zeiger liegt auf dem Mitspieler, und weder eine Wand noch etwas Anklickbares ist dazwischen.</summary>
+    public bool LooksAtPeer(float reach)
+    {
+        if (_avatar == null || _inSequence || _player.Camera == null) return false;
+        var eye = _player.Camera.transform;
+        Vector3 from = eye.position, look = eye.forward, feet = _avatar.Position;
+        var flat = new Vector2(look.x, look.z);
+        if (flat.sqrMagnitude < 0.01f) return false; // senkrecht nach oben oder unten
+        var distance = Vector2.Dot(new Vector2(feet.x - from.x, feet.z - from.z), flat) / flat.sqrMagnitude;
+        if (distance < 0f || distance > reach) return false;
+        var point = from + look * distance;
+        if (new Vector2(point.x - feet.x, point.z - feet.z).magnitude > PeerRadius || point.y < feet.y || point.y > feet.y + PeerHeight) return false;
+        if (Physics.Raycast(from, look, distance + BehindPeer, 1 << ClickLayer, QueryTriggerInteraction.Collide)) return false; // das Spiel geht vor
+        foreach (var hit in Physics.RaycastAll(from, look, distance - PeerRadius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!hit.transform.IsChildOf(_player.Root) && !RemoteAvatar.IsBody(hit.transform)) return false;
+        return true;
     }
 }

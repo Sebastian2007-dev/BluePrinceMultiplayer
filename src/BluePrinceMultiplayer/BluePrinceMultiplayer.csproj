@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.7.0</Version>
+    <Version>0.9.0</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <!-- Fernsteuerung für automatische Tests, nicht im Paket für Mitspieler. -->
@@ -35,6 +35,8 @@
     <Reference Include="$(InteropDir)\UnityEngine.PhysicsModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppRewired_Core.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.VideoModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.ScreenCaptureModule.dll" Private="false" />

@@ -62,7 +62,11 @@ internal sealed class SteamSession
     private int _reliablePongs, _unreliablePongs;
     private double _rttSum, _rttMax;
 
-    public SteamSession(MelonLogger.Instance log) => _log = log;
+    public SteamSession(MelonLogger.Instance log)
+    {
+        _log = log;
+        Invites = new SteamInvites(log);
+    }
 
     // Anzeige für die Oberfläche
     public bool IsRunning => _mode != Mode.Off;
@@ -93,8 +97,8 @@ internal sealed class SteamSession
     public float Progress => _mode is Mode.Guest or Mode.Solo ? _sent / (PingsPerMode * 2f) : 0f;
 
     public void StartSolo() => Start(Mode.Solo, "Testing the connection on this PC ...", BeginSolo);
-    public void StartHost() => Start(Mode.Host, "Creating lobby ...", BeginHost);
-    public void StartGuest(ulong lobbyId) => Start(Mode.Guest, "Joining lobby ...", () => BeginGuest(lobbyId));
+    public void StartHost() => Start(Mode.Host, "Opening your lobby ...", BeginHost);
+    public void StartGuest(ulong lobbyId) => Start(Mode.Guest, "Joining the lobby ...", () => BeginGuest(lobbyId));
 
     /// <summary>Löscht das letzte Ergebnis, damit die Oberfläche wieder den Startbildschirm zeigt.</summary>
     public void Reset()
@@ -109,15 +113,19 @@ internal sealed class SteamSession
 
     public void InviteFriend() => SteamFriends.ActivateGameOverlayInviteDialog(_lobby);
 
+    /// <summary>Erhaltene Einladungen, die noch gelten.</summary>
+    public SteamInvites Invites { get; }
+
     /// <summary>Einmal aufrufen, sobald Steam bereit ist: nimmt Steam-Einladungen bei laufendem Spiel an.</summary>
     public void ListenForInvites()
     {
         if (_joinCallback != null) return;
+        Invites.Listen();
         // GameLobbyJoinRequested_t: Lobby-ID bei 0.
         _joinCallback = SteamCallback.Listen<GameLobbyJoinRequested_t>(p => Guard(() =>
         {
             var id = unchecked((ulong)Marshal.ReadInt64(p));
-            _log.Msg("Steam-Einladung angenommen.");
+            _log.Detail("Steam-Einladung angenommen.");
             if (id == LobbyId) return;
             Stop("accepted a new invite");
             StartGuest(id);
@@ -135,7 +143,7 @@ internal sealed class SteamSession
             {
                 Status = "Steam is not ready yet. Please wait a moment and try again.";
                 Success = false;
-                _log.Warning("Verbindungstest: Steam ist noch nicht bereit.");
+                _log.Unusual("Verbindungstest: Steam ist noch nicht bereit.");
                 return;
             }
 
@@ -147,7 +155,7 @@ internal sealed class SteamSession
             _mode = mode;
             _sent = 0;
             Status = status;
-            _log.Msg($"=== Verbindungstest gestartet: {mode} ===");
+            _log.Detail($"=== Verbindungstest gestartet: {mode} ===");
             begin();
         }
         catch (Exception e)
@@ -175,7 +183,7 @@ internal sealed class SteamSession
     private void BeginGuest(ulong id)
     {
         var run = _run;
-        _log.Msg($"Trete Lobby {id} bei ...");
+        _log.Detail($"Trete Lobby {id} bei ...");
         var call = SteamMatchmaking.JoinLobby(new CSteamID(id));
         AwaitLobby(SteamCallResult.Listen<LobbyEnter_t>(call, p => OnLobbyEntered(run, p)));
     }
@@ -200,7 +208,7 @@ internal sealed class SteamSession
         SteamMatchmaking.SetLobbyData(_lobby, SteamLobby.VersionKey, ModInfo.Version);
         OpenListenSocket();
         Status = "Your lobby is open. Invite a friend now.";
-        _log.Msg($"Lobby bereit: {id}");
+        _log.Detail($"Lobby bereit: {id}");
     });
 
     private void OnLobbyEntered(int run, IntPtr p) => Guard(() =>
@@ -225,8 +233,8 @@ internal sealed class SteamSession
         {
             Stop($"different mod version: host '{version}', here '{ModInfo.Version}'",
                 version.Length == 0
-                    ? "This lobby does not belong to this mod."
-                    : $"Your mod versions differ: host {version}, you {ModInfo.Version}. Both players need the same one.");
+                    ? "This lobby belongs to a different game."
+                    : $"You need the same version of the mod: the host has {version}, you have {ModInfo.Version}.");
             return;
         }
 
@@ -237,8 +245,8 @@ internal sealed class SteamSession
             return;
         }
 
-        Status = "Lobby found, connecting to the host ...";
-        _log.Msg("Lobby beigetreten, verbinde per P2P ...");
+        Status = "Connecting to the host ...";
+        _log.Detail("Lobby beigetreten, verbinde per P2P ...");
         PeerId = owner;
         PeerName = UnknownPeer;
         Connect(owner);
@@ -287,7 +295,7 @@ internal sealed class SteamSession
         if (!incoming && connection != _guestConnection) return;
 
         var side = incoming ? "Host" : "Gast";
-        _log.Msg($"[{side}] Verbindung: {info.State.ToString().Replace("k_ESteamNetworkingConnectionState_", "")}");
+        _log.Detail($"[{side}] Verbindung: {info.State.ToString().Replace("k_ESteamNetworkingConnectionState_", "")}");
 
         switch (info.State)
         {
@@ -298,8 +306,8 @@ internal sealed class SteamSession
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected when !incoming && !_guestConnected: // Steam meldet den Zustand teils doppelt
                 _guestConnected = true;
                 _nextPing = Time.realtimeSinceStartup;
-                Status = "Connected! Testing the connection ...";
-                _log.Msg($"[Gast] Verbunden nach {Time.realtimeSinceStartup - _connectStarted:0.0} s, sende {PingsPerMode * 2} Pings ...");
+                Status = "Connecting to the host ...";
+                _log.Detail($"[Gast] Verbunden nach {Time.realtimeSinceStartup - _connectStarted:0.0} s, sende {PingsPerMode * 2} Pings ...");
                 break;
 
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
@@ -313,7 +321,7 @@ internal sealed class SteamSession
     {
         if (!info.Remote.IsSteamId || _hostConnection != 0 || _candidate != 0)
         {
-            _log.Warning("[Host] Verbindung abgelehnt (belegt oder ohne SteamID).");
+            _log.Unusual("[Host] Verbindung abgelehnt (belegt oder ohne SteamID).");
             Close(connection, "rejected");
             return;
         }
@@ -338,7 +346,7 @@ internal sealed class SteamSession
         if (!IsAllowed(_candidateId))
         {
             if (Time.realtimeSinceStartup <= _candidateDeadline) return;
-            _log.Warning("[Host] Verbindung abgelehnt: kein Lobby-Mitglied.");
+            _log.Unusual("[Host] Verbindung abgelehnt: kein Lobby-Mitglied.");
             Close(_candidate, "not a lobby member");
             _candidate = 0;
             return;
@@ -349,7 +357,7 @@ internal sealed class SteamSession
         var result = SteamNative.AcceptConnection(SteamNative.Sockets, connection);
         if (result != EResult.k_EResultOK)
         {
-            _log.Error($"[Host] Annehmen fehlgeschlagen: {result}");
+            _log.Fault($"[Host] Annehmen fehlgeschlagen: {result}");
             Close(connection, "accept failed");
             return;
         }
@@ -362,9 +370,9 @@ internal sealed class SteamSession
         {
             Success = null;
             Report = "";
-            Status = $"{PeerName} has joined. Testing the connection ...";
+            Status = $"{PeerName} is joining ...";
         }
-        _log.Msg("[Host] Mitspieler angenommen.");
+        _log.Detail("[Host] Mitspieler angenommen.");
     }
 
     private bool IsAllowed(ulong steamId)
@@ -382,7 +390,7 @@ internal sealed class SteamSession
         Close(connection, "closed");
         if (incoming)
         {
-            _log.Msg($"[Host] Verbindung beendet (Code {reason}).");
+            _log.Detail($"[Host] Verbindung beendet (Code {reason}).");
             if (connection == _candidate) _candidate = 0;
             if (connection != _hostConnection) return;
             _hostConnection = 0;
@@ -401,7 +409,7 @@ internal sealed class SteamSession
             return;
         }
         Stop($"connection lost or not established (code {reason})",
-            wasLinked ? $"The connection to {PeerName} has ended (code {reason})." : $"Could not connect to the host (code {reason}). Check that the host's lobby is still open and try again.");
+            wasLinked ? $"The connection to {PeerName} has ended." : $"Could not connect to the host. Check that their lobby is still open and try again.");
     }
 
     public void Update()
@@ -457,7 +465,7 @@ internal sealed class SteamSession
         if (pongs > 0) report += $"Response time incl. frame times: average {_rttSum / pongs:0} ms, maximum {_rttMax:0} ms\n";
         if (gotStatus) report += $"Steam-Ping: {status.Ping} ms, quality local/remote: {status.QualityLocal:0.00}/{status.QualityRemote:0.00}\n";
         report += $"Route: {(_mode == Mode.Solo ? "local (solo)" : info.IsRelayed ? "Steam relay" : "direct")}";
-        foreach (var line in report.Split('\n')) _log.Msg(line);
+        foreach (var line in report.Split('\n')) _log.Detail(line);
 
         Send(_guestConnection, Msg.Done, true, pongs, ok ? 1 : 0);
 
@@ -467,7 +475,7 @@ internal sealed class SteamSession
             Status = LinkedStatus;
             Report = report;
             _guestLinked = true;
-            _log.Msg("=== Verbindung geprüft, bleibt offen ===");
+            _log.Detail("=== Verbindung geprüft, bleibt offen ===");
             LinkChanged?.Invoke();
             return;
         }
@@ -475,7 +483,7 @@ internal sealed class SteamSession
         // Mit linger, damit die letzte Nachricht noch ankommt.
         SteamNative.CloseConnection(SteamNative.Sockets, _guestConnection, 0, "done", true);
         _guestConnection = 0;
-        Stop("FAILED, messages missing", "Connected, but some messages were lost.");
+        Stop("FAILED, messages missing", "The connection is not stable enough. Please try again.");
         Report = report;
     }
 
@@ -505,7 +513,7 @@ internal sealed class SteamSession
         if (connection != 0) Close(connection, "kicked", KickCode);
         Status = $"{PeerName} was removed. Your lobby stays open.";
         Success = null;
-        _log.Msg("[Host] Mitspieler entfernt.");
+        _log.Detail("[Host] Mitspieler entfernt.");
         _hostLinked = _fakeLink = false;
         LinkChanged?.Invoke();
     }
@@ -513,8 +521,8 @@ internal sealed class SteamSession
     private string LinkedStatus => _mode == Mode.Solo
         ? "It works! Now load your profile. A figure in the estate will copy your movements."
         : IsRunningAsGuest
-            ? $"Connected to {PeerName}! You will play in a copy of their profile. Your own profiles stay untouched."
-            : $"Connected to {PeerName}! Start your profile now. {PeerName} will follow automatically.";
+            ? $"Connected to {PeerName}. You play in a copy of their profile, your own profiles stay as they are."
+            : $"{PeerName} is here. Start the game when you are ready, {PeerName} comes along.";
 
     private void SetHostLinked(bool linked)
     {
@@ -591,7 +599,7 @@ internal sealed class SteamSession
         data[0] = (byte)Msg.Game;
         payload.CopyTo(data, 1);
         var result = SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, data, (uint)data.Length, SteamNative.SendReliableNoNagle, IntPtr.Zero);
-        if (result != EResult.k_EResultOK) _log.Warning($"Senden fehlgeschlagen (Spielabgleich): {result}");
+        if (result != EResult.k_EResultOK) _log.Unusual($"Senden fehlgeschlagen (Spielabgleich): {result}");
     }
 
     private void OnHostMessage(Msg type, bool reliable, int number, long timestamp)
@@ -604,13 +612,13 @@ internal sealed class SteamSession
         else if (type == Msg.Done)
         {
             var summary = $"{_hostPings}/{PingsPerMode * 2} pings received, {number} replies arrived";
-            _log.Msg($"[Host] Gast ist fertig: {summary}");
+            _log.Detail($"[Host] Gast ist fertig: {summary}");
             SetHostLinked(timestamp == 1);
             if (_mode != Mode.Host) return;
             Success = timestamp == 1;
             Status = Success.Value
                 ? LinkedStatus
-                : $"{PeerName} was connected, but some messages were lost.";
+                : $"The connection to {PeerName} is not stable enough. Please try again.";
             Report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test (host): {(Success.Value ? "OK" : "FAILED")}\n{summary}";
         }
     }
@@ -637,7 +645,7 @@ internal sealed class SteamSession
 
         var flags = reliable ? SteamNative.SendReliableNoNagle : SteamNative.SendUnreliableNoNagle;
         var result = SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _buffer, MessageSize, flags, IntPtr.Zero);
-        if (result != EResult.k_EResultOK) _log.Warning($"Senden fehlgeschlagen ({type} {number}): {result}");
+        if (result != EResult.k_EResultOK) _log.Unusual($"Senden fehlgeschlagen ({type} {number}): {result}");
     }
 
     private void Receive(uint connection, Action<Msg, bool, int, long> handler)
@@ -672,7 +680,7 @@ internal sealed class SteamSession
 
             if (size != (type == Msg.Pose ? PoseMessageSize : MessageSize))
             {
-                _log.Warning($"Nachricht mit falscher Größe verworfen: {size} Bytes");
+                _log.Unusual($"Nachricht mit falscher Größe verworfen: {size} Bytes");
                 continue;
             }
 
@@ -722,7 +730,7 @@ internal sealed class SteamSession
             if (lobby.m_SteamID != 0) SteamMatchmaking.LeaveLobby(lobby);
         });
 
-        _log.Msg($"=== Verbindungstest beendet: {reason} ===");
+        _log.Detail($"=== Verbindungstest beendet: {reason} ===");
     }
 
     private void Guard(Action action)
@@ -734,13 +742,13 @@ internal sealed class SteamSession
 
     private void Fail(Exception e)
     {
-        _log.Error($"Verbindungstest: {e}");
-        Stop("ERROR: " + e.Message, "Something went wrong. Please send the report to the developer.");
+        _log.Fault($"Verbindungstest: {e}");
+        Stop("ERROR: " + e.Message, "Something went wrong. Please try again.");
     }
 
     private void Try(Action action)
     {
         try { action(); }
-        catch (Exception e) { _log.Warning($"Aufräumen: {e.Message}"); }
+        catch (Exception e) { _log.Unusual($"Aufräumen: {e.Message}"); }
     }
 }

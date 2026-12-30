@@ -36,7 +36,7 @@ internal static class RoomObserver
         {
             Enabled = false;
             _file.Dispose();
-            _log.Msg("Raum-Beobachter aus.");
+            _log.Detail("Raum-Beobachter aus.");
             return;
         }
 
@@ -48,12 +48,12 @@ internal static class RoomObserver
             if (!_patched) Patch(harmony);
             _patched = true;
             Enabled = true;
-            _log.Msg($"Raum-Beobachter an: {path}");
+            _log.Detail($"Raum-Beobachter an: {path}");
             WriteGrid();
         }
         catch (Exception e)
         {
-            _log.Error($"Raum-Beobachter: {e}");
+            _log.Fault($"Raum-Beobachter: {e}");
         }
     }
 
@@ -80,7 +80,7 @@ internal static class RoomObserver
         }
         catch (Exception e)
         {
-            _log.Warning($"Nicht beobachtbar: {type.Name}.{method}: {e.Message}");
+            _log.Unusual($"Nicht beobachtbar: {type.Name}.{method}: {e.Message}");
         }
     }
 
@@ -125,7 +125,7 @@ internal static class RoomObserver
         }
         catch (Exception e)
         {
-            _log.Warning($"Raum-Beobachter: {e.Message}");
+            _log.Unusual($"Raum-Beobachter: {e.Message}");
         }
     }
 

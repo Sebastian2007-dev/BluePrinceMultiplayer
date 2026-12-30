@@ -66,12 +66,12 @@ def at(A,a,x=0,y=0,z=0): return a+A@V(x,y,z)
 def karte(rig,p):
     w=2*pi*p; br=np.sin(2*w); pos=V(.006*np.sin(w),.004,-.006+.0015*br); look=curve([(0,0),(.2,7),(.42,8),(.6,-7),(.85,-6)],p)
     Q,o=body(rig,pos,2,5+.5*br,look=27+2*np.sin(w+1),headturn=look); A,a=sheet(V(.004*np.sin(w),-.30,1.045+.003*br),36+1.5*np.sin(w)); r=[]
-    for sd,s in(('L',1),('R',-1)): r.append(hand(rig,Q,pos,sd,at(A,a,-s*.185,-.06),A@V(s*.8,.6,0),A@V(-s*.6,.8,0),reach=.085,depth=.014,curl=10,hint=(.45,.2,-1),thumb=25))
+    for sd,s in(('L',1),('R',-1)): r.append(hand(rig,Q,pos,sd,at(A,a,-s*.185,-.06),A@V(s*.8,.6,0),A@V(-s*.6,.8,0),reach=.085,depth=.026,curl=3,hint=(.45,.2,-1),thumb=25))
     return Q,pos,o,r,('Blueprint Unrolled A','L',A,a)
 def draften(rig,p):
     w=2*pi*p; br=np.sin(2*w); pos=V(.01*np.sin(w),.006,-.007+.0015*br); x=curve([(0,-.11),(.22,-.11),(.33,0),(.55,0),(.66,.11),(.88,.11)],p)
     tap=max(0,np.sin(3*w-.4))**2; Q,o=body(rig,pos,2,9+.5*br,look=33,headturn=-x*55); A,a=sheet(V(.02,-.29,.985),20+np.sin(w)); r=[]
-    r.append(hand(rig,Q,pos,'L',at(A,a,-.12,-.05),A@V(.75,.66,0),A@V(-.66,.75,0),reach=.085,depth=.014,curl=10,hint=(.5,.2,-1),thumb=25))
+    r.append(hand(rig,Q,pos,'L',at(A,a,-.12,-.05),A@V(.75,.66,0),A@V(-.66,.75,0),reach=.085,depth=.030,curl=3,hint=(.5,.2,-1),thumb=-8))
     d=V(.35,-.62,-.72); r.append(hand(rig,Q,pos,'R',at(A,a,x,.03,.012+.035*(1-tap)),d,V(.75,.1,.5),reach=.125,depth=.012,fingers=(6,62,70,72),thumb=38,hint=(.9,.3,-.9)))
     return Q,pos,o,r,('Blueprint Unrolled A','L',A,a)
 def greifen(rig,p):

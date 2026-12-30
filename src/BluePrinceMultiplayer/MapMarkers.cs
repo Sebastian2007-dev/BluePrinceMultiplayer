@@ -7,12 +7,13 @@ namespace BluePrinceMultiplayer;
 
 /// <summary>
 /// Zeigt den Mitspieler auf der Karte des Spiels, mit dessen eigenen Zeichen: dem Pfeil des Spielers (umgefärbt, mit
-/// Namen) und dem gestrichelten Feld, für das gerade ein Raum gewählt wird. Die Karte ist ein Blick von oben auf Felder in der Welt, deshalb liegen auch die Markierungen dort,
+/// Namen) und dem gestrichelten Feld, für das gerade ein Raum gewählt wird, samt dem Raum, auf
+/// den er dabei zeigt. Die Karte ist ein Blick von oben auf Felder in der Welt, deshalb liegen auch die Markierungen dort,
 /// neben dem eigenen Positionssymbol und nur sichtbar, solange das Spiel dieses zeigt.
 /// </summary>
 internal sealed class MapMarkers
 {
-    private const float TileSize = 10f;
+    private const float TileSize = 10f, PreviewSize = 0.86f;
     private const string Grid = "__SYSTEM/THE GRID";
     private const float RetryInterval = 5f;
     private static readonly string[] Icons = { "Player Core/Player Icon Menu", "Player Core/Player Icon" }; // Karte, Raumauswahl
@@ -26,6 +27,7 @@ internal sealed class MapMarkers
         public Transform Arrow, Label;
         public GameObject Tile;
         public int TileNumber;
+        public MeshRenderer Preview; // liegt im Feld und zeigt den Raum, auf den der Mitspieler zeigt
         public TextMeshPro Text;
     }
 
@@ -33,17 +35,19 @@ internal sealed class MapMarkers
     private readonly SteamSession _session;
     private readonly PlayerSync _players;
     private readonly RoomSync _rooms;
+    private readonly DraftView _drafts;
     private readonly Marker[] _markers = new Marker[Icons.Length];
     private Transform _player;
     private GameObject _menuIcon, _draftIcon;
     private bool _inEstate;
     private float _nextTry;
 
-    public MapMarkers(SteamSession session, PlayerSync players, RoomSync rooms, MelonLogger.Instance log)
+    public MapMarkers(SteamSession session, PlayerSync players, RoomSync rooms, DraftView drafts, MelonLogger.Instance log)
     {
         _session = session;
         _players = players;
         _rooms = rooms;
+        _drafts = drafts;
         _log = log;
     }
 
@@ -72,7 +76,7 @@ internal sealed class MapMarkers
         }
         catch (Exception e)
         {
-            _log.Error($"Karte: {e}");
+            _log.Fault($"Karte: {e}");
             _nextTry = Time.realtimeSinceStartup + RetryInterval;
         }
     }
@@ -113,10 +117,36 @@ internal sealed class MapMarkers
             marker.Label.position = new Vector3(peer.Value.Position.x, height + 0.1f, peer.Value.Position.z - 1.9f);
             if (marker.Text.text != _session.PeerName) marker.Text.text = _session.PeerName;
         }
-        if (marker.TileNumber == draft) return;
-        marker.TileNumber = draft;
-        if (marker.Tile != null) UnityEngine.Object.Destroy(marker.Tile);
-        marker.Tile = draft == 0 ? null : BuildTile(draft, marker.Root.transform, index == 0);
+        if (marker.TileNumber != draft)
+        {
+            marker.TileNumber = draft;
+            if (marker.Tile != null) UnityEngine.Object.Destroy(marker.Tile);
+            marker.Tile = draft == 0 ? null : BuildTile(draft, marker.Root.transform, index == 0);
+            marker.Preview = null;
+        }
+        if (marker.Tile != null) ShowPreview(marker, _drafts.PointedMap);
+    }
+
+    /// <summary>Etwas kleiner als das Feld, damit der gestrichelte Rand bleibt: Der Raum ist noch nicht gewählt.</summary>
+    private static void ShowPreview(Marker marker, Texture map)
+    {
+        if (map == null)
+        {
+            if (marker.Preview != null) marker.Preview.gameObject.SetActive(false);
+            return;
+        }
+        if (marker.Preview == null)
+        {
+            var original = GameObject.Find($"{Grid}/Tile {marker.TileNumber}").transform.Find($"Map Tile {marker.TileNumber}");
+            var copy = Copy("Vorschau", original, marker.Tile.transform);
+            copy.transform.localScale *= PreviewSize;
+            copy.transform.position += Vector3.up * 0.02f;
+            marker.Preview = copy.GetComponent<MeshRenderer>();
+            var template = marker.Preview.sharedMaterial;
+            marker.Preview.sharedMaterial = new Material(template) { color = Color.white, renderQueue = template.renderQueue + 1 };
+        }
+        marker.Preview.gameObject.SetActive(true);
+        if (marker.Preview.sharedMaterial.mainTexture != map) marker.Preview.sharedMaterial.mainTexture = map;
     }
 
     private Marker Build(Transform icon)
@@ -143,7 +173,7 @@ internal sealed class MapMarkers
         text.outlineWidth = 0.15f;
         text.outlineColor = new Color32(0, 0, 0, 255);
         text.fontMaterial.renderQueue = template.renderQueue + 2;
-        _log.Msg($"Karten-Markierung für '{icon.name}': Ebene {layer}, Höhe {icon.position.y:0.0}, Farbe {template.color.ToString()}, Schrift {text.font?.name}");
+        _log.Detail($"Karten-Markierung für '{icon.name}': Ebene {layer}, Höhe {icon.position.y:0.0}, Farbe {template.color.ToString()}, Schrift {text.font?.name}");
         return new Marker { Icon = icon, Root = root, Arrow = arrow.transform, Label = label.transform, Text = text };
     }
 

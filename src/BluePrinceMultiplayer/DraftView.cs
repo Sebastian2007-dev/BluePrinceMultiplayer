@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace BluePrinceMultiplayer;
 
-/// <summary>Eine Karte der Raumauswahl: Raum-Objekt im Vorrat, Name des Bilds, Anzeigename und Preis.</summary>
-internal readonly record struct DraftCard(string Room, string Picture, string Title, byte Gems);
+/// <summary>Eine Karte der Raumauswahl: Raum-Objekt im Vorrat, Namen von Kartenbild und (schon gedrehtem) Bild auf dem Hausplan, Anzeigename und Preis.</summary>
+internal readonly record struct DraftCard(string Room, string Picture, string Map, string Title, byte Gems);
 
 /// <summary>Die offene Raumauswahl. Hovered: Karte unter dem Zeiger (1 bis 3) oder 0.</summary>
 internal sealed class DraftOffer
@@ -38,9 +38,12 @@ internal sealed class DraftView
     private readonly RoomSync _rooms;
     private DraftOffer _sent, _shown;
     private readonly Texture[] _pictures = new Texture[DraftOffer.Count];
+    private readonly Texture[] _maps = new Texture[DraftOffer.Count];
+    private int _pointed; // zuletzt gezeigte Karte, 1 bis 3
+    private float _pointedAt;
+    private const float PointedFor = 0.6f; // überbrückt den Weg von einer Karte zur nächsten
     private float _nextSend;
     private bool _inEstate;
-    private GUIStyle _title, _text;
 
     public DraftView(SteamSession session, RoomSync rooms, DaySync day, MelonLogger.Instance log)
     {
@@ -50,6 +53,19 @@ internal sealed class DraftView
         _log = log;
         _session.GameMessageReceived += OnMessage;
         _session.LinkChanged += () => _sent = _shown = null;
+    }
+
+    /// <summary>Karte, auf die der Mitspieler gerade zeigt, sonst null.</summary>
+    public Texture PointedPicture => Pointed(_pictures);
+
+    /// <summary>Der Raum dieser Karte, wie er auf dem Hausplan läge.</summary>
+    public Texture PointedMap => Pointed(_maps);
+
+    private Texture Pointed(Texture[] textures)
+    {
+        if (_shown == null || !_session.IsLinked) return null;
+        if (_shown.Hovered != 0) return textures[_shown.Hovered - 1];
+        return _pointed != 0 && Time.realtimeSinceStartup - _pointedAt < PointedFor ? textures[_pointed - 1] : null;
     }
 
     public void SceneLoaded(bool inEstate)
@@ -82,6 +98,7 @@ internal sealed class DraftView
             {
                 writer.Write(card.Room);
                 writer.Write(card.Picture);
+                writer.Write(card.Map);
                 writer.Write(card.Title);
                 writer.Write(card.Gems);
             }
@@ -100,61 +117,43 @@ internal sealed class DraftView
             var hovered = reader.ReadByte();
             var cards = new DraftCard[DraftOffer.Count];
             for (var i = 0; i < cards.Length; i++)
-                cards[i] = new DraftCard(Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), reader.ReadByte());
+                cards[i] = new DraftCard(Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), reader.ReadByte());
+            if (hovered > DraftOffer.Count) hovered = 0;
+            if (old == null) _pointed = 0;
+            if (old != null && old.Hovered != 0) { _pointed = old.Hovered; _pointedAt = Time.realtimeSinceStartup; }
             _shown = new DraftOffer(cards, hovered);
             _rooms.SetPeerOffer(_shown);
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
-            _log.Warning("Unlesbare Raumauswahl verworfen.");
+            _log.Unusual("Unlesbare Raumauswahl verworfen.");
             return;
         }
         for (var i = 0; i < _pictures.Length; i++)
-            if (old == null || old.Cards[i] != _shown.Cards[i]) _pictures[i] = RoomBuilder.FindPicture(_shown.Cards[i]);
+            if (old == null || old.Cards[i] != _shown.Cards[i])
+            {
+                _pictures[i] = RoomBuilder.FindPicture(_shown.Cards[i]);
+                _maps[i] = RoomBuilder.FindMap(_shown.Cards[i]);
+            }
     }
 
     private static string Short(string text) => text.Length <= MaxText ? text : text[..MaxText];
 
-    /// <summary>In OnGUI im Anwesen aufrufen. Verdeckt nie die eigene Auswahl.</summary>
+    /// <summary>Eine Zeile oben rechts. Den Raum selbst zeigen Hausplan und der Plan in der Hand der Figur.</summary>
     public void Draw()
     {
-        if (_shown == null || !_session.IsLinked || Event.current.type != EventType.Repaint || RoomBuilder.IsDraftOpen) return;
-        _title ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        _text ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, wordWrap = false, clipping = TextClipping.Clip };
-        _title.normal.textColor = _text.normal.textColor = Color.white;
-        var unit = Screen.height / 100f;
-        _title.fontSize = Mathf.RoundToInt(unit * 2f);
-        _text.fontSize = Mathf.RoundToInt(unit * 1.6f);
-
-        float card = unit * 17f, gap = unit * 1.5f, line = unit * 3f;
-        var width = card * DraftOffer.Count + gap * (DraftOffer.Count + 1);
-        var height = card + line * 3f + gap;
-        var panel = new Rect(Screen.width - width - unit * 2f, unit * 2f, width, height);
-        var old = GUI.color;
-        Fill(panel, new Color(0f, 0f, 0f, 0.65f));
-        GUI.color = Color.white;
-        GUI.Label(new Rect(panel.x, panel.y, width, line), $"{_session.PeerName} is drafting", _title);
-        for (var i = 0; i < DraftOffer.Count; i++)
-        {
-            var entry = _shown.Cards[i];
-            var area = new Rect(panel.x + gap + i * (card + gap), panel.y + line, card, card);
-            if (_shown.Hovered == i + 1) Fill(new Rect(area.x - gap / 3f, area.y - gap / 3f, card + gap / 1.5f, card + gap / 1.5f), new Color(1f, 0.85f, 0.35f, 0.9f));
-            GUI.color = Color.white;
-            if (_pictures[i] != null) GUI.DrawTexture(area, _pictures[i], ScaleMode.ScaleToFit);
-            GUI.Label(new Rect(area.x, area.yMax + gap / 2f, card, line), entry.Title, _text);
-            GUI.Label(new Rect(area.x, area.yMax + gap / 2f + line * 0.8f, card, line), entry.Gems switch { 0 => "free", 1 => "1 gem", _ => entry.Gems + " gems" }, _text);
-        }
-        GUI.color = old;
-    }
-
-    private static void Fill(Rect area, Color color)
-    {
-        GUI.color = color;
-        GUI.DrawTexture(area, Texture2D.whiteTexture);
+        if (_shown == null || !_session.IsLinked || RoomBuilder.IsDraftOpen) return;
+        var room = _shown.Hovered != 0 ? _shown.Cards[_shown.Hovered - 1].Title : "";
+        float unit = Hud.Unit, size = 2.1f, gap = unit * 1.4f;
+        var text = Hud.Plain($"{_session.PeerName} is drafting" + (room.Length > 0 ? ": " + room : " ..."));
+        var measured = Hud.Measure(text, size);
+        var panel = new Rect(Screen.width - measured.x - gap * 2f - unit * 2.4f, unit * 2.4f, measured.x + gap * 2f, measured.y + gap * 1.4f);
+        Hud.Panel(panel);
+        Hud.Text(new Rect(panel.x + gap, panel.y + gap * 0.7f, measured.x + unit, measured.y), text, size, Hud.White);
     }
 
 #if DEV
-    public void LogOffer() => _log.Msg(_shown == null ? "Auswahl des Mitspielers: keine"
-        : $"Auswahl des Mitspielers: {string.Join(", ", _shown.Cards)}, Zeiger {_shown.Hovered}, Bilder {string.Join(", ", Array.ConvertAll(_pictures, p => p == null ? "fehlt" : p.name))}");
+    public void LogOffer() => _log.Detail(_shown == null ? "Auswahl des Mitspielers: keine"
+        : $"Auswahl des Mitspielers: {string.Join(", ", _shown.Cards)}, Zeiger {_shown.Hovered}, Bilder {string.Join(", ", Array.ConvertAll(_pictures, p => p == null ? "fehlt" : p.name))}, Plan {string.Join(", ", Array.ConvertAll(_maps, p => p == null ? "fehlt" : p.name))}");
 #endif
 }

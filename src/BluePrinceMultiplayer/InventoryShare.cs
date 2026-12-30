@@ -110,7 +110,7 @@ internal sealed class InventoryShare
             foreach (var name in names) writer.Write(name);
         }
         _session.SendGameMessage(stream.ToArray());
-        _log.Msg($"Gemeinsames Inventar: dazu [{string.Join(", ", added)}], weg [{string.Join(", ", lost)}]");
+        _log.Detail($"Gemeinsames Inventar: dazu [{string.Join(", ", added)}], weg [{string.Join(", ", lost)}]");
     }
 
     /// <summary>Angewendet wird erst in Update, wenn Regel und Inventar bereit sind.</summary>
@@ -142,25 +142,25 @@ internal sealed class InventoryShare
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
-            _log.Warning("Unlesbare Inventarnachricht verworfen.");
+            _log.Unusual("Unlesbare Inventarnachricht verworfen.");
             return;
         }
 
         foreach (var name in lists[0])
         {
             if (_known.Contains(name) || full && _used.Contains(name)) continue;
-            if (!Inventory.CanMove(name)) { _log.Warning($"Gemeinsames Inventar: '{name}' unbekannt."); continue; }
+            if (!Inventory.CanMove(name)) { _log.Unusual($"Gemeinsames Inventar: '{name}' unbekannt."); continue; }
             if (!Inventory.Add(name)) continue;
             _known.Add(name);
             _used.Remove(name);
-            _log.Msg($"Gemeinsames Inventar: {name} vom Mitspieler erhalten.");
+            _log.Detail($"Gemeinsames Inventar: {name} vom Mitspieler erhalten.");
         }
         foreach (var name in lists[1])
         {
             _used.Add(name);
             _missing.Remove(name);
             if (!_known.Remove(name)) continue;
-            if (Inventory.Remove(name)) _log.Msg($"Gemeinsames Inventar: {name} hat der Mitspieler verbraucht.");
+            if (Inventory.Remove(name)) _log.Detail($"Gemeinsames Inventar: {name} hat der Mitspieler verbraucht.");
         }
     }
 }

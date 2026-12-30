@@ -53,6 +53,8 @@ internal sealed class DaySync
     /// <summary>Die Welt des Hosts gilt: Der Gast übernimmt sie, statt selbst zu würfeln.</summary>
     public bool FollowsHost => GuestSave.Active && Day != 0;
     public string Notice { get; private set; } = "";
+    /// <summary>Der eigene Tag ist vorbei, der des Mitspielers noch nicht.</summary>
+    public bool IsWaiting => _inEstate && _session.IsLinked && _phase == Phase.Finished && !_released && Notice.Length > 0;
     /// <summary>Das Spiel des Gasts startet gleich über das Hauptmenü.</summary>
     public bool IsStarting => _startWhenReady;
     /// <summary>Der Gast steht noch im Hauptmenü und kommt gleich nach.</summary>
@@ -129,7 +131,7 @@ internal sealed class DaySync
             case Kind.State when data.Length == 6 && data[1] <= (byte)Phase.Starting:
                 _peerPhase = (Phase)data[1];
                 _peerDay = BitConverter.ToInt32(data, 2);
-                _log.Msg($"Mitspieler: {_peerPhase}, Tag {_peerDay}");
+                _log.Detail($"Mitspieler: {_peerPhase}, Tag {_peerDay}");
                 if (!_session.IsRunningAsGuest) break;
                 if (_inMenu && _guestAllowed && !_startWhenReady)
                     _coverUntil = _peerPhase is Phase.Starting or Phase.Playing ? Time.realtimeSinceStartup + CoverTimeout : 0f;
@@ -159,7 +161,7 @@ internal sealed class DaySync
                 _ready = _incoming;
                 _readyDay = _incomingDay;
                 _incoming = null;
-                _log.Msg("Spielstand des Hosts vollständig empfangen.");
+                _log.Detail("Spielstand des Hosts vollständig empfangen.");
                 break;
         }
     }
@@ -181,8 +183,8 @@ internal sealed class DaySync
         try { _outgoing = GuestSave.Export(); }
         catch (Exception e)
         {
-            _log.Error($"Spielstand nicht lesbar: {e}");
-            Notice = "Your profile could not be sent to the other player.";
+            _log.Fault($"Spielstand nicht lesbar: {e}");
+            Notice = "The game could not be shared with the other player. Please open a new lobby and try again.";
             return;
         }
 
@@ -232,7 +234,7 @@ internal sealed class DaySync
 
         if (_startWhenReady)
         {
-            Notice = "Loading the host's profile ...";
+            Notice = $"Loading {_session.PeerName}'s game ...";
             if (GuestSave.IsNewGame) { StartNewGame(); return; }
             var button = Fsms.Find(MenuContinue, MenuContinueChild);
             if (button == null || !button.gameObject.activeInHierarchy || button.ActiveStateName != MenuReadyState) return;
@@ -243,10 +245,10 @@ internal sealed class DaySync
 
         if (!_session.IsRunningAsGuest && _phase == Phase.Menu && _session.IsLinked && GameObject.Find(MenuLoading) != null) HostStarts();
         if (!_session.IsLinked || !_session.IsRunningAsGuest) { Notice = ""; return; }
-        if (!_guestAllowed) Notice = "The protection for your own profiles could not be set up, so you cannot join.";
-        else if (_peerPhase != Phase.Playing) Notice = $"Waiting for {_session.PeerName} to start a profile. Your game will then start automatically.";
+        if (!_guestAllowed) Notice = "Joining does not work right now. Please restart the game and try again.";
+        else if (_peerPhase != Phase.Playing) Notice = $"Waiting for {_session.PeerName} to start. Your game then starts by itself.";
         else if (now > _incomingDeadline) { _readyDay = 0; RequestCopy(); }
-        else Notice = "Receiving the host's profile ...";
+        else Notice = $"Joining {_session.PeerName} ...";
     }
 
     /// <summary>Der Host hat im Menü auf Spielen gedrückt: Der Gast sieht ab jetzt einen Ladebildschirm.</summary>
@@ -257,7 +259,7 @@ internal sealed class DaySync
         SendState();
     }
 
-    /// <summary>In OnGUI im Hauptmenü: verdeckt Menü und Moduswahl, während das Spiel des Gasts von selbst startet.</summary>
+    /// <summary>Im Hauptmenü: verdeckt Menü und Moduswahl, während das Spiel des Gasts von selbst startet.</summary>
     public void DrawCover()
     {
         if (Time.realtimeSinceStartup < _coverUntil) Cover.Draw(_peerPhase == Phase.Starting ? $"{_session.PeerName} is starting the game" : $"Joining {_session.PeerName}");
@@ -289,8 +291,8 @@ internal sealed class DaySync
         }
         catch (Exception e)
         {
-            _log.Error($"Spielstand des Hosts nicht nutzbar: {e}");
-            _session.Stop("host profile not usable", "The host's profile could not be loaded. Please send the report to the developer.");
+            _log.Fault($"Spielstand des Hosts nicht nutzbar: {e}");
+            _session.Stop("host profile not usable", "The host's game could not be loaded. Please try again.");
             return false;
         }
     }
@@ -311,7 +313,7 @@ internal sealed class DaySync
         if (_phase != Phase.Finished)
         {
             _phase = Phase.Finished;
-            _log.Msg("Tag beendet, warte auf den Mitspieler.");
+            _log.Detail("Tag beendet, warte auf den Mitspieler.");
             SendState();
         }
 
@@ -344,10 +346,10 @@ internal sealed class DaySync
     private string PlayingNotice()
     {
         if (GuestSave.Active && !_session.IsLinked)
-            return "The connection has ended. You can still look around, but nothing will be saved. Your own profiles are untouched.";
+            return "The connection has ended. You can still look around, but this day will not be saved.";
         if (!_session.IsLinked) return "";
         if (_session.IsRunningAsGuest && !GuestSave.Active)
-            return $"You are in your own profile. Go to the main menu to play with {_session.PeerName}.";
+            return $"You are in your own game. Go to the main menu to play with {_session.PeerName}.";
         if (_peerPhase == Phase.Finished && _peerDay == Day) return $"{_session.PeerName} has finished the day and is waiting for you.";
         if (_session.IsRunningAsGuest && _peerPhase == Phase.Menu) return $"{_session.PeerName} is in the main menu.";
         if (_session.IsRunningAsGuest && _peerDay != Day) return $"{_session.PeerName} is already on a different day. Finish your day to be together again.";
@@ -360,7 +362,7 @@ internal sealed class DaySync
         if (save == null) return;
         _released = true;
         Notice = "";
-        _log.Msg($"Weiter: {saveEvent}");
+        _log.Detail($"Weiter: {saveEvent}");
         save.SendEvent(saveEvent);
     }
 

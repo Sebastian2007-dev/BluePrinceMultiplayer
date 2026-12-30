@@ -92,8 +92,9 @@ internal static class RoomBuilder
         {
             var engine = variables.FindFsmGameObject($"PLAN{i} - ENGINE")?.Value;
             var picture = variables.FindFsmTexture($"PLAN{i} - DRAFT")?.Value;
+            var map = variables.FindFsmTexture($"PLAN{i} - MAP")?.Value;
             var cost = variables.FindFsmInt($"PLAN{i} - GEM COST") ?? variables.FindFsmInt($"PLAN{i} - GEMCOST"); // Schreibweise wechselt im Spiel
-            cards[i - 1] = new DraftCard(engine == null ? "" : engine.name, picture == null ? "" : picture.name,
+            cards[i - 1] = new DraftCard(engine == null ? "" : engine.name, picture == null ? "" : picture.name, map == null ? "" : map.name,
                 variables.FindFsmString($"PLAN{i} - ROOM NAME")?.Value ?? "", (byte)Mathf.Clamp(cost?.Value ?? 0, 0, 99));
         }
         var hovered = 0;
@@ -173,6 +174,15 @@ internal static class RoomBuilder
         return engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Picture);
     }
 
+    /// <summary>Der Raum einer Karte, wie er auf dem Hausplan läge. Null, wenn es das Bild hier nicht gibt.</summary>
+    public static Texture FindMap(DraftCard card)
+    {
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        var engine = helper == null ? null : FindEngine(helper, card.Room);
+        var map = engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Map);
+        return map != null && map.name == card.Map ? map : null;
+    }
+
     /// <summary>Tür, durch die der zuletzt gezogene Raum gewählt wurde (x und z).</summary>
     public static Vector2? CurrentDoor
     {
@@ -214,6 +224,7 @@ internal static class RoomBuilder
         variables.GetFsmTexture("PLAN1 - MAP").Value = FindTexture(room, placement.MapTexture);
 
         // Es wurden keine anderen Pläne abgelehnt, also auch keine in die Statistik schreiben.
+        SetMenuSignal(false);
         var discards = SetDiscardStatistics(plan, false);
         try { plan.Fsm.SetState(BuildState); }
         finally { if (discards) SetDiscardStatistics(plan, true); }
@@ -233,6 +244,39 @@ internal static class RoomBuilder
         return new RoomPlacement(engine == null ? "" : engine.name, grid.FsmVariables.GetFsmInt("Target Tile").Value,
             variables.GetFsmInt($"PLAN{pick} - ROTATION AMOUNT").Value, map == null ? "" : map.name);
     }
+
+    private const string MapState = "Map Update Code", MenuObject = "MENU", MenuSignal = "enable";
+    private static bool _menuMuted;
+
+    /// <summary>
+    /// Nach jeder Wahl schaltet das Spiel das Kartenmenü wieder frei. Beim Raum des Mitspielers war es nie gesperrt: Ist die
+    /// Karte dann offen, klappt sie zu, ohne den Spieler freizugeben, und er bleibt eingefroren.
+    /// </summary>
+    private static void SetMenuSignal(bool enabled)
+    {
+        var plan = Find(PlanObject);
+        if (plan == null) return;
+        foreach (var state in plan.FsmStates)
+        {
+            if (state.Name != MapState) continue;
+            foreach (var action in state.Actions)
+            {
+                var send = action?.TryCast<Il2CppHutongGames.PlayMaker.Actions.SendEvent>();
+                if (send?.sendEvent?.Name != MenuSignal || send.eventTarget?.gameObject?.GameObject?.Value?.name != MenuObject) continue;
+                action.Enabled = enabled;
+                _menuMuted = !enabled;
+            }
+        }
+    }
+
+    /// <summary>Ist der Raum des Mitspielers fertig, gilt für die eigene Wahl wieder der normale Ablauf. In jedem Bild aufrufen.</summary>
+    public static void RestoreMenuSignal()
+    {
+        if (_menuMuted && IsPlanIdle) SetMenuSignal(true);
+    }
+
+    /// <summary>Neue Szene, neue Objekte.</summary>
+    public static void SceneLoaded() => _menuMuted = false;
 
     private static bool SetDiscardStatistics(PlayMakerFSM plan, bool enabled)
     {

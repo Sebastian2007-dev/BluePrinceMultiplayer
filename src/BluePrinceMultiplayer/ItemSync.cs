@@ -125,7 +125,7 @@ internal sealed class ItemSync
         }
         catch (Exception e)
         {
-            _active?._log.Warning($"Gegenstand: {e.Message}");
+            _active?._log.Unusual($"Gegenstand: {e.Message}");
             return true;
         }
     }
@@ -342,7 +342,7 @@ internal sealed class ItemSync
             case Kind.Taken when data.Length == 10: OnTaken(BitConverter.ToInt32(data, 5)); break;
             case Kind.Opened when data.Length == 10: OnOpened(BitConverter.ToInt32(data, 5), data[9]); break;
             case Kind.List when (data.Length - 5) % 4 == 0 && _session.IsRunningAsGuest: OnList(data); break;
-            default: _log.Warning("Unbekannte Gegenstandsnachricht verworfen."); break;
+            default: _log.Unusual("Unbekannte Gegenstandsnachricht verworfen."); break;
         }
     }
 
@@ -359,7 +359,7 @@ internal sealed class ItemSync
         var name = System.Text.Encoding.UTF8.GetString(data, 38, data.Length - 38);
         if (!_prefabs.TryGetValue(name, out var prefab))
         {
-            _log.Warning($"Gegenstand '{name}' unbekannt.");
+            _log.Unusual($"Gegenstand '{name}' unbekannt.");
             return;
         }
 
@@ -396,14 +396,14 @@ internal sealed class ItemSync
         for (var i = 5; i < data.Length; i += 4) known.Add(BitConverter.ToInt32(data, i));
         foreach (var item in new List<Item>(_items.Values))
             if (item.Shared && !known.Contains(item.Id)) OnTaken(item.Id);
-        _log.Msg($"Gegenstände mit dem Host abgeglichen: {_items.Count}");
+        _log.Detail($"Gegenstände mit dem Host abgeglichen: {_items.Count}");
     }
 
 #if DEV
     public void LogItems()
     {
-        foreach (var item in _items.Values) _log.Msg($"Gegenstand {item.Id}: {item.Prefab}, Feld {RoomSync.TileAt(item.Position)}, {item.Position.ToString()}, geteilt {item.Shared}, offen {item.Opened}");
-        _log.Msg($"Gegenstände: {_items.Count}");
+        foreach (var item in _items.Values) _log.Detail($"Gegenstand {item.Id}: {item.Prefab}, Feld {RoomSync.TileAt(item.Position)}, {item.Position.ToString()}, geteilt {item.Shared}, offen {item.Opened}");
+        _log.Detail($"Gegenstände: {_items.Count}");
     }
 #endif
 }

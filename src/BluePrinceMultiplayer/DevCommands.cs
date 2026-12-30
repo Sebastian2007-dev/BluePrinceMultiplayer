@@ -88,6 +88,38 @@ internal sealed class DevCommands
                     _log.Msg(text);
                 }
                 return true;
+            case "schriften":
+                foreach (var font in Resources.FindObjectsOfTypeAll<Il2CppTMPro.TMP_FontAsset>()) 
+                {
+                    var letters = "";
+                    for (var i = 0; i < font.characterTable.Count; i++) letters += (char)font.characterTable[i].unicode;
+                    _log.Msg($"Schrift {font.name}: {letters}; Ersatz {font.fallbackFontAssetTable?.Count}");
+                }
+                return true;
+            case "lichter": // die gerade leuchten
+                foreach (var light in Resources.FindObjectsOfTypeAll<Light>())
+                    if (light.isActiveAndEnabled) _log.Msg($"Licht {FsmDump.PathOf(light.transform)}: {light.type}, Stärke {light.intensity}, Maske {light.cullingMask}, Farbe {light.color.ToString()}");
+                return true;
+            case "leinwand": // Name, 0 oder 1: Canvas dieses Namens, auch wenn er aus ist
+                foreach (var canvas in Resources.FindObjectsOfTypeAll<Canvas>())
+                {
+                    if (canvas.gameObject.name != args[0] || !canvas.gameObject.scene.IsValid()) continue;
+                    _log.Msg($"Canvas {FsmDump.PathOf(canvas.transform)}: {canvas.renderMode}, Kamera {canvas.worldCamera?.name}, aktiv {canvas.gameObject.activeInHierarchy}");
+                    foreach (var graphic in canvas.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                        _log.Msg($"  {graphic.name} aktiv {graphic.gameObject.activeSelf}, Farbe {graphic.color.ToString()}, Material {graphic.material?.name} ({graphic.material?.shader?.name})");
+                    if (args.Length > 1) canvas.gameObject.SetActive(args[1] == "1");
+                }
+                return true;
+            case "einaus": // Pfad unter einem aktiven Objekt, 0 oder 1
+                GameObject.Find(args[0].Split('/')[0]).transform.Find(args[0][(args[0].IndexOf('/') + 1)..]).gameObject.SetActive(args[1] == "1");
+                return true;
+            case "baum": // Pfad unter einem aktiven Objekt, Tiefe
+                var top = args[0].Split('/')[0];
+                var start = GameObject.Find(top)?.transform;
+                if (args[0].Contains('/')) start = start?.Find(args[0][(top.Length + 1)..]);
+                if (start == null) _log.Msg("Baum: nicht gefunden");
+                else LogTree(start, 0, int.Parse(args[1]));
+                return true;
             case "modelle": // alle Meshes im Speicher, deren Pfad oder Name zum Ausdruck passt
                 var wanted = new System.Text.RegularExpressions.Regex(string.Join("|", args), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 foreach (var filter in Resources.FindObjectsOfTypeAll<MeshFilter>())
@@ -163,6 +195,19 @@ internal sealed class DevCommands
             default:
                 return false;
         }
+    }
+
+    private void LogTree(Transform item, int level, int depth)
+    {
+        var line = new string(' ', level * 2) + item.name + (item.gameObject.activeSelf ? "" : " (aus)") + $" E{item.gameObject.layer} {item.localPosition.ToString("0.000")} x{item.localScale.ToString("0.00")}:";
+        foreach (var component in item.GetComponents<Component>())
+            if (component != null && component.GetIl2CppType().Name is var name and not "Transform") line += " " + name;
+        if (item.GetComponent<Il2CppTMPro.TMP_Text>() is { } text && text != null) line += $" '{text.text}' [{text.font?.name}, {text.fontSize:0.##}, {text.color.r:0.00} {text.color.g:0.00} {text.color.b:0.00} {text.color.a:0.00}]";
+        if (item.GetComponent<Renderer>() is { } renderer && renderer != null) line += $" <{renderer.sharedMaterial?.name}, {renderer.sortingOrder}>";
+        if (item.GetComponent<MeshFilter>() is { } filter && filter != null) line += $" M:{filter.sharedMesh?.name}";
+        _log.Msg(line);
+        if (level < depth)
+            for (var i = 0; i < item.childCount; i++) LogTree(item.GetChild(i), level + 1, depth);
     }
 
     public static float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);

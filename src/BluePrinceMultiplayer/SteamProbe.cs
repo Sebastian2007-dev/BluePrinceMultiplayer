@@ -37,7 +37,7 @@ internal sealed class SteamProbe
             {
                 if (now - _startedAt > Timeout)
                 {
-                    log.Warning($"Steam nach {Timeout:0} s nicht initialisiert. Steam-Client läuft: {SteamAPI.IsSteamRunning()}");
+                    log.Unusual($"Steam nach {Timeout:0} s nicht initialisiert. Steam-Client läuft: {SteamAPI.IsSteamRunning()}");
                     _done = true;
                 }
                 return;
@@ -46,13 +46,13 @@ internal sealed class SteamProbe
             _done = true;
             IsReady = true;
             var id = SteamUser.GetSteamID();
-            log.Msg($"Steam bereit: AppID {SteamUtils.GetAppID().m_AppId}, angemeldet: {SteamUser.BLoggedOn()}, " +
+            log.Detail($"Steam bereit: AppID {SteamUtils.GetAppID().m_AppId}, angemeldet: {SteamUser.BLoggedOn()}, " +
                     $"SteamID gültig: {id.IsValid()} (…{id.m_SteamID % 10000:0000})");
         }
         catch (Exception e)
         {
             _done = true;
-            log.Error($"Steam-Status konnte nicht gelesen werden: {e}");
+            log.Fault($"Steam-Status konnte nicht gelesen werden: {e}");
         }
     }
 }

@@ -114,6 +114,9 @@ internal static class Inventory
         return true;
     }
 
+    /// <summary>Die gezeichnete Beschriftung des Gegenstands, wie auf dem Zettel der Garderobe. Null: keine.</summary>
+    public static Mesh IconMesh(string name) => IconOf(name) is { } icon && icon.GetComponent<MeshFilter>() is { } filter && filter != null ? filter.sharedMesh : null;
+
     private static GameObject IconOf(string name)
     {
         // Beide Listen haben dieselbe Reihenfolge, Lücken eingeschlossen.

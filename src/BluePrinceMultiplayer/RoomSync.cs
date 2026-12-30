@@ -62,7 +62,6 @@ internal sealed class RoomSync
     public event Action<Room, bool> RoomBuilt;
 
     /// <summary>Hinweis für den Spieler, wenn die Häuser nicht mehr übereinstimmen.</summary>
-    public string Problem { get; private set; } = "";
     /// <summary>Kurzer Hinweis, etwa nach einer abgebrochenen Raumauswahl.</summary>
     public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster. Your draft was closed." : "";
     /// <summary>Der Mitspieler wählt gerade einen Raum aus.</summary>
@@ -83,6 +82,7 @@ internal sealed class RoomSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
+        RoomBuilder.SceneLoaded();
         _rooms.Clear();
         _queue.Clear();
         _builtAt.Clear();
@@ -100,7 +100,6 @@ internal sealed class RoomSync
         _peerOffer = null;
         _pool.Forget();
         _doors.Forget();
-        Problem = "";
         _nextBuild = Time.realtimeSinceStartup + BuildInterval;
         Announce();
     }
@@ -210,7 +209,7 @@ internal sealed class RoomSync
     {
         _testHeld = except.Length == 0 ? null : _pool.AllRooms();
         _testHeld?.ExceptWith(except);
-        _log.Msg($"Test hält {_testHeld?.Count ?? 0} Räume zurück.");
+        _log.Detail($"Test hält {_testHeld?.Count ?? 0} Räume zurück.");
     }
 #endif
 
@@ -269,7 +268,7 @@ internal sealed class RoomSync
         {
             case Kind.EnteredEstate when data.Length == 5:
                 if (BitConverter.ToInt32(data, 1) != _day || _day == 0 || _session.IsSolo) return;
-                _log.Msg("Mitspieler ist im selben Tag.");
+                _log.Detail("Mitspieler ist im selben Tag.");
                 SendAllRooms();
                 PeerEntered?.Invoke();
                 return;
@@ -277,7 +276,7 @@ internal sealed class RoomSync
             case Kind.Room when TryDecode(data, out var day, out var room, out var door):
                 if (day != _day)
                 {
-                    _log.Msg($"Raum des Mitspielers aus einem anderen Tag ignoriert: {room.Room}");
+                    _log.Detail($"Raum des Mitspielers aus einem anderen Tag ignoriert: {room.Room}");
                     return;
                 }
                 _queue.Enqueue((room, door));
@@ -303,11 +302,11 @@ internal sealed class RoomSync
                 var report = new StringBuilder(Encoding.UTF8.GetString(data, 5, data.Length - 5));
                 for (var i = 0; i < report.Length; i++)
                     if (char.IsControl(report[i])) report[i] = ' ';
-                _log.Msg($"Meldung vom Mitspieler: {report}");
+                _log.Detail($"Meldung vom Mitspieler: {report}");
                 return;
 
             default:
-                _log.Warning($"Unbekannte Raumnachricht verworfen ({data.Length} Bytes).");
+                _log.Unusual($"Unbekannte Raumnachricht verworfen ({data.Length} Bytes).");
                 return;
         }
     }
@@ -338,7 +337,7 @@ internal sealed class RoomSync
         if (!room.IsValid || room.Tile != tile)
         {
             _firstTiles.Add(tile);
-            _log.Msg($"Raum ohne Auswahl aufgestellt, wird nicht abgeglichen: {name}, Feld {tile}"); // etwa die Eingangshalle
+            _log.Detail($"Raum ohne Auswahl aufgestellt, wird nicht abgeglichen: {name}, Feld {tile}"); // etwa die Eingangshalle
             return;
         }
 
@@ -352,18 +351,19 @@ internal sealed class RoomSync
                 _usedDoors[room.Tile] = _buildingDoor.Value;
                 _doors.Open(_buildingDoor.Value);
             }
-            _log.Msg($"Raum des Mitspielers gebaut: {room}");
+            _log.Detail($"Raum des Mitspielers gebaut: {room}");
             return;
         }
 
         if (RoomBuilder.CurrentDoor is { } used) _usedDoors[room.Tile] = used;
-        _log.Msg($"Raum gezogen: {room}");
+        _log.Detail($"Raum gezogen: {room}");
         if (_session.IsLinked && _day != 0) SendRoom(room);
     }
 
     public void Update()
     {
         if (!_inEstate) return;
+        RoomBuilder.RestoreMenuSignal();
         FindNewRooms();
         var now = Time.realtimeSinceStartup;
         if (_dayRunningAt == 0f && RoomBuilder.IsDayRunning) _dayRunningAt = now;
@@ -451,7 +451,7 @@ internal sealed class RoomSync
             if (now - _stuckSince < StuckSeconds) return;
         }
         _stuckSince = 0f;
-        _log.Msg($"Eigene Raumauswahl für Feld {tile} geschlossen, {(lost ? "der Mitspieler war schneller" : "sie hing fest")}.");
+        _log.Detail($"Eigene Raumauswahl für Feld {tile} geschlossen, {(lost ? "der Mitspieler war schneller" : "sie hing fest")}.");
         if (lost) _noticeUntil = now + NoticeSeconds;
         RoomBuilder.CancelDraft();
         _doors.Reset();
@@ -496,7 +496,7 @@ internal sealed class RoomSync
     private void Report(string reason)
     {
         var text = $"{reason}; own {_ownDraft}, peer {_peerDraft}, granted {_granted}, queue {_queue.Count}; {RoomBuilder.Describe()}";
-        _log.Msg("Raumauswahl: " + text);
+        _log.Detail("Raumauswahl: " + text);
         if (!_session.IsLinked) return;
         var bytes = Encoding.UTF8.GetBytes(text);
         var message = new byte[5 + Math.Min(bytes.Length, MaxReportBytes)];
@@ -515,7 +515,7 @@ internal sealed class RoomSync
         if (RoomBuilder.OuterRoom is { } own)
         {
             _outerDone = true;
-            _log.Msg($"Außenraum: {own.Title}");
+            _log.Detail($"Außenraum: {own.Title}");
             if (_session.IsLinked && _outer == null) SendOuter(own);
             _outer = null;
             return;
@@ -526,7 +526,7 @@ internal sealed class RoomSync
         _outerDone = true;
         var error = RoomBuilder.BuildOuter(title, engine);
         if (error != null) Conflict($"outer room {title}: {error}");
-        else _log.Msg($"Außenraum des Mitspielers aufgestellt: {title}");
+        else _log.Detail($"Außenraum des Mitspielers aufgestellt: {title}");
     }
 
     private void SweepDoors(float now)
@@ -540,15 +540,14 @@ internal sealed class RoomSync
 
     private void Conflict(string text)
     {
-        _log.Warning("Häuser unterscheiden sich: " + text);
-        Problem = "Your houses differ in one place (" + text + ").";
+        _log.Unusual("Häuser unterscheiden sich: " + text);
     }
 
 #if DEV
     /// <summary>Schickt einen Raum, als hätte ihn der Mitspieler gezogen. Im Solo-Modus kommt er hier wieder an.</summary>
     public void SendTest(RoomPlacement room) => SendRoom(room);
 
-    public void LogPool() => _log.Msg($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
+    public void LogPool() => _log.Detail($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
 
     /// <summary>Tut so, als würde der Mitspieler gerade für dieses Feld auswählen.</summary>
     public void TestPeerDraft(int tile)

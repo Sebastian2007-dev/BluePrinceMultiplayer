@@ -23,7 +23,11 @@ internal sealed class RemoteAvatar
     private const float EyeLevel = 1.68f; // Augenhöhe in Metern wie die Kamera des Spiels, damit alle Spieler gleich groß sind
     private const float MeshScale = 100f; // Mesh-Einheit zu Meter. Fest, weil die Vorlage in der Szene vergrößert ist und die Bewegungen in Metern rechnen
     private const float Sole = -0.000083f; // Unterkante der Schuhe im Raum des Meshes
-    private const float GhostRadius = 0.6f, InsideRadius = 0.25f; // so nah wird die Figur durchsichtig; bei Kollision erst, wenn man in ihr steckt
+    private const float GhostFrom = 0.9f, GhostFull = 0.4f; // Abstand in Metern, ab dem die Figur durchsichtig wird und bei dem sie fast verschwunden ist
+    private const float InsideRadius = 0.25f; // bei Kollision erst, wenn man in ihr steckt
+    private const float ClearSpeed = 5f; // von sichtbar zu durchsichtig in 1/5 Sekunde
+    private const float DepthUntil = 0.6f; // danach stünde die Figur als Umriss in den Spiegelungen auf dem Boden
+    private const float LeastOpacity = 0.05f; // mitten in der Figur bleibt nur ein Hauch von ihr
     private
 #if DEV
         static string
@@ -57,16 +61,16 @@ internal sealed class RemoteAvatar
     private float _step, _stand, _walk, _yaw, _turning;
     private float _soleHeight;
     private bool _hidden, _ghost;
+    private float _clear; // 0: deckend, 1: so durchsichtig wie möglich
     private Material[][] _solidMaterials, _ghostMaterials;
     private SkinnedMeshRenderer[] _depth; // Kopien der Teile, nur an, solange die Figur durchsichtig ist
-    private readonly List<Material> _made = new();
+    private readonly List<Material> _made = new(), _glass = new();
     private readonly Dictionary<string, Transform> _hands = new();
     private Motions.Act _act;
     private float _actTime, _fade = 1f;
     private NQ[] _last, _fadeFrom; // zuletzt gezeigte Haltung und die, aus der gerade übergeblendet wird
     private NV _lastPelvis, _fadePelvis;
     private Prop _prop;
-    private GUIStyle _style;
     private CapsuleCollider _body;
     private const float BodyRadius = 0.3f;
     private const int BodyLayer = 0; // die Spielfigur stößt nicht an jede Ebene; Klicks prüft das Spiel nur auf Ebene 10
@@ -206,7 +210,7 @@ internal sealed class RemoteAvatar
         _height = EyeLevel * 1.1f;
         _soleHeight = Sole * scale;
         ApplyScale();
-        _log.Msg($"Figur: {bones.Length} Knochen, {_moving.Length} bewegt, Augen {eyes:0.00}, Maßstab {_baseScale:0.00}, Gehen {WalkSpeed:0.00}, Rennen {RunSpeed:0.00} m/s");
+        _log.Detail($"Figur: {bones.Length} Knochen, {_moving.Length} bewegt, Augen {eyes:0.00}, Maßstab {_baseScale:0.00}, Gehen {WalkSpeed:0.00}, Rennen {RunSpeed:0.00} m/s");
     }
 
     private static Animator FindTemplate()
@@ -239,7 +243,7 @@ internal sealed class RemoteAvatar
         if (act != Motions.Act.None && _motions.ToolOf(act) is { } tool)
         {
             _prop = Prop.FromTool(tool);
-            if (_prop == null) _log.Msg($"Werkzeug nicht gefunden: {tool.Name}");
+            if (_prop == null) _log.Detail($"Werkzeug nicht gefunden: {tool.Name}");
             _prop?.Attach(_hands[tool.Hand], new Vector3(tool.Position.X, tool.Position.Y, tool.Position.Z),
                 new Quaternion(tool.Rotation.X, tool.Rotation.Y, tool.Rotation.Z, tool.Rotation.W), tool.Scale, _renderers[0].gameObject.layer);
         }
@@ -260,6 +264,9 @@ internal sealed class RemoteAvatar
         _fade = 0f;
     }
 
+    /// <summary>Bild auf dem Plan in der Hand beim Draften, null: der Plan des Spiels.</summary>
+    public Texture PlanPicture { private get; set; }
+
     private void AdvanceAct(float deltaTime)
     {
         _fade = Mathf.Min(1f, _fade + deltaTime / FadeSeconds);
@@ -272,7 +279,8 @@ internal sealed class RemoteAvatar
             return;
         }
         var size = _act == Motions.Act.Grab ? (_actTime > GrabFrom && _actTime < GrabUntil ? 1f : 0f) : _fade;
-        _prop?.Show(size, _hidden);
+        if (_act == Motions.Act.Draft) _prop?.ShowPicture(PlanPicture);
+        _prop?.Show(size * (1f - _clear), _hidden);
     }
 
     /// <summary>In LateUpdate aufrufen. now läuft auf derselben Uhr wie die Zeiten aus <see cref="Push"/>.</summary>
@@ -289,7 +297,7 @@ internal sealed class RemoteAvatar
         transform.SetPositionAndRotation(position, rotation);
 
         if (deltaTime > 0f && moved.magnitude < TeleportDistance) Advance(Quaternion.Inverse(rotation) * moved / deltaTime, yaw, deltaTime);
-        FadeAround(camera, position, solid);
+        FadeAround(camera, position, solid, deltaTime);
         AdvanceAct(deltaTime);
         if (!_hidden) Pose();
     }
@@ -373,14 +381,21 @@ internal sealed class RemoteAvatar
     /// <summary>
     /// Steckt die Kamera in der Figur, wären Innenseiten und die schwarze Umrisshülle zu sehen. Dann wird sie durchsichtig.
     /// </summary>
-    private void FadeAround(Vector3 camera, Vector3 position, bool solid)
+    private void FadeAround(Vector3 camera, Vector3 position, bool solid, float deltaTime)
     {
         var offset = camera - position;
         var inHeight = offset.y > -0.3f && offset.y < _height * _size + 0.3f;
         offset.y = 0f;
+        var distance = offset.magnitude;
         // Etwas größerer Radius zum Zurückschalten, damit es an der Grenze nicht flackert.
-        var near = solid ? InsideRadius : GhostRadius;
-        SetGhost(inHeight && offset.magnitude < (_ghost ? near + 0.1f : near));
+        var wanted = !inHeight ? 0f : solid ? (distance < (_ghost ? InsideRadius + 0.1f : InsideRadius) ? 1f : 0f) : Mathf.InverseLerp(GhostFrom, GhostFull, distance);
+        var clear = Mathf.MoveTowards(_clear, wanted, deltaTime * ClearSpeed);
+        SetGhost(clear > 0f);
+        if (clear != _clear)
+        {
+            _clear = clear;
+            ApplyClear();
+        }
         if (Invisible == _hidden) return;
         _hidden = Invisible;
         foreach (var renderer in _renderers) renderer.forceRenderingOff = _hidden;
@@ -395,8 +410,16 @@ internal sealed class RemoteAvatar
         for (var i = 0; i < _renderers.Length; i++)
         {
             _renderers[i].sharedMaterials = ghost ? _ghostMaterials[i] : _solidMaterials[i];
-            if (_depth[i] != null) _depth[i].gameObject.SetActive(ghost);
+            if (_depth[i] != null) _depth[i].gameObject.SetActive(ghost && _clear < DepthUntil);
         }
+    }
+
+    private void ApplyClear()
+    {
+        foreach (var glass in _glass) glass.SetFloat("_Opacity", Mathf.Lerp(1f, LeastOpacity, _clear));
+        if (_depth == null) return;
+        foreach (var renderer in _depth)
+            if (renderer != null) renderer.gameObject.SetActive(_ghost && _clear < DepthUntil);
     }
 
     /// <summary>
@@ -432,9 +455,11 @@ internal sealed class RemoteAvatar
     {
         var glass = new Material(solid) { shader = shader, renderQueue = GhostQueue };
         _made.Add(glass);
-        // Je näher die Kamera, desto durchsichtiger. Glanz und Musterung deckten sonst weiter, vor allem bei den Augen.
-        glass.SetFloat("_GlassFadeDist1", 0.1f);
-        glass.SetFloat("_GlassFadeDist2", 0.8f);
+        _glass.Add(glass);
+        // Jenseits dieser Entfernungen macht der Shader alles deckend. So weit weg gestellt gilt für die ganze Figur nur die Deckkraft.
+        glass.SetFloat("_GlassFadeDist1", 1000f);
+        glass.SetFloat("_GlassFadeDist2", 1001f);
+        // Glanz und Musterung deckten sonst weiter, vor allem bei den Augen.
         foreach (var name in new[] { "_OpacityLightmap", "_OpacityDirt", "_RimPower", "_SpecularLevel" }) glass.SetFloat(name, 0f);
 #if DEV
         foreach (var (name, value) in GhostTest) glass.SetFloat(name, value);
@@ -457,6 +482,7 @@ internal sealed class RemoteAvatar
     {
         foreach (var material in _made) if (material != null) UnityEngine.Object.Destroy(material);
         _made.Clear();
+        _glass.Clear();
         if (_depth != null)
             foreach (var renderer in _depth) if (renderer != null) UnityEngine.Object.Destroy(renderer.gameObject);
         _depth = null;
@@ -476,10 +502,11 @@ internal sealed class RemoteAvatar
         SetGhost(false);
         ForgetGhost();
         SetGhost(ghost);
+        ApplyClear();
         var shader = FindShader(GhostShader);
         var text = $"Geist {GhostShader} {shader != null}:";
         for (var i = 0; shader != null && i < shader.GetPropertyCount(); i++) text += $" {shader.GetPropertyName(i)}({shader.GetPropertyType(i)} {shader.GetPropertyDescription(i)})";
-        _log.Msg(text);
+        _log.Detail(text);
     }
 #endif
 
@@ -497,26 +524,22 @@ internal sealed class RemoteAvatar
         _facing.localPosition = new Vector3(0f, -_soleHeight * scale, 0f);
     }
 
-    /// <summary>In OnGUI aufrufen.</summary>
+    /// <summary>Name über dem Kopf, darunter in Blau eine kurze Notiz.</summary>
     public void DrawName(Camera camera, string note = null)
     {
-        if (!IsAlive || _hidden && !Invisible || Event.current.type != EventType.Repaint) return;
+        if (!IsAlive || _hidden && !Invisible) return;
         var head = _root.transform.position + Vector3.up * (_height * _size * 1.08f);
         var point = camera.WorldToScreenPoint(head);
         if (point.z < 0.3f || point.z > NameDistance) return;
 
-        _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerCenter, wordWrap = false };
-        _style.fontSize = Mathf.RoundToInt(Screen.height * 0.022f);
-        _style.normal.textColor = Color.white;
-
-        var text = note == null ? _name : _name + "\n" + note;
-        var old = GUI.color;
-        var rect = new Rect(point.x - 400f, Mathf.Max(0f, Screen.height - point.y - 120f), 800f, 120f);
-        GUI.color = new Color(0f, 0f, 0f, 0.8f);
-        GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), text, _style);
-        GUI.color = Color.white;
-        GUI.Label(rect, text, _style);
-        GUI.color = old;
+        float unit = Hud.Unit, y = Mathf.Max(unit * 5f, Screen.height - point.y);
+        if (!string.IsNullOrEmpty(note))
+        {
+            var height = Hud.Measure(Hud.Plain(note), 2f).y;
+            y -= height;
+            Hud.Text(new Rect(point.x - unit * 40f, y, unit * 80f, height), Hud.Plain(note), 2f, Hud.Blue, Il2CppTMPro.TextAlignmentOptions.Top);
+        }
+        Hud.Text(new Rect(point.x - unit * 40f, y - unit * 4f, unit * 80f, unit * 4f), Hud.Plain(_name), 2.5f, Hud.White, Il2CppTMPro.TextAlignmentOptions.Bottom);
     }
 
     /// <summary>Lässt den eigenen Spieler an der Figur anstoßen. Stecken beide ineinander, kommen sie frei auseinander.</summary>
@@ -559,10 +582,10 @@ internal sealed class RemoteAvatar
                     _ => $" {name}={material.GetFloat(name)}",
                 };
             }
-            _log.Msg(text);
+            _log.Detail(text);
         }
-        _log.Msg($"Pipeline: {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}, {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.GetIl2CppType().FullName}");
-        foreach (var shader in Resources.FindObjectsOfTypeAll<Shader>()) _log.Msg($"Shader {shader.name}, Reihenfolge {shader.renderQueue}, geht {shader.isSupported}");
+        _log.Detail($"Pipeline: {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}, {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.GetIl2CppType().FullName}");
+        foreach (var shader in Resources.FindObjectsOfTypeAll<Shader>()) _log.Detail($"Shader {shader.name}, Reihenfolge {shader.renderQueue}, geht {shader.isSupported}");
     }
 #endif
 

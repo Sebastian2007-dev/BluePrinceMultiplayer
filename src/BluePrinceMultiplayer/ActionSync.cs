@@ -138,19 +138,19 @@ internal sealed class ActionSync
         if (data[0] != Kind) return;
         if (data.Length != MessageSize || data[5] > (byte)Motions.Act.Dig)
         {
-            _log.Warning($"Unbekannte Handlung verworfen ({data.Length} Bytes).");
+            _log.Unusual($"Unbekannte Handlung verworfen ({data.Length} Bytes).");
             return;
         }
         if (!_inEstate || BitConverter.ToInt32(data, 1) != _day.Day) return;
         PeerAction = (Motions.Act)data[5];
         PeerSequence++;
 #if DEV
-        _log.Msg($"Mitspieler: {PeerAction}");
+        _log.Detail($"Mitspieler: {PeerAction}");
 #endif
     }
 
 #if DEV
-    public void LogState() => _log.Msg($"Handlung: eigene {_sent} (Nr. {_sequence}), Mitspieler {PeerAction}");
+    public void LogState() => _log.Detail($"Handlung: eigene {_sent} (Nr. {_sequence}), Mitspieler {PeerAction}");
     public void TestStart(int action) => Start((Motions.Act)action, 3f);
 #endif
 }

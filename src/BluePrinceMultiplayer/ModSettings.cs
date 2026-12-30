@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using MelonLoader;
+using UnityEngine;
 
 namespace BluePrinceMultiplayer;
 
@@ -17,9 +18,10 @@ internal readonly record struct LobbyRules(bool SharedSteps, bool Collision, Tra
 internal static class ModSettings
 {
     public const int MaxName = 20;
+    private const KeyCode DefaultChatKey = KeyCode.T;
 
     private static MelonPreferences_Category _category;
-    private static MelonPreferences_Entry<string> _name;
+    private static MelonPreferences_Entry<string> _name, _chatKey;
     private static MelonPreferences_Entry<bool> _streamer, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources;
     private static MelonPreferences_Entry<int> _trading;
 
@@ -30,6 +32,7 @@ internal static class ModSettings
     {
         _category = MelonPreferences.CreateCategory("BluePrinceMultiplayer", "Blue Prince Multiplayer");
         _name = _category.CreateEntry("Name", "", "Name shown to others (empty: Steam name)");
+        _chatKey = _category.CreateEntry("ChatKey", DefaultChatKey.ToString(), "Key that opens the chat");
         _streamer = _category.CreateEntry("StreamerMode", false, "Hide the own Steam name and picture");
         _sharedSteps = _category.CreateEntry("SharedSteps", LobbyRules.Default.SharedSteps, "Host: split the steps of a day between the players");
         _collision = _category.CreateEntry("PlayerCollision", LobbyRules.Default.Collision, "Host: players block each other");
@@ -41,6 +44,25 @@ internal static class ModSettings
 
     /// <summary>Selbst gewählter Name, leer: der Name aus Steam.</summary>
     public static string Name { get => Clean(_name.Value); set => Set(_name, Clean(value)); }
+    public static KeyCode ChatKey
+    {
+        get => Enum.TryParse<KeyCode>(_chatKey.Value, true, out var key) && IsFree(key) ? key : DefaultChatKey;
+        set => Set(_chatKey, value.ToString());
+    }
+
+    /// <summary>So steht die Taste auf der Tastatur.</summary>
+    public static string ChatKeyName => ChatKey switch
+    {
+        >= KeyCode.Alpha0 and <= KeyCode.Alpha9 and var digit => ((char)digit).ToString(),
+        var key => key.ToString(),
+    };
+
+    /// <summary>Buchstaben, Ziffern und F-Tasten, die weder das Spiel noch die Mod schon benutzt.</summary>
+    public static bool IsFree(KeyCode key) =>
+        key is >= KeyCode.A and <= KeyCode.Z or >= KeyCode.Alpha5 and <= KeyCode.Alpha9 or >= KeyCode.F1 and <= KeyCode.F11
+        && key is not (KeyCode.F4 or KeyCode.F8 or KeyCode.F9)
+        && key is not (KeyCode.W or KeyCode.A or KeyCode.S or KeyCode.D or KeyCode.E or KeyCode.R or KeyCode.O or KeyCode.U or KeyCode.X or KeyCode.B or KeyCode.C or KeyCode.Q);
+
     public static bool StreamerMode { get => _streamer.Value; set => Set(_streamer, value); }
     public static bool FriendsCanJoin { get => _friends.Value; set => Set(_friends, value); }
     public static LobbyRules Rules

@@ -28,27 +28,27 @@ internal static class GameProbe
                 var go = GameObject.Find(path);
                 if (go == null)
                 {
-                    log.Msg($"  {path}: nicht aktiv");
+                    log.Detail($"  {path}: nicht aktiv");
                     continue;
                 }
 
                 var fsm = go.GetComponent<PlayMakerFSM>();
-                log.Msg(fsm == null
+                log.Detail(fsm == null
                     ? $"  {path}: ohne FSM"
                     : $"  {path}: FSM '{fsm.FsmName}', Zustand '{fsm.ActiveStateName}'");
             }
 
             var player = GameObject.Find(PlayerObject);
-            log.Msg(player == null
+            log.Detail(player == null
                 ? "  Spieler: nicht aktiv"
                 : $"  Spieler: Position {player.transform.position.ToString()}");
 
             var draft = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
-            log.Msg($"  RoomDraftHelper: {(draft == null ? "nicht aktiv" : "gefunden")}");
+            log.Detail($"  RoomDraftHelper: {(draft == null ? "nicht aktiv" : "gefunden")}");
         }
         catch (Exception e)
         {
-            log.Error($"Spielobjekte konnten nicht gelesen werden: {e}");
+            log.Fault($"Spielobjekte konnten nicht gelesen werden: {e}");
         }
     }
 }

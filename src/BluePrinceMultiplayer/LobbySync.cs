@@ -110,7 +110,7 @@ internal sealed class LobbySync
         {
             _hostRules = new LobbyRules(data[1] != 0, data[2] != 0, (TradeRule)data[3], data[4] != 0, data[5] != 0);
             _hostRulesKnown = true;
-            _log.Msg($"Regeln des Hosts: {_hostRules}");
+            _log.Detail($"Regeln des Hosts: {_hostRules}");
             Version++;
         }
     }

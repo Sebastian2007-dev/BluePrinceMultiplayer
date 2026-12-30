@@ -15,17 +15,15 @@ internal sealed class TradeSync
 {
     public const float Reach = 4f; // so nah müssen beide beieinander stehen
 
-    private const KeyCode OpenKey = KeyCode.T, AcceptKey = KeyCode.Y, DeclineKey = KeyCode.N;
-    private const float OfferSeconds = 30f;
+    private const int HandCursor = 5, NormalCursor = 2;
+    private const float OfferSeconds = 60f;
     private const float AnswerSeconds = 10f;
-    private const float NoticeSeconds = 5f;
     private const float CheckInterval = 0.25f;
-    private const int PerPage = 8; // Tasten 1 bis 8, 9 blättert
     private const int MaxNameBytes = 80;
     private const string CoatCheck = "Coat Check", Workshop = "Workshop";
-    private static readonly Color Paper = new(0.07f, 0.22f, 0.42f, 0.92f), Line = new(0.75f, 0.87f, 1f, 0.9f);
 
     private enum Kind : byte { Offer = 80, Answer = 81, Give = 82, Cancel = 83 }
+    private enum Page { Items, Answer, Own }
     private enum Reply : byte { Declined = 0, Accepted = 1, AlreadyHas = 2, NotNow = 3 }
 
     private sealed class Offer { public int Id; public string Item; public float Until; public bool Accepted; }
@@ -37,17 +35,18 @@ internal sealed class TradeSync
     private readonly PlayerSync _players;
     private readonly MapMarkers _map;
     private readonly ItemSync _items;
+    private readonly Chat _chat;
+    private readonly TradeTicket _ticket = new();
 
-    private bool _inEstate, _open, _possible, _failed;
+    private bool _inEstate, _possible, _hover, _failed;
     private string _why = ""; // Grund, warum gerade nicht getauscht werden kann
     private List<string> _list = new();
-    private int _page, _lastId;
-    private Offer _own, _peers;
-    private string _notice = "";
-    private float _noticeUntil, _nextCheck;
-    private GUIStyle _style;
+    private Page _page;
+    private int _lastId;
+    private Offer _own, _peers, _shownOffer;
+    private float _nextCheck;
 
-    public TradeSync(SteamSession session, DaySync day, LobbySync lobby, PlayerSync players, MapMarkers map, ItemSync items, MelonLogger.Instance log)
+    public TradeSync(SteamSession session, DaySync day, LobbySync lobby, PlayerSync players, MapMarkers map, ItemSync items, Chat chat, MelonLogger.Instance log)
     {
         _session = session;
         _day = day;
@@ -55,27 +54,35 @@ internal sealed class TradeSync
         _players = players;
         _map = map;
         _items = items;
+        _chat = chat;
         _log = log;
         _session.GameMessageReceived += OnMessage;
         _session.LinkChanged += Reset;
     }
+
+    /// <summary>Der Zettel zum Tauschen ist offen.</summary>
+    public bool IsOpen => _ticket.IsOpen;
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
         _failed = false;
         Inventory.Forget();
+        _ticket.Forget();
         Reset();
     }
 
     private void Reset()
     {
         _own = _peers = null;
-        _open = _possible = false;
-        _nextCheck = _noticeUntil = 0f;
+        _ticket.Close();
+        _possible = _hover = false;
+        _why = "";
+        _nextCheck = 0f;
     }
 
-    public void Update()
+    /// <param name="blocked">Es wird gerade getippt.</param>
+    public void Update(bool blocked)
     {
         if (!_inEstate || _failed) return;
         try
@@ -85,18 +92,17 @@ internal sealed class TradeSync
             {
                 _nextCheck = now + CheckInterval;
                 _possible = IsPossible(out _why);
-                if (!_possible) _open = false;
-                if (_open) _list = Inventory.Tradable();
             }
-            if (_own != null && now > _own.Until) { Send(Kind.Cancel, _own.Id); _own = null; Tell($"{_session.PeerName} did not answer."); }
+            if (_own != null && now > _own.Until) { Send(Kind.Cancel, _own.Id); _own = null; Tell($"{_session.PeerName} did not answer your offer."); }
             if (_peers != null && now > _peers.Until) _peers = null;
             if (_lobby.Rules.SharedInventory) _own = _peers = null; // alles gehört schon beiden
-            HandleKeys();
+            HandleTicket();
+            HandleClick(blocked);
         }
         catch (Exception e)
         {
             _failed = true; // sonst eine Fehlermeldung pro Bild
-            _log.Error($"Tauschen abgeschaltet: {e}");
+            _log.Fault($"Tauschen abgeschaltet: {e}");
         }
     }
 
@@ -138,49 +144,76 @@ internal sealed class TradeSync
 
     // ---- Bedienung
 
-    private void HandleKeys()
+    /// <summary>Wie bei allem im Spiel: ansehen, der Zeiger wird zur Hand, anklicken.</summary>
+    private void HandleClick(bool blocked)
     {
-        if (Input.GetKeyDown(OpenKey)) Press('T');
-        else if (Input.GetKeyDown(AcceptKey)) Press('Y');
-        else if (Input.GetKeyDown(DeclineKey)) Press('N');
-        else if (_open)
-            for (var i = 1; i <= 9; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha0 + i) || Input.GetKeyDown(KeyCode.Keypad0 + i)) { Press((char)('0' + i)); break; }
+        var hover = !blocked && !_ticket.IsOpen && (_possible || _why.Length > 0) && _players.LooksAtPeer(Reach);
+        if (hover) TradeTicket.SetCursor(HandCursor);
+        else if (_hover && !_ticket.IsOpen && TradeTicket.Cursor == HandCursor) TradeTicket.SetCursor(NormalCursor);
+        _hover = hover;
+        if (hover && GameInput.Clicked && Time.frameCount > _ticket.ClosedAt + 1) Use(); // nicht mit dem Klick, der den Zettel schloss
     }
 
-    public void Press(char key)
+    private void Use()
     {
-        switch (key)
+        if (!_possible) { _chat.Add(_why); return; }
+        var peer = _session.PeerName.ToUpperInvariant();
+        if (_peers is { Accepted: false })
         {
-            case 'T' when _open: _open = false; break;
-            case 'T' when _possible:
-                _open = true;
-                _page = 0;
-                _list = Inventory.Tradable();
-                break;
-            case 'T' when _why.Length > 0: Tell(_why); break;
-            case 'Y' when _peers is { Accepted: false }: Accept(); break;
-            case 'N' when _peers is { Accepted: false }:
-                Answer(_peers.Id, Reply.Declined);
-                _peers = null;
-                break;
-            case 'N' when _own != null:
-                Send(Kind.Cancel, _own.Id);
-                _own = null;
-                break;
-            case '9' when _open && _list.Count > PerPage: _page = (_page + 1) % Pages; break;
-            case >= '1' and <= '8' when _open && _page * PerPage + key - '1' < _list.Count: MakeOffer(_list[_page * PerPage + key - '1']); break;
+            var item = _peers.Item;
+            Show(Page.Answer, peer, "OFFERS YOU", item, "ONCE YOU TAKE IT, IT IS YOURS.", new TicketLine("TAKE IT", item), new TicketLine("NO THANKS", item));
+        }
+        else if (_own != null)
+            Show(Page.Own, "YOU ARE OFFERING", _own.Item, "FOR " + peer, "WAITING FOR AN ANSWER.", new TicketLine("KEEP OFFERING", _own.Item), new TicketLine("TAKE IT BACK", _own.Item));
+        else
+        {
+            _list = Inventory.Tradable();
+            if (_list.Count == 0) { _chat.Add("You carry nothing that can be traded."); return; }
+            Show(Page.Items, "SELECT AN  ITEM", "TO OFFER", "FOR " + peer, "IT IS HANDED OVER ONCE\nTHE OFFER IS ACCEPTED.", _list.ConvertAll(name => new TicketLine(name, name)).ToArray());
         }
     }
 
-    private int Pages => (_list.Count + PerPage - 1) / PerPage;
+    private void Show(Page page, string small, string big, string name, string print, params TicketLine[] lines)
+    {
+        if (!_ticket.Open(small, big, name, print, lines)) return;
+        _page = page;
+        _shownOffer = page == Page.Answer ? _peers : _own;
+    }
+
+    private void HandleTicket()
+    {
+        if (!_ticket.IsOpen) return;
+        var choice = _ticket.Update();
+        // Das Angebot auf dem Zettel gibt es nicht mehr, oder der andere ist gegangen.
+        var stale = _page == Page.Answer && _peers != _shownOffer || _page == Page.Own && _own != _shownOffer;
+        if (!stale && _players.Distance is { } distance && distance < Reach * 1.5f && !RoomBuilder.IsDraftOpen && _session.IsLinked && choice == TradeTicket.Nothing) return;
+        _ticket.Close();
+        if (!stale && choice >= 0) Choose(choice);
+    }
+
+    private void Choose(int line)
+    {
+        switch (_page)
+        {
+            case Page.Items when line < _list.Count: MakeOffer(_list[line]); break;
+            case Page.Answer when line == 0: Accept(); break;
+            case Page.Answer:
+                Answer(_peers.Id, Reply.Declined);
+                _peers = null;
+                break;
+            case Page.Own when line == 1:
+                Send(Kind.Cancel, _own.Id);
+                _own = null;
+                break;
+        }
+    }
 
     private void MakeOffer(string item)
     {
-        _open = false;
         if (_own != null) Send(Kind.Cancel, _own.Id);
         _own = new Offer { Id = ++_lastId, Item = item, Until = Time.realtimeSinceStartup + OfferSeconds };
         Send(Kind.Offer, _own.Id, Encoding.UTF8.GetBytes(item));
+        Tell($"You offer {_session.PeerName}: {Nice(item)}.");
     }
 
     private void Accept()
@@ -189,7 +222,7 @@ internal sealed class TradeSync
         if (Inventory.Has(_peers.Item))
         {
             Answer(_peers.Id, Reply.AlreadyHas);
-            Tell($"You already carry the {_peers.Item}.");
+            Tell($"You already carry this: {Nice(_peers.Item)}.");
             _peers = null;
             return;
         }
@@ -198,11 +231,15 @@ internal sealed class TradeSync
         Answer(_peers.Id, Reply.Accepted);
     }
 
-    private void Tell(string text)
-    {
-        _notice = text;
-        _noticeUntil = Time.realtimeSinceStartup + NoticeSeconds;
-    }
+    private void Tell(string text) => _chat.Add(text);
+
+    /// <summary>Das Spiel schreibt Gegenstände groß. Im Satz liest sich "Metal Detector" besser.</summary>
+    private static string Nice(string item) => System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(item.ToLowerInvariant());
+
+    /// <summary>Steht unter dem Namen des Mitspielers.</summary>
+    public string Note => !_inEstate || !_possible ? ""
+        : _peers is { Accepted: false } ? $"offers you: {Nice(_peers.Item)}"
+        : !_hover ? "" : _own != null ? $"your offer: {Nice(_own.Item)}" : "Trade";
 
     // ---- Übertragung
 
@@ -229,6 +266,7 @@ internal sealed class TradeSync
                 var item = Encoding.UTF8.GetString(data, 9, data.Length - 9);
                 if (_peers is { Accepted: true } || _lobby.Rules.Trading == TradeRule.Off || _lobby.Rules.SharedInventory || !Inventory.IsReady || !Inventory.CanMove(item)) { Answer(id, Reply.NotNow); return; }
                 _peers = new Offer { Id = id, Item = item, Until = Time.realtimeSinceStartup + OfferSeconds };
+                Tell($"{_session.PeerName} offers you: {Nice(item)}. Click on them to answer.");
                 break;
             case Kind.Answer when data.Length == 10 && _own?.Id == id: OnAnswer((Reply)data[9]); break;
             case Kind.Cancel when _peers?.Id == id:
@@ -238,9 +276,9 @@ internal sealed class TradeSync
             case Kind.Give when _peers is { Accepted: true } && _peers.Id == id:
                 var name = _peers.Item;
                 _peers = null;
-                if (!Inventory.Add(name)) { _log.Warning($"Tausch: '{name}' ließ sich nicht hinzufügen."); return; }
-                Tell($"You received the {name}.");
-                _log.Msg($"Tausch: {name} erhalten.");
+                if (!Inventory.Add(name)) { _log.Unusual($"Tausch: '{name}' ließ sich nicht hinzufügen."); return; }
+                Tell($"{_session.PeerName} gave you: {Nice(name)}.");
+                _log.Detail($"Tausch: {name} erhalten.");
                 _items.NotePickup();
                 break;
         }
@@ -254,9 +292,9 @@ internal sealed class TradeSync
         {
             Tell(reply switch
             {
-                Reply.AlreadyHas => $"{_session.PeerName} already carries the {offer.Item}.",
-                Reply.NotNow => $"{_session.PeerName} cannot take the {offer.Item} right now.",
-                _ => $"{_session.PeerName} does not want the {offer.Item}.",
+                Reply.AlreadyHas => $"{_session.PeerName} already carries this: {Nice(offer.Item)}.",
+                Reply.NotNow => $"{_session.PeerName} cannot take this right now: {Nice(offer.Item)}.",
+                _ => $"{_session.PeerName} does not want this: {Nice(offer.Item)}.",
             });
             return;
         }
@@ -264,66 +302,25 @@ internal sealed class TradeSync
         if (!Inventory.IsReady || !Inventory.Remove(offer.Item))
         {
             Send(Kind.Cancel, offer.Id);
-            Tell($"You no longer have the {offer.Item}.");
+            Tell($"You no longer have this: {Nice(offer.Item)}.");
             return;
         }
         Send(Kind.Give, offer.Id);
-        Tell($"You gave the {offer.Item} to {_session.PeerName}.");
-        _log.Msg($"Tausch: {offer.Item} abgegeben.");
+        Tell($"You gave {_session.PeerName}: {Nice(offer.Item)}.");
+        _log.Detail($"Tausch: {offer.Item} abgegeben.");
         _items.NotePickup();
     }
 
-    // ---- Anzeige
-
-    /// <summary>In OnGUI im Anwesen aufrufen.</summary>
-    public void Draw()
-    {
-        if (!_inEstate || _failed || !_session.IsLinked || Event.current.type != EventType.Repaint || RoomBuilder.IsDraftOpen || _map.IsOpen) return;
-        var lines = new List<string>();
-        if (_open)
-        {
-            lines.Add($"OFFER AN ITEM TO {_session.PeerName.ToUpperInvariant()}");
-            if (_list.Count == 0) lines.Add("You carry nothing that can be traded.");
-            for (var i = _page * PerPage; i < _list.Count && i < (_page + 1) * PerPage; i++) lines.Add($"[{i % PerPage + 1}]  {_list[i]}");
-            if (_list.Count > PerPage) lines.Add($"[9]  More ({_page + 1}/{Pages})");
-            lines.Add("[T]  Close");
-        }
-        else if (_peers != null)
-        {
-            lines.Add($"{_session.PeerName.ToUpperInvariant()} OFFERS YOU: {_peers.Item}");
-            lines.Add(_peers.Accepted ? "Receiving ..." : "[Y]  Take it        [N]  No, thanks");
-        }
-        else if (Time.realtimeSinceStartup < _noticeUntil) lines.Add(_notice);
-        else if (_own != null)
-        {
-            lines.Add($"You offer the {_own.Item} to {_session.PeerName}.");
-            lines.Add("[N]  Take it back");
-        }
-        else if (_possible) lines.Add("[T]  Trade an item");
-        if (lines.Count > 0) DrawPanel(lines);
-    }
-
-    private void DrawPanel(List<string> lines)
-    {
-        _style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft, wordWrap = false };
-        _style.normal.textColor = Color.white;
-        var unit = Screen.height / 100f;
-        _style.fontSize = Mathf.RoundToInt(unit * 1.9f);
-        var width = 0f;
-        foreach (var line in lines) width = Mathf.Max(width, _style.CalcSize(new GUIContent(line)).x);
-        float row = unit * 3f, gap = unit * 1.5f;
-        var panel = new Rect((Screen.width - width) / 2f - gap, Screen.height * 0.9f - lines.Count * row - gap, width + gap * 2f, lines.Count * row + gap);
-        var old = GUI.color;
-        GUI.color = Line;
-        GUI.DrawTexture(panel, Texture2D.whiteTexture);
-        GUI.color = Paper;
-        GUI.DrawTexture(new Rect(panel.x + 2f, panel.y + 2f, panel.width - 4f, panel.height - 4f), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        for (var i = 0; i < lines.Count; i++) GUI.Label(new Rect(panel.x + gap, panel.y + gap / 2f + i * row, width + gap, row), lines[i], _style);
-        GUI.color = old;
-    }
-
 #if DEV
-    public void LogState() => _log.Msg($"Tausch: Regel {_lobby.Rules.Trading}, möglich {_possible} '{_why}', offen {_open}, eigenes Angebot {_own?.Item}, fremdes {_peers?.Item}, Meldung '{_notice}', Inventar: {string.Join(", ", Inventory.Tradable())}");
+    /// <summary>Wie ein Klick auf den Mitspieler (-1) oder auf eine Zeile des Zettels.</summary>
+    public void Press(int line)
+    {
+        if (line < 0) Use();
+        else { _ticket.Close(); Choose(line); }
+    }
+
+    public void Point(int line) => _ticket.Choose(line);
+
+    public void LogState() => _log.Detail($"Tausch: Regel {_lobby.Rules.Trading}, möglich {_possible} '{_why}', offen {_ticket.IsOpen}, Hand {_hover}, eigenes Angebot {_own?.Item}, fremdes {_peers?.Item}, Inventar: {string.Join(", ", Inventory.Tradable())}");
 #endif
 }

@@ -1,3 +1,4 @@
+#if DEV
 using System;
 using MelonLoader;
 using UnityEngine;
@@ -50,19 +51,19 @@ internal sealed class AvatarDemo
         if (_avatar != null)
         {
             Stop();
-            _log.Msg("Vorführung beendet.");
+            _log.Detail("Vorführung beendet.");
             return;
         }
 
         if (!_player.Refresh())
         {
-            _log.Warning("Vorführung: Spielerfigur nicht aktiv. Das geht nur im Anwesen.");
+            _log.Unusual("Vorführung: Spielerfigur nicht aktiv. Das geht nur im Anwesen.");
             return;
         }
 
         if (_player.EyeHeight < MinEyeHeight)
         {
-            _log.Warning("Vorführung: noch kein Boden unter dem Spieler. Bitte nach der Kamerafahrt am Tagesanfang noch einmal F7 drücken.");
+            _log.Unusual("Vorführung: noch kein Boden unter dem Spieler. Bitte nach der Kamerafahrt am Tagesanfang noch einmal F7 drücken.");
             return;
         }
 
@@ -72,14 +73,14 @@ internal sealed class AvatarDemo
             var forward = Quaternion.Euler(0f, _player.Yaw, 0f) * Vector3.forward;
             _center = _player.Ground(_player.Feet + forward * Distance);
             _yaw = _player.Yaw + 180f;
-            _log.Msg($"Vorführung gestartet. Augenhöhe {_player.EyeHeight:0.00}, Boden '{ground}', Figur {_center.y - _player.Feet.y:0.00} über deinem Boden.");
+            _log.Detail($"Vorführung gestartet. Augenhöhe {_player.EyeHeight:0.00}, Boden '{ground}', Figur {_center.y - _player.Feet.y:0.00} über deinem Boden.");
             _avatar = new RemoteAvatar(OwnName(), _log) { Size = _size };
             Enter(Step.Stand);
         }
         catch (Exception e)
         {
             Stop();
-            _log.Error($"Vorführung: {e}");
+            _log.Fault($"Vorführung: {e}");
         }
     }
 
@@ -108,13 +109,13 @@ internal sealed class AvatarDemo
         if (_avatar == null) return;
         _size = Mathf.Clamp(_size + direction * SizeStep, 0.4f, 2.5f);
         _avatar.Size = _size;
-        _log.Msg($"Größe: {_size * 100f:0} %");
+        _log.Detail($"Größe: {_size * 100f:0} %");
     }
 
     private void Enter(Step step)
     {
         var now = Time.realtimeSinceStartup;
-        if (_frames > 0) _log.Msg($"{Titles[(int)_step]}: {_frames / (now - _stepStart):0} Bilder/s");
+        if (_frames > 0) _log.Detail($"{Titles[(int)_step]}: {_frames / (now - _stepStart):0} Bilder/s");
         _step = step;
         _stepStart = now;
         _frames = 0;
@@ -164,7 +165,7 @@ internal sealed class AvatarDemo
         }
         catch (Exception e)
         {
-            _log.Error($"Vorführung: {e}");
+            _log.Fault($"Vorführung: {e}");
             Stop();
         }
     }
@@ -199,3 +200,4 @@ internal sealed class AvatarDemo
         _frames = 0;
     }
 }
+#endif
