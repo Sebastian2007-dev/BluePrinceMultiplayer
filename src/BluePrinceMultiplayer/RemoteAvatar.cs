@@ -21,6 +21,7 @@ internal sealed class RemoteAvatar
     private const float InterpolationDelay = 0.15f;
     private const float TeleportDistance = 6f;
     private const float EyeLevel = 1.68f; // Augenhöhe in Metern wie die Kamera des Spiels, damit alle Spieler gleich groß sind
+    private const float MeshScale = 100f; // Mesh-Einheit zu Meter. Fest, weil die Vorlage in der Szene vergrößert ist und die Bewegungen in Metern rechnen
     private const float Sole = -0.000083f; // Unterkante der Schuhe im Raum des Meshes
     private const float HideRadius = 0.6f;
     private const float NameDistance = 40f;
@@ -93,7 +94,7 @@ internal sealed class RemoteAvatar
         Strip(copy);
         copy.transform.localPosition = Vector3.zero;
         copy.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f); // im Mesh ist z oben und -y vorn
-        copy.transform.localScale = template.transform.lossyScale;
+        copy.transform.localScale = Vector3.one * MeshScale;
         copy.SetActive(true);
 
         _renderers = copy.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -106,7 +107,7 @@ internal sealed class RemoteAvatar
         }
 
         UnityEngine.Object.DestroyImmediate(copy.GetComponent<Animator>());
-        Rig(copy.transform.localScale.z);
+        Rig(MeshScale);
         _stand = UnityEngine.Random.value; // mehrere Figuren sollen nicht im Gleichtakt atmen
         _root.SetActive(true);
         Pose();

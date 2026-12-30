@@ -82,6 +82,21 @@ internal sealed class AvatarDemo
         if (_avatar != null) Enter((Step)(((int)_step + 1) % Titles.Length));
     }
 
+#if DEV
+    private bool _hold;
+
+    /// <summary>Eine Bewegung aus einem festen Winkel zeigen, 0 = von vorn. Bleibt stehen, bis der nächste Befehl kommt.</summary>
+    public void Show(int step, float angle)
+    {
+        if (_avatar == null) return;
+        _hold = true;
+        _yaw = _player.Yaw + 180f + angle;
+        Enter((Step)step);
+    }
+#else
+    private const bool _hold = false;
+#endif
+
     public void Resize(int direction)
     {
         if (_avatar == null) return;
@@ -124,7 +139,7 @@ internal sealed class AvatarDemo
         {
             if (!_player.Refresh()) return;
             var now = Time.realtimeSinceStartup;
-            if (now - _stepStart > StepSeconds) Next();
+            if (!_hold && now - _stepStart > StepSeconds) Next();
             if (now >= _nextSend)
             {
                 _nextSend = now + SendInterval;

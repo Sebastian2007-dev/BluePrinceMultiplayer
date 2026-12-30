@@ -84,7 +84,7 @@ Spielerfigur (29.12.2026, Spieldateien gelesen, Vorschau im Anwesen geprüft):
 
 Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod liefert sie nicht mit. **Wahl für den Prototyp: Variante 2.** Stand der Figur:
 
-- **Seit 0.1.1 eigene Bewegungen statt des Intro-Clips** (Stehen, Gehen, Rückwärts, seitlich links und rechts, Rennen), erzeugt mit `tools/animation`, ausgelegt auf 2,3 und 3,5 m/s aus den Spieldaten. In Blender geprüft: Die aufgesetzten Füße rutschen höchstens 0,03 m/s. Im Spiel noch ungeprüft.
+- **Seit 0.1.1 eigene Bewegungen statt des Intro-Clips** (Stehen, Gehen, Rückwärts, seitlich links und rechts, Rennen), erzeugt mit `tools/animation`, ausgelegt auf 2,3 und 3,5 m/s aus den Spieldaten. In Blender geprüft: Die aufgesetzten Füße rutschen höchstens 0,03 m/s. Im Spiel geprüft (30.12.2026): Größe, Bodenkontakt, Richtung und Tempo stimmen (2,29 und 3,48 m/s).
 - Das Modell hat ein Rigify-Skelett mit sauberen Gewichten. Einziger Mangel: Rucksack und Hut hängen an der Wurzel; der Mod hängt sie an den Rücken. Bewegt werden 52 der 509 Knochen.
 - Variante 1 hat ein Mixamo-Skelett, der Koffer ist dort aber Teil des Körpers.
 - Bis 0.1.0: Der Clip enthält nur etwa 3 s Gehen (zwei langsame Schritte, dabei wird Simon langsamer). Danach bleibt er stehen und stellt den Koffer ab. Die daraus berechnete Geh-Schleife wirkt deshalb kraftlos. Bessere Animationen kommen später.
@@ -588,7 +588,7 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Figur mit Namen als feststehende Vorführung einbauen (F7 im Anwesen startet und beendet, F6 nächster Schritt, Bild auf/ab Größe).
 - [x] Vorführung im Spiel prüfen: Gehen, Stehen, Drehen, Größe, Leistung einer Figur.
 - [x] Bessere Geh- und Steh-Animationen erstellen (in Blender geprüft).
-- [ ] Neue Animationen im Spiel prüfen.
+- [x] Neue Animationen im Spiel prüfen (Vorführung auf einem Rechner; Eindruck zu zweit steht aus).
 - [x] Remote-Figur über die Steam-Verbindung steuern (solo als verzögertes Echo der eigenen Bewegung geprüft).
 - [x] Anzeige des Mitspielers mit zweitem Spieler testen (Host-Seite per Log und Bild, Gast-Seite vom Tester bestätigt).
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).

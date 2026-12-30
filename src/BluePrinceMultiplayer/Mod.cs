@@ -113,6 +113,7 @@ public sealed class Mod : MelonMod
         {
             case "beobachter": RoomObserver.Toggle(HarmonyInstance, LoggerInstance); return true;
             case "vorfuehrung": _demo.Toggle(); return true;
+            case "zeige": _demo.Show(int.Parse(args[0]), DevCommands.Number(args[1])); return true; // Bewegung, Winkel
             case "solo": _session.StartSolo(); return true;
             case "fern": // wie "raum", aber über die Steam-Verbindung
                 _rooms.SendTest(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : ""));
