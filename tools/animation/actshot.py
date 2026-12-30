@@ -17,7 +17,7 @@ for n in names:
         if k in(0,N//4,N//2): print('ERG',n,k,'Arm fehlt mm',[round(x[0]*1000) for x in r],'Handknick',[round(x[1]) for x in r],'Drehung',[round(x[2]) for x in r])
     print('ERG',n,'max Bein mm',round(mo*1000),'max Arm mm',(ma*1000).round().tolist())
     for i in range(fr):
-        p=i/(fr if loop else fr-1)*(1 if n not in('Presslufthammer Wand','Presslufthammer Boden') else .3)
+        p=i/(fr if loop else fr-1)*(1 if n!='Presslufthammer' else .3)
         Q,pos,o,r,prop=action(rig,n,p); apply(ao,rig,Q,pos)
         for m,L in obs.items():
             for ob in L:

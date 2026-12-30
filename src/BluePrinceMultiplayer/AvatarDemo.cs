@@ -20,13 +20,13 @@ internal sealed class AvatarDemo
     private const float SizeStep = 0.05f;
     private const float MinEyeHeight = 0.5f; // während der Kamerafahrt am Tagesanfang fehlt der Boden
 
-    private enum Step { Stand, Walk, Run, Backwards, Left, Right, Turn, Circle, Hidden, Draft, Grab, Map, Hammer, DrillWall, DrillFloor, Craft, Dig }
+    private enum Step { Stand, Walk, Run, Backwards, Left, Right, Turn, Circle, Hidden, Draft, Grab, Map, Hammer, PowerHammer, Jackhammer, Craft, Dig }
 
     private static readonly string[] Titles =
     {
         "Standing", "Walking in place", "Running in place", "Walking backwards in place",
         "Sidestep left", "Sidestep right", "Turning in place", "Walking in a circle", "Invisible (performance comparison)",
-        "Drafting", "Picking something up", "Reading the blueprint", "Hammer", "Jackhammer, wall", "Jackhammer, floor", "Crafting", "Digging",
+        "Drafting", "Picking something up", "Reading the blueprint", "Hammer", "Power hammer", "Jackhammer", "Crafting", "Digging",
     };
 
     private readonly MelonLogger.Instance _log;

@@ -87,9 +87,14 @@ def hammer(rig,p):
     r.append(hand(rig,Q,pos,'R',at(A,a,0,.20),f+.45*d,d,hint=(1,.4,-.7),clav=6)); r.append(hand(rig,Q,pos,'L',at(A,a,0,.07),f+.35*d,d,hint=(1,.3,-.7),clav=12))
     return Q,pos,o,r,('SLEDGE HAMMER','R',A,a)
 def wand(rig,p):
-    v=np.sin(2*pi*4*p); w2=np.cos(2*pi*8*p); pos=V(.001*w2,-.03+.002*v,-.06); Q,o=body(rig,pos,6,13+.4*v,turn=-14,look=8+.5*w2,feet=((.12,-.20,6),(-.13,.20,-30)),hipturn=-10,headturn=6)
-    a=V(-.10,-.20+.006*v,1.0+.002*w2); A=frame(V(.05,-1,.10),V(0,0,-1)); r=[]
-    r.append(hand(rig,Q,pos,'R',at(A,a,0,.05),V(.15,-.55,-.8),A[:,1],hint=(.7,.7,-.7))); r.append(hand(rig,Q,pos,'L',at(A,a,0,.30),V(-.8,-.45,.25),A[:,1],hint=(.7,0,-1),clav=8))
+    """Power Hammer: seitlich ausholen, gegen die Wand schlagen, Kopf rattert kurz nach"""
+    az=smooth([(0,-52),(.06,-54),(.24,40),(.40,40),(.55,28),(1,-52)],p)[0]; el=smooth([(0,38),(.06,38),(.24,5),(.40,5),(.55,8),(1,38)],p)[0]
+    k=smooth([(0,-.6),(.06,-.65),(.24,1),(.40,1),(1,-.6)],p)[0]; m=max(k,0); z=np.sin(2*pi*(p-.24)/.04)*np.sin(pi*(p-.24)/.16) if .24<p<.40 else 0
+    a=smooth([(0,V(-.10,-.24,1.0)),(.06,V(-.10,-.235,1.0)),(.24,V(.08,-.34,.97)),(.40,V(.08,-.34,.97)),(.55,V(.06,-.33,.96)),(1,V(-.10,-.24,1.0))],p)+V(0,.006*z,0)
+    pos=V(-.03+.05*(k+.6)/1.6,.02-.05*m,-.055-.03*m); Q,o=body(rig,pos,5+3*m,8+9*m+.5*z,turn=-14+24*k,look=8+3*m,feet=((.13,-.19,14),(-.14,.15,-34)),hipturn=-8+10*k,headturn=6-10*k)
+    ca,sa,ce,se=np.cos(rad(az)),np.sin(rad(az)),np.cos(rad(el)),np.sin(rad(el)); d=V(-ca*ce,-sa*ce,se); A=frame(d,V(-sa,ca,0)); ro=62*(1-k)/1.6; r=[]
+    f=lambda g:-A[:,0]*np.cos(rad(g))+A[:,2]*np.sin(rad(g)); fr,fl=f(ro),f(ro*.45); A=frame(d,-fr)      # Hammer dreht sich beim Ausholen mit der rechten Hand
+    r.append(hand(rig,Q,pos,'R',at(A,a,0,.27),fr+.5*d,d,hint=(.4,.3,-1),clav=4)); r.append(hand(rig,Q,pos,'L',at(A,a,0,.07),fl+.5*d,d,hint=(.4,.3,-1),clav=12))
     return Q,pos,o,r,('POWER HAMMER','R',A,a)
 def boden(rig,p):
     v=np.sin(2*pi*4*p); w2=np.cos(2*pi*8*p); pos=V(.001*w2,.045,-.075+.004*v); Q,o=body(rig,pos,12,24+.5*v,look=30+.6*w2,feet=((.17,-.02,14),(-.17,.05,-14)))
@@ -109,6 +114,6 @@ def graben(rig,p):
     y=norm(d); A=frame(y,V(-1,0,0))@Ry(ro); r=[hand(rig,Q,pos,'R',g,A[:,2]*.35+y,-A[:,0],hint=(.25,1,.1),reach=.075)]
     r.append(hand(rig,Q,pos,'L',at(A,g,0,.31),frame(y,V(-1,0,0))@V(1,.25,.1),y,hint=(.9,-.1,-1),clav=8)); return Q,pos,o,r,('SHOVEL','R',A,g)
 # Name: (Funktion, Dauer in Sekunden, Bilder, wiederholen). Reihenfolge wie Motions.Act im Mod
-ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Presslufthammer Wand':(wand,.5,32,1),'Presslufthammer Boden':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0)}
+ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0)}
 def action(rig,name,p):
     Q,pos,o,r,prop=ACTS[name][0](rig,p); Q['DEF-bag_main']=Q['DEF-spine.003']; return Q,pos,o,r,prop

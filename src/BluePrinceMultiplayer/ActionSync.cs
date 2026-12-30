@@ -95,11 +95,11 @@ internal sealed class ActionSync
         else if (name.StartsWith("DIRT PILE"))
         {
             if (state is "Click" or "Click 2") Start(Motions.Act.Dig, 1.4f);
-            else if (state == "Click 3") Start(Motions.Act.DrillFloor, 1.4f);
+            else if (state == "Click 3") Start(Motions.Act.Jackhammer, 1.4f);
         }
         else if (name == "Dig Trigger" && state.StartsWith("Fade Down")) Start(Motions.Act.Dig, 1.4f);
         else if (name == "Trunk Code" && state.StartsWith("LOCK BREAK")) Start(Motions.Act.Hammer, 1.15f);
-        else if (Walls.IsMatch(name) && state == (name == "Falling Bricks" ? "State 6" : "State 1")) Start(Motions.Act.DrillWall, 2.5f);
+        else if (Walls.IsMatch(name) && state == (name == "Falling Bricks" ? "State 6" : "State 1")) Start(Motions.Act.PowerHammer, 2.5f);
     }
 
     public void Update()

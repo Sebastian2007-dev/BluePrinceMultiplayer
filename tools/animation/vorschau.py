@@ -10,7 +10,7 @@ for n,T in TOOLS.items():
     for p,v,tri,uv in d[n]:
         me=bpy.data.meshes.new(p); me.from_pydata(((v@T[:,:3].T+T[:,3])@F*K).tolist(),[],tri.reshape(-1,3).tolist()); me.materials.append(m); o=bpy.data.objects.new(p,me); sc.collection.objects.link(o); obs[n].append(o)
 b=bpy.data.meshes.new('b'); b.from_pydata([(-1.6,-1.6,0),(1.6,-1.6,0),(1.6,1,0),(-1.6,1,0)],[],[(0,1,2,3)]); b.materials.append(mat('Boden',(.33,.36,.40,1))); sc.collection.objects.link(bpy.data.objects.new('b',b))
-EN={'Stehen':'Stehen','Rueckwaerts':'Rückwärts','Draften':'Draften','Greifen':'Aufheben','Karte':'Karte öffnen','Hammer':'Hammer (Truhe)','Presslufthammer Wand':'Presslufthammer (Wand)','Presslufthammer Boden':'Presslufthammer (Boden)','Werkbank':'Werkbank','Graben':'Graben mit Schaufel'}
+EN={'Stehen':'Stehen','Rueckwaerts':'Rückwärts','Draften':'Draften','Greifen':'Aufheben','Karte':'Karte öffnen','Hammer':'Hammer (Truhe)','Power Hammer':'Power Hammer (Wand)','Presslufthammer':'Presslufthammer (Boden)','Werkbank':'Werkbank','Graben':'Graben mit Schaufel'}
 f=1; r=sc.render
 for name in ALL+list(ACTS):
     act=name in ACTS; T=ACTS[name][1] if act else dur(name); loop=act and ACTS[name][3]; L=round(FPS*(6 if name=='Draften' else 4 if act or name=='Stehen' else 3)); sc.timeline_markers.new(EN.get(name,name),frame=f)
