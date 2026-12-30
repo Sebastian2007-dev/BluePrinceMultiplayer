@@ -38,6 +38,7 @@ public sealed class Mod : MelonMod
     private IntroSync _intro;
     private ProgressSync _progress;
     private WorldSync _world;
+    private ActionSync _actions;
 #if DEV
     private DevCommands _commands;
     private LobbyTest _lobbyTest;
@@ -63,6 +64,7 @@ public sealed class Mod : MelonMod
         _intro = new IntroSync(_session, _day, LoggerInstance);
         _progress = new ProgressSync(_session, _rooms, _day, LoggerInstance);
         _world = new WorldSync(_session, _rooms, _day, _items, HarmonyInstance, LoggerInstance);
+        _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
         _lobbyTest = new LobbyTest(LoggerInstance);
@@ -85,6 +87,7 @@ public sealed class Mod : MelonMod
         _intro.SceneLoaded(sceneName == EstateScene);
         _progress.SceneLoaded(sceneName == EstateScene);
         _world.SceneLoaded(sceneName == EstateScene);
+        _actions.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
@@ -121,6 +124,7 @@ public sealed class Mod : MelonMod
         _intro.Update();
         _progress.Update();
         _world.Update();
+        _actions.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
         {
@@ -162,6 +166,7 @@ public sealed class Mod : MelonMod
             case "halte": _rooms.TestHold(args); return true;
             case "vorrat": _rooms.LogPool(); return true;
             case "interaktionen": _world.LogChains(); return true;
+            case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
             case "befreien": Unstick(); return true;
             case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;

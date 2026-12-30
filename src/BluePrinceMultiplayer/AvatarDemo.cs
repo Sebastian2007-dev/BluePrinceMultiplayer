@@ -12,18 +12,20 @@ namespace BluePrinceMultiplayer;
 internal sealed class AvatarDemo
 {
     private const float Distance = 4f;
+    private const float ActSeconds = 1.6f; // so oft wiederholt sich eine kurze Handlung
     private const float StepSeconds = 7f;
     private const float SendInterval = 1f / 15f;
     private const float CircleRadius = 1.5f;
     private const float SizeStep = 0.05f;
     private const float MinEyeHeight = 0.5f; // während der Kamerafahrt am Tagesanfang fehlt der Boden
 
-    private enum Step { Stand, Walk, Run, Backwards, Left, Right, Turn, Circle, Hidden }
+    private enum Step { Stand, Walk, Run, Backwards, Left, Right, Turn, Circle, Hidden, Draft, Grab, Map, Hammer, DrillWall, DrillFloor, Craft, Dig }
 
     private static readonly string[] Titles =
     {
         "Standing", "Walking in place", "Running in place", "Walking backwards in place",
         "Sidestep left", "Sidestep right", "Turning in place", "Walking in a circle", "Invisible (performance comparison)",
+        "Drafting", "Picking something up", "Reading the blueprint", "Hammer", "Jackhammer, wall", "Jackhammer, floor", "Crafting", "Digging",
     };
 
     private readonly MelonLogger.Instance _log;
@@ -35,6 +37,7 @@ internal sealed class AvatarDemo
     private float _stepStart, _nextSend;
     private float _angle;
     private int _frames;
+    private float _nextAct;
     private float _size = 1f;
 
     public AvatarDemo(MelonLogger.Instance log) => _log = log;
@@ -115,6 +118,8 @@ internal sealed class AvatarDemo
         _nextSend = 0f;
         _angle = 0f;
         _avatar.Invisible = step == Step.Hidden;
+        _nextAct = 0f;
+        if (step < Step.Draft) _avatar.Do(Motions.Act.None);
         _avatar.Treadmill = step switch
         {
             Step.Walk => Vector3.forward * _avatar.WalkSpeed,
@@ -144,6 +149,11 @@ internal sealed class AvatarDemo
             {
                 _nextSend = now + SendInterval;
                 Send(now);
+            }
+            if (_step >= Step.Draft && now >= _nextAct)
+            {
+                _nextAct = now + (_step is Step.Grab or Step.Hammer or Step.Dig ? ActSeconds : float.MaxValue);
+                _avatar.Do((Motions.Act)(_step - Step.Draft + (int)Motions.Act.Draft));
             }
             _avatar.Update(now, Time.unscaledDeltaTime, _player.Camera.transform.position);
             _frames++;

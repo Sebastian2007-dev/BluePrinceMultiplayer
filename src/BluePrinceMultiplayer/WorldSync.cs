@@ -79,6 +79,12 @@ internal sealed class WorldSync
     private bool _inEstate;
     private float _nextRetry;
 
+    private const float OperateSeconds = 4f;
+    private readonly Dictionary<IntPtr, float> _clicked = new(); // selbst angeklickt, bis wann beobachtet
+
+    /// <summary>Name des selbst angeklickten Objekts und jeder Zustand, den es kurz danach erreicht.</summary>
+    public event Action<string, string> Used;
+
     public WorldSync(SteamSession session, RoomSync rooms, DaySync day, ItemSync items, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
     {
         _session = session;
@@ -103,6 +109,7 @@ internal sealed class WorldSync
         _unsent.Clear();
         _pending.Clear();
         _operated.Clear();
+        _clicked.Clear();
     }
 
     /// <summary>
@@ -142,6 +149,11 @@ internal sealed class WorldSync
     private void Entered(Fsm fsm, FsmState state)
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
+        if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
+        {
+            if (Time.realtimeSinceStartup > until || _playing.ContainsKey(fsm.Pointer)) _clicked.Remove(fsm.Pointer);
+            else Used?.Invoke(fsm.GameObject.name, state.Name);
+        }
         if (_recording.Count > 0 && _recording.TryGetValue(fsm.Pointer, out var chain))
         {
             Record(chain, state);
@@ -150,6 +162,8 @@ internal sealed class WorldSync
         var transition = fsm.LastTransition;
         if (transition == null || transition.EventName != ClickEvent || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
+        if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.name, state.Name);
+        _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;
         chain = Describe(fsm);
         if (chain == null) return;
         _recording[fsm.Pointer] = chain;

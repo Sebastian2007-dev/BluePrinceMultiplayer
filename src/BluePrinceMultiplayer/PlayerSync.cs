@@ -19,6 +19,7 @@ internal sealed class PlayerSync
     private readonly LocalPlayer _player = new();
 
     private RemoteAvatar _avatar;
+    private int _actions; // zuletzt gezeigte Handlung des Mitspielers
     private bool _inEstate;
     private float _nextSend, _nextTry, _nextLog;
     private float _lastArrival;
@@ -26,6 +27,9 @@ internal sealed class PlayerSync
     private float _clockOffset;
     private int _sent, _received;
     private GUIStyle _style;
+
+    /// <summary>Was der Mitspieler gerade tut.</summary>
+    public ActionSync Actions { private get; set; }
 
     public PlayerSync(SteamSession session, MelonLogger.Instance log)
     {
@@ -92,6 +96,11 @@ internal sealed class PlayerSync
 
         try
         {
+            if (Actions != null && Actions.PeerSequence != _actions)
+            {
+                _actions = Actions.PeerSequence;
+                _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
+            }
             if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position);
         }
         catch (Exception e)
@@ -114,6 +123,7 @@ internal sealed class PlayerSync
             var name = _session.IsSolo ? $"Echo ({EchoSeconds:0} s ago)" : _session.PeerName;
             _avatar = new RemoteAvatar(name, _log);
             if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
+            _actions = -1;
             _log.Msg("Figur des Mitspielers erstellt.");
         }
         catch (Exception e)

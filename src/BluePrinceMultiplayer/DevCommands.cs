@@ -88,6 +88,18 @@ internal sealed class DevCommands
                     _log.Msg(text);
                 }
                 return true;
+            case "modelle": // alle Meshes im Speicher, deren Pfad oder Name zum Ausdruck passt
+                var wanted = new System.Text.RegularExpressions.Regex(string.Join("|", args), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                foreach (var filter in Resources.FindObjectsOfTypeAll<MeshFilter>())
+                {
+                    var mesh = filter.sharedMesh;
+                    var path = FsmDump.PathOf(filter.transform);
+                    if (mesh == null || !wanted.IsMatch(path[(path.LastIndexOf('/', Math.Max(0, path.LastIndexOf('/') - 1)) + 1)..] + " " + mesh.name)) continue;
+                    var renderer = filter.GetComponent<MeshRenderer>();
+                    _log.Msg($"Modell {path} [{mesh.name}] {mesh.vertexCount} Punkte, Mitte {mesh.bounds.center.ToString("0.000")}, Größe {mesh.bounds.size.ToString("0.000")}, Maßstab {filter.transform.lossyScale.ToString("0.00")}, " +
+                             $"aktiv {filter.gameObject.activeInHierarchy}, Szene '{filter.gameObject.scene.name}', Material {renderer?.sharedMaterial?.name} ({renderer?.sharedMaterial?.shader?.name})");
+                }
+                return true;
             case "raster":
                 foreach (var room in Il2Cpp.GridManager.Instance.InstantiatedRoomList) _log.Msg("Raum: " + RoomObserver.Describe(Il2Cpp.GridManager.Instance, room));
                 return true;

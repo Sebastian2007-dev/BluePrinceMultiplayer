@@ -25,6 +25,9 @@ internal sealed class RemoteAvatar
     private const float Sole = -0.000083f; // Unterkante der Schuhe im Raum des Meshes
     private const float HideRadius = 0.6f;
     private const float NameDistance = 40f;
+    private const float FadeSeconds = 0.25f;
+    private const string GrabHand = "DEF-hand.R";
+    private const float GrabFrom = 0.42f, GrabUntil = 0.9f; // Anteil der Bewegung, in dem der Gegenstand in der Hand liegt
 
     private struct Snapshot { public float Time; public Vector3 Position; public float Yaw; }
 
@@ -45,6 +48,12 @@ internal sealed class RemoteAvatar
     private float _step, _stand, _walk, _yaw, _turning;
     private float _soleHeight;
     private bool _hidden;
+    private readonly Dictionary<string, Transform> _hands = new();
+    private Motions.Act _act;
+    private float _actTime, _fade = 1f;
+    private NQ[] _last, _fadeFrom; // zuletzt gezeigte Haltung und die, aus der gerade übergeblendet wird
+    private NV _lastPelvis, _fadePelvis;
+    private Prop _prop;
     private GUIStyle _style;
 
     public RemoteAvatar(string name, MelonLogger.Instance log)
@@ -168,6 +177,10 @@ internal sealed class RemoteAvatar
         }
         _moving = Array.ConvertAll(_motions.Bones, i => bones[i]);
         _pelvis = bones[_motions.PelvisBone];
+        _last = new NQ[_moving.Length];
+        _fadeFrom = new NQ[_moving.Length];
+        foreach (var side in new[] { "DEF-hand.L", GrabHand }) _hands[side] = bones[Bone(side)];
+        _hands[GrabHand + "/Mitte"] = bones[Bone("DEF-f_middle.01.R")];
 
         var eyes = (positions[Bone(Eye)].Z - Sole) * scale;
         _baseScale = Mathf.Clamp(EyeLevel / eyes, 0.3f, 3f);
@@ -199,6 +212,50 @@ internal sealed class RemoteAvatar
         _snapshots.Add(new Snapshot { Time = time, Position = position, Yaw = yaw });
     }
 
+    /// <summary>Beginnt eine Handlung, None beendet sie. item: der dabei gegriffene Gegenstand, gehört danach der Figur.</summary>
+    public void Do(Motions.Act act, Prop item = null)
+    {
+        _prop?.Destroy();
+        _prop = null;
+        if (act != Motions.Act.None && _motions.ToolOf(act) is { } tool)
+        {
+            _prop = Prop.FromTool(tool);
+            if (_prop == null) _log.Msg($"Werkzeug nicht gefunden: {tool.Name}");
+            _prop?.Attach(_hands[tool.Hand], new Vector3(tool.Position.X, tool.Position.Y, tool.Position.Z),
+                new Quaternion(tool.Rotation.X, tool.Rotation.Y, tool.Rotation.Z, tool.Rotation.W), tool.Scale, _renderers[0].gameObject.layer);
+        }
+        else if (act == Motions.Act.Grab && item != null)
+        {
+            _prop = item;
+            item = null;
+            var hand = _hands[GrabHand];
+            var fingers = hand.InverseTransformPoint(_hands[GrabHand + "/Mitte"].position);
+            _prop.Attach(hand, fingers * 1.1f, Quaternion.identity, 1f / hand.lossyScale.x, _renderers[0].gameObject.layer);
+        }
+        item?.Destroy();
+        if (act == _act && act == Motions.Act.None) return;
+        _act = act;
+        _actTime = 0f;
+        Array.Copy(_last, _fadeFrom, _last.Length);
+        _fadePelvis = _lastPelvis;
+        _fade = 0f;
+    }
+
+    private void AdvanceAct(float deltaTime)
+    {
+        _fade = Mathf.Min(1f, _fade + deltaTime / FadeSeconds);
+        if (_act == Motions.Act.None) return;
+        _actTime += deltaTime / _motions.Duration(_act);
+        if (_motions.IsLoop(_act)) _actTime = Mathf.Repeat(_actTime, 1f);
+        else if (_actTime >= 1f)
+        {
+            Do(Motions.Act.None);
+            return;
+        }
+        var size = _act == Motions.Act.Grab ? (_actTime > GrabFrom && _actTime < GrabUntil ? 1f : 0f) : _fade;
+        _prop?.Show(size, _hidden);
+    }
+
     /// <summary>In LateUpdate aufrufen. now läuft auf derselben Uhr wie die Zeiten aus <see cref="Push"/>.</summary>
     public void Update(float now, float deltaTime, Vector3 camera)
     {
@@ -213,6 +270,7 @@ internal sealed class RemoteAvatar
 
         if (deltaTime > 0f && moved.magnitude < TeleportDistance) Advance(Quaternion.Inverse(rotation) * moved / deltaTime, yaw, deltaTime);
         HideAround(camera, position);
+        AdvanceAct(deltaTime);
         if (!_hidden) Pose();
     }
 
@@ -264,7 +322,11 @@ internal sealed class RemoteAvatar
     {
         if (_weights[0] == 0f && _walk == 0f) _weights[0] = 1f; // vor der ersten Bewegung
         _motions.Blend(_weights, _stand, _step);
+        if (_act != Motions.Act.None) _motions.Overlay(_act, _actTime, 1f - _walk);
+        if (_fade < 1f) _motions.FadeFrom(_fadeFrom, _fadePelvis, Mathf.SmoothStep(0f, 1f, _fade));
         var rotations = _motions.Rotations;
+        Array.Copy(rotations, _last, _last.Length);
+        _lastPelvis = _motions.PelvisPosition;
         Quaternion rotation;
         for (var i = 0; i < _moving.Length; i++)
         {
@@ -335,6 +397,8 @@ internal sealed class RemoteAvatar
 
     public void Destroy()
     {
+        _prop?.Destroy();
+        _prop = null;
         if (_root != null) UnityEngine.Object.Destroy(_root);
         _root = null;
     }

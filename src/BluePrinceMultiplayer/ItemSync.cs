@@ -64,6 +64,11 @@ internal sealed class ItemSync
     private int _nextNumber;
     private float _nextScan;
 
+    /// <summary>Der eigene Spieler hat etwas aufgehoben.</summary>
+    public event Action PickedUp;
+    /// <summary>Der Mitspieler hat diesen Gegenstand aufgehoben, er verschwindet gleich.</summary>
+    public event Action<Transform> TakenByPeer;
+
     public ItemSync(SteamSession session, RoomSync rooms, DaySync day, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
     {
         _session = session;
@@ -224,6 +229,7 @@ internal sealed class ItemSync
             else if (IsHeld(item.Object))
             {
                 _leaving.Add(instance);
+                PickedUp?.Invoke();
                 (gone ??= new()).Add(item);
             }
             else if (item.Trunk != null && item.Opened == 0) CheckTrunk(item);
@@ -364,6 +370,7 @@ internal sealed class ItemSync
     {
         if (!_items.TryGetValue(id, out var item)) return;
         Forget(item);
+        if (item.Object != null && item.Object.gameObject.activeInHierarchy) TakenByPeer?.Invoke(item.Object);
         if (item.Object != null && _pool.IsSpawned(item.Object)) _pool.Despawn(item.Object);
     }
 

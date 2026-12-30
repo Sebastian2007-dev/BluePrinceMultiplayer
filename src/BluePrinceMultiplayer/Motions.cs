@@ -14,6 +14,19 @@ internal sealed class Motions
 {
     public enum Move { Stand, Walk, Back, Left, Right, Run }
 
+    /// <summary>Handlungen, meist mit Werkzeug. Reihenfolge wie ACTS in tools/animation/act.py, die Nummer geht auch übers Netz.</summary>
+    public enum Act : byte { None, Draft, Grab, Map, Hammer, DrillWall, DrillFloor, Craft, Dig }
+
+    /// <summary>Werkzeug einer Handlung und seine feste Lage an der Hand.</summary>
+    public sealed class Tool
+    {
+        public string Name, Hand;
+        public NV Position;
+        public NQ Rotation;
+        public float Scale;
+        public float[] Align; // 3 Zeilen zu 4 Werten: vom Gegenstand im Spiel zur Ausrichtung der Bewegung
+    }
+
     private const string Pelvis = "DEF-spine";
     private const int MoveCount = 6;
 
@@ -23,10 +36,14 @@ internal sealed class Motions
         public float Duration, Speed;
         public NV[] Pelvis;        // [Bild], relativ zum Elternknochen
         public NQ[][] Rotations;   // [Knochen][Bild], relativ zum Elternknochen
+        public bool Loop = true;
+        public Tool Tool;
     }
 
     private readonly Clip[] _clips = new Clip[MoveCount];
+    private readonly Clip[] _acts;
     private readonly NQ[] _sum;
+    private readonly bool[] _lower; // Beine und Becken
 
     /// <summary>Index der bewegten Knochen in der übergebenen Knochenliste.</summary>
     public int[] Bones { get; }
@@ -40,7 +57,7 @@ internal sealed class Motions
     public Motions(Stream stream, string[] names, int[] parents, NQ[] rotations, NV[] positions)
     {
         using var reader = new BinaryReader(stream);
-        if (reader.ReadInt32() != 0x32415042) throw new InvalidDataException("Motions.bin hat ein unbekanntes Format."); // BPA2
+        if (reader.ReadInt32() != 0x33415042) throw new InvalidDataException("Motions.bin hat ein unbekanntes Format."); // BPA3
         int count = reader.ReadUInt16(), clips = reader.ReadUInt16();
         if (clips != MoveCount) throw new InvalidDataException("Motions.bin passt nicht zu dieser Version.");
 
@@ -55,6 +72,7 @@ internal sealed class Motions
         }
         PelvisBone = Array.IndexOf(names, Pelvis);
         _sum = new NQ[count];
+        _lower = Array.ConvertAll(Bones, bone => names[bone] == Pelvis || names[bone].Contains("thigh") || names[bone].Contains("shin") || names[bone].Contains("foot") || names[bone].Contains("toe"));
 
         // Nächster Vorfahre, der selbst bewegt wird
         var driver = new int[count];
@@ -69,10 +87,33 @@ internal sealed class Motions
         var toParent = pelvisParent < 0 ? NQ.Identity : NQ.Conjugate(rotations[pelvisParent]);
         var parentPosition = pelvisParent < 0 ? NV.Zero : positions[pelvisParent];
         var turns = new NQ[count];
-        for (var c = 0; c < clips; c++)
+        for (var c = 0; c < clips; c++) ReadFrames(_clips[c] = new Clip { Frames = reader.ReadUInt16(), Duration = reader.ReadSingle(), Speed = reader.ReadSingle() }, c == 0);
+
+        _acts = new Clip[reader.ReadUInt16()];
+        if (_acts.Length != Enum.GetValues(typeof(Act)).Length - 1) throw new InvalidDataException("Motions.bin passt nicht zu dieser Version.");
+        for (var c = 0; c < _acts.Length; c++)
         {
-            int frames = reader.ReadUInt16();
-            var clip = _clips[c] = new Clip { Frames = frames, Duration = reader.ReadSingle(), Speed = reader.ReadSingle(), Pelvis = new NV[frames], Rotations = new NQ[count][] };
+            var clip = _acts[c] = new Clip { Frames = reader.ReadUInt16(), Duration = reader.ReadSingle(), Loop = reader.ReadBoolean() };
+            var tool = reader.ReadString();
+            if (tool.Length > 0)
+            {
+                clip.Tool = new Tool
+                {
+                    Name = tool, Hand = reader.ReadString(),
+                    Position = new NV(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+                    Rotation = new NQ(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+                    Scale = reader.ReadSingle(), Align = new float[12],
+                };
+                for (var i = 0; i < 12; i++) clip.Tool.Align[i] = reader.ReadSingle();
+            }
+            ReadFrames(clip, false);
+        }
+
+        void ReadFrames(Clip clip, bool reference)
+        {
+            var frames = clip.Frames;
+            clip.Pelvis = new NV[frames];
+            clip.Rotations = new NQ[count][];
             for (var i = 0; i < count; i++) clip.Rotations[i] = new NQ[frames];
             for (var f = 0; f < frames; f++)
             {
@@ -86,8 +127,8 @@ internal sealed class Motions
                     var local = turns[i] * rotations[Bones[i]];
                     if (driver[i] >= 0) local = NQ.Conjugate(turns[driver[i]]) * local;
                     if (parent >= 0) local = NQ.Conjugate(rotations[parent]) * local;
-                    // Gleiches Vorzeichen wie das erste Bild, sonst drehen sich Knochen beim Mischen falsch herum.
-                    var first = c == 0 && f == 0 ? local : _clips[0].Rotations[i][0];
+                    // Gleiches Vorzeichen wie das Bild davor, sonst drehen sich Knochen beim Mischen falsch herum.
+                    var first = f > 0 ? clip.Rotations[i][f - 1] : reference ? local : _clips[0].Rotations[i][0];
                     clip.Rotations[i][f] = NQ.Normalize(NQ.Dot(first, local) < 0f ? -local : local);
                 }
             }
@@ -97,6 +138,33 @@ internal sealed class Motions
     public float Duration(Move move) => _clips[(int)move].Duration;
     /// <summary>Tempo in Metern je Sekunde bei Modellgröße 1, bei dem die Füße nicht rutschen.</summary>
     public float Speed(Move move) => _clips[(int)move].Speed;
+
+    public float Duration(Act act) => _acts[(int)act - 1].Duration;
+    public bool IsLoop(Act act) => _acts[(int)act - 1].Loop;
+    public Tool ToolOf(Act act) => _acts[(int)act - 1].Tool;
+
+    /// <summary>Legt eine Handlung über das Ergebnis von <see cref="Blend"/>. Beine und Becken folgen ihr nur mit legs.</summary>
+    public void Overlay(Act act, float phase, float legs)
+    {
+        var clip = _acts[(int)act - 1];
+        var at = clip.Loop ? phase * clip.Frames : phase * (clip.Frames - 1);
+        var a = (int)at % clip.Frames;
+        var b = clip.Loop ? (a + 1) % clip.Frames : Math.Min(a + 1, clip.Frames - 1);
+        var t = at - (int)at;
+        for (var i = 0; i < _sum.Length; i++)
+        {
+            var rotation = NQ.Normalize(NQ.Lerp(clip.Rotations[i][a], clip.Rotations[i][b], t));
+            _sum[i] = _lower[i] && legs < 1f ? NQ.Slerp(_sum[i], rotation, legs) : rotation;
+        }
+        PelvisPosition = NV.Lerp(PelvisPosition, NV.Lerp(clip.Pelvis[a], clip.Pelvis[b], t), legs);
+    }
+
+    /// <summary>Weicher Übergang aus einer gemerkten Haltung.</summary>
+    public void FadeFrom(NQ[] rotations, NV pelvis, float progress)
+    {
+        for (var i = 0; i < _sum.Length; i++) _sum[i] = NQ.Slerp(rotations[i], _sum[i], progress);
+        PelvisPosition = NV.Lerp(pelvis, PelvisPosition, progress);
+    }
 
     /// <summary>Mischt alle Bewegungen. weights ist nach <see cref="Move"/> geordnet, Summe 1; stand und step laufen von 0 bis 1.</summary>
     public void Blend(float[] weights, float stand, float step)
