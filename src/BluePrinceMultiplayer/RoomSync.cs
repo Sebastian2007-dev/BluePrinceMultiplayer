@@ -21,13 +21,14 @@ internal sealed class RoomSync
     private const float SweepInterval = 0.5f;
     private const float SweepDelay = 1f; // vorher sehen die Türen selbst nach
     private const float StuckSeconds = 3f;
-    private const float GrantTimeout = 5f;
+    private const float ReportSeconds = 25f; // so lange überlegt man auch einmal, darum nur eine Meldung
+    private const int MaxReportBytes = 600;
     private const float NoticeSeconds = 6f;
     private const int DoorBytes = 8;
     private const int MaxNameBytes = 80;
     private const float BasementHeight = -5f;
 
-    private enum Kind : byte { EnteredEstate = 1, Room = 3, Draft = 4, Grant = 5, Outer = 6 }
+    private enum Kind : byte { EnteredEstate = 1, Room = 3, Draft = 4, Grant = 5, Outer = 6, Report = 7 }
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -41,7 +42,7 @@ internal sealed class RoomSync
     private float _buildDeadline, _nextBuild, _nextDoors, _nextSweep, _stuckSince, _noticeUntil;
     private bool _allBlocked;
     private int _granted, _denied; // Antwort des Hosts auf die eigene Auswahl (nur Gast)
-    private float _draftSince;
+    private float _orphanSince, _frozenSince; // Tür wartet ohne Auswahl; Tür wartet überhaupt
     private (string Title, string Engine)? _outer; // vom Mitspieler gezogen, noch nicht aufgestellt
     private bool _outerDone;
     private readonly Pool _pool = new();
@@ -84,7 +85,7 @@ internal sealed class RoomSync
         _queue.Clear();
         _builtAt.Clear();
         _usedDoors.Clear();
-        _stuckSince = _noticeUntil = 0f;
+        _stuckSince = _noticeUntil = _orphanSince = _frozenSince = 0f;
         _allBlocked = false;
         _peerTiles.Clear();
         _firstTiles.Clear();
@@ -258,7 +259,7 @@ internal sealed class RoomSync
 
     private void OnMessage(byte[] data)
     {
-        if (!_inEstate || data[0] > (byte)Kind.Outer) return; // beim Betreten des Anwesens wird alles neu geschickt
+        if (!_inEstate || data[0] > (byte)Kind.Report) return; // beim Betreten des Anwesens wird alles neu geschickt
         switch ((Kind)data[0])
         {
             case Kind.EnteredEstate when data.Length == 5:
@@ -291,6 +292,13 @@ internal sealed class RoomSync
             case Kind.Outer when data.Length > 7 && data.Length == 7 + data[5] + data[6]:
                 if (BitConverter.ToInt32(data, 1) != _day) return;
                 _outer = (Encoding.UTF8.GetString(data, 7, data[5]), Encoding.UTF8.GetString(data, 7 + data[5], data[6]));
+                return;
+
+            case Kind.Report when data.Length is > 5 and <= 5 + MaxReportBytes:
+                var report = new StringBuilder(Encoding.UTF8.GetString(data, 5, data.Length - 5));
+                for (var i = 0; i < report.Length; i++)
+                    if (char.IsControl(report[i])) report[i] = ' ';
+                _log.Msg($"Meldung vom Mitspieler: {report}");
                 return;
 
             default:
@@ -356,6 +364,7 @@ internal sealed class RoomSync
         if (_dayRunningAt == 0f && RoomBuilder.IsDayRunning) _dayRunningAt = now;
         UpdateDrafts(now);
         GiveUpLostDraft(now);
+        FreeOrphanedDoor(now);
         SweepDoors(now);
         HoldPeerCards();
         UpdateOuter();
@@ -398,12 +407,8 @@ internal sealed class RoomSync
         {
             _ownDraft = tile;
             _granted = _denied = 0;
-            _draftSince = now;
             SendDraft();
         }
-        // Meist ist die Antwort da, bevor die Karten liegen. Bleibt sie aus, soll niemand festhängen.
-        RoomBuilder.EnableCards(_ownDraft == 0 || !_session.IsRunningAsGuest || _granted == _ownDraft || now - _draftSince > GrantTimeout);
-
         // Während das Spiel einen Raum aufstellt, geht eine neue Auswahl verloren und der Spieler bliebe eingefroren.
         var all = !RoomBuilder.IsPlanIdle && !RoomBuilder.IsDraftOpen && RoomBuilder.IsDayRunning;
         if (now < _nextDoors && all == _allBlocked) return;
@@ -445,6 +450,55 @@ internal sealed class RoomSync
         if (lost) _noticeUntil = now + NoticeSeconds;
         RoomBuilder.CancelDraft();
         _doors.Reset();
+    }
+
+    /// <summary>
+    /// Die Auswahl ist zu, aber die Tür hat davon nichts mitbekommen: Sie wartet weiter und der Spieler steht eingefroren davor.
+    /// </summary>
+    private void FreeOrphanedDoor(float now)
+    {
+        if (!RoomBuilder.IsDayRunning || !_doors.IsAnyWaiting())
+        {
+            _orphanSince = _frozenSince = 0f;
+            return;
+        }
+        if (_frozenSince == 0f) _frozenSince = now;
+        else if (_frozenSince > 0f && now - _frozenSince > ReportSeconds)
+        {
+            _frozenSince = -1f; // je Tür nur einmal
+            Report("long draft");
+        }
+        if (!RoomBuilder.IsReady || _building != null) { _orphanSince = 0f; return; }
+        if (_orphanSince == 0f) _orphanSince = now;
+        if (now - _orphanSince < StuckSeconds) return;
+        _orphanSince = 0f;
+        Report("door was stuck, released");
+        RoomBuilder.Unstick();
+        _doors.Reset();
+    }
+
+    /// <summary>Taste des Spielers, wenn trotzdem nichts mehr geht.</summary>
+    public void Unstick()
+    {
+        if (!_inEstate || !RoomBuilder.IsDayRunning || _building != null) return;
+        Report("unstick key pressed");
+        RoomBuilder.Unstick();
+        _doors.Reset();
+        _stuckSince = _orphanSince = _frozenSince = 0f;
+    }
+
+    /// <summary>Schreibt den Zustand der Auswahl in beide Protokolle. So genügt bei einem Fehler das Protokoll eines Spielers.</summary>
+    private void Report(string reason)
+    {
+        var text = $"{reason}; own {_ownDraft}, peer {_peerDraft}, granted {_granted}, queue {_queue.Count}; {RoomBuilder.Describe()}";
+        _log.Msg("Raumauswahl: " + text);
+        if (!_session.IsLinked) return;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var message = new byte[5 + Math.Min(bytes.Length, MaxReportBytes)];
+        message[0] = (byte)Kind.Report;
+        BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _day);
+        Array.Copy(bytes, 0, message, 5, message.Length - 5);
+        _session.SendGameMessage(message);
     }
 
     /// <summary>Der eine Raum draußen läuft über eine eigene Tür und liegt auf keinem Rasterfeld.</summary>

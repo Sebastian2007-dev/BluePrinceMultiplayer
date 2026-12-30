@@ -155,6 +155,14 @@ internal sealed class Doors
             if (door.Fsm != null && door.Fsm.ActiveStateName == "Locked" && door.LeadsTo(tile)) door.Fsm.SendEvent("disable");
     }
 
+    /// <summary>Eine Tür wartet auf das Ende der Raumauswahl; solange ist der Spieler eingefroren.</summary>
+    public bool IsAnyWaiting()
+    {
+        foreach (var door in _doors)
+            if (door.Fsm != null && door.Fsm.ActiveStateName is "State Hooper" or "Secret Hooper" or "Library Hooper") return true;
+        return false;
+    }
+
     /// <summary>Nach einer abgebrochenen Raumauswahl: Die Tür wartet wieder und der Spieler kann sich bewegen.</summary>
     public void Reset()
     {

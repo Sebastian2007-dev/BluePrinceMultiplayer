@@ -154,7 +154,7 @@ Raumvorrat, Fortschritt und Interaktionen, geprüft mit 0.4.0 (30.12.2026) auf e
 | Thema | Befund |
 |---|---|
 | Raumvorrat | `RoomDraftHelper.IgnoreRoom` hält die Karten des anderen zurück. Mit 160 gesperrten Räumen kamen nur die übrigen. Die erste Auswahl an Tag 1 ist fest vorgegeben und ignoriert das. Gebaute Räume nimmt das Spiel in beiden Häusern selbst heraus |
-| Zusage | Der Gast fragt beim Host für jedes Feld an; bis zur Antwort (höchstens 5 s) nehmen seine Karten keinen Klick an. Bei einer Absage schließt die Auswahl, ebenso wenn eine einmalige Karte inzwischen verbaut ist |
+| Zusage | Der Gast fragt beim Host für jedes Feld an und kann währenddessen schon wählen. Bei einer Absage schließt die Auswahl, ebenso wenn eine einmalige Karte inzwischen verbaut ist |
 | Außenraum | Zustand `State 10` der FSM `Standalone Door Code` stellt ihn auf. Der Raumname muss genau stimmen, auch in der Schreibweise |
 | Fortschritt | 543 Variablen von `Global Persitent Manager`, alle 0,5 s verglichen. Ein Fund des Gasts war nach Speichern und Tageswechsel beim Host noch da. Bei gleichzeitigen Änderungen zählt der Host Zahlen zusammen |
 | Interaktionen | Zustände nach einem Ereignis `click` werden aufgezeichnet und beim anderen abgespielt, ohne Kamera, Einfrieren, Fenster und Inventar. Geprüft: Ventil, Tresor, Schließfach, Bankfach, Grabstelle, Mora-Jai-Kasten |

@@ -131,6 +131,10 @@ internal sealed class WorldSync
     /// <summary>Läuft bei jedem Zustandswechsel des Spiels: schnell aussteigen und nie eine Ausnahme durchlassen.</summary>
     private static void OnEnterState(Fsm __instance, FsmState state)
     {
+#if DEV
+        if (Trace != null && state != null && __instance.GameObject is { } traced && Trace.IsMatch(traced.name))
+            _active?._log.Msg($"Verfolgt {traced.name}/{__instance.Name}: {__instance.ActiveStateName} -> {state.Name}");
+#endif
         try { _active?.Entered(__instance, state); }
         catch (Exception e) { _active?._log.Warning($"Interaktion: {e.Message}"); }
     }
@@ -427,7 +431,8 @@ internal sealed class WorldSync
     }
 
     /// <summary>Verbindung beendet: Kein Objekt darf gesperrt zurückbleiben.</summary>
-    private void ReleaseAll()
+    /// <summary>Gibt alles frei, was gerade für den Mitspieler nachgespielt wird.</summary>
+    public void ReleaseAll()
     {
         foreach (var (pointer, chain) in new Dictionary<IntPtr, Chain>(_playing))
         {
@@ -526,6 +531,8 @@ internal sealed class WorldSync
     private static bool IsPersonal(string name) => !string.IsNullOrEmpty(name) && PersonalObjects.IsMatch(name);
 
 #if DEV
+    public static Regex Trace;
+
     public void LogChains()
     {
         foreach (var chain in _chains.Values) _log.Msg($"Interaktion {chain.Place} {chain.Number} {chain.Path}#{chain.Component}: {string.Join(" > ", chain.States)}, fertig {chain.Ended}, offen {_pending.Contains(chain)}");

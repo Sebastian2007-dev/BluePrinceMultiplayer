@@ -37,6 +37,8 @@ internal static class RoomBuilder
     private const string PickerObject = "MASTER PICKER - OVERRIDE";
     private const string OuterDoorObject = "Standalone Door Code";
     private const string OuterSlotObject = "OUTER ROOM";
+    private const string PlayerObject = "FPS Home/FPSController - Prince";
+    private const string SelectorObject = "THE DRAFT/anchor/DRAFT UI/Draft Controller Selector";
     private const string OuterFlag = "Standalone";
     /// <summary>Kein Rasterfeld: der eine Raum draußen auf dem Gelände.</summary>
     public const int OuterTile = RoomPlacement.Columns * RoomPlacement.Ranks + 1;
@@ -100,15 +102,32 @@ internal static class RoomBuilder
         return new DraftOffer(cards, (byte)hovered);
     }
 
-    /// <summary>Während der Host noch prüft, ob das Feld frei ist, nehmen die Karten keine Klicks an.</summary>
-    public static void EnableCards(bool enabled)
+    /// <summary>Notausgang: beendet jede Auswahl in jedem Zustand und gibt den Spieler frei.</summary>
+    public static void Unstick()
     {
-        for (var i = 1; i <= DraftOffer.Count; i++)
+        if (!IsDayRunning) return;
+        if (Find(DraftObject) is { } window)
         {
-            var card = Find("DRAFT PLAN " + i);
-            var area = card == null ? null : card.GetComponent<Collider>();
-            if (area != null && area.enabled != enabled) area.enabled = enabled;
+            if (window.ActiveStateName == DraftOpenState) window.SendEvent("loop back");
+            else if (window.ActiveStateName != DraftIdleState) window.Fsm.SetState(DraftIdleState);
+            if (window.FsmVariables.FindFsmBool("are drafting") is { } drafting) drafting.Value = false; // sonst bleibt der Spieler eingefroren
         }
+        if (Find(PlanObject) is { } plan && plan.ActiveStateName != IdleState) plan.Fsm.SetState(IdleState);
+        foreach (var name in new[] { PlanObject, PickerObject })
+            if (Find(name)?.FsmVariables.FindFsmBool(OuterFlag) is { } outer) outer.Value = false;
+        Find(PlayerObject)?.SendEvent("UnFreeze");
+    }
+
+    /// <summary>Zustand der Raumauswahl für das Protokoll.</summary>
+    public static string Describe()
+    {
+        var text = new System.Text.StringBuilder($"tile {DraftTile}");
+        foreach (var name in new[] { DraftObject, PlanObject, PickerObject, "DRAFT PLAN 1", "DRAFT PLAN 2", "DRAFT PLAN 3", SelectorObject, PlayerObject })
+        {
+            var fsm = Find(name);
+            text.Append($"; {name[(name.LastIndexOf('/') + 1)..]}: {(fsm == null ? "?" : fsm.ActiveStateName)}");
+        }
+        return text.ToString();
     }
 
     /// <summary>Der heute draußen gezogene Raum als Anzeigename und Raum-Objekt, sonst null.</summary>

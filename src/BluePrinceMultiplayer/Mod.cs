@@ -18,6 +18,7 @@ public sealed class Mod : MelonMod
     private const float SceneProbeDelay = 3f;
     private const string MainMenuScene = "Main Menu";
     private const string EstateScene = "Mount Holly Estate";
+    private const KeyCode UnstickKey = KeyCode.F4;
     private const KeyCode StatusKey = KeyCode.F8;
     private const KeyCode InviteKey = KeyCode.F9;
     private const KeyCode DemoKey = KeyCode.F7;
@@ -104,6 +105,7 @@ public sealed class Mod : MelonMod
         }
 
         if (Input.GetKeyDown(StatusKey)) _showStatus = !_showStatus;
+        if (Input.GetKeyDown(UnstickKey)) Unstick();
         if (Input.GetKeyDown(InviteKey) && _session.IsHost && _session.LobbyId != 0) _session.InviteFriend();
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
@@ -125,6 +127,12 @@ public sealed class Mod : MelonMod
             _sceneProbeAt = -1f;
             GameProbe.Log(LoggerInstance);
         }
+    }
+
+    private void Unstick()
+    {
+        _world.ReleaseAll();
+        _rooms.Unstick();
     }
 
 #if DEV
@@ -150,9 +158,11 @@ public sealed class Mod : MelonMod
                 return true;
             case "gegenstaende": _items.LogItems(); return true;
             case "auswahlpeer": _drafts.LogOffer(); return true;
+            case "verfolge": WorldSync.Trace = args.Length == 0 ? null : new(string.Join("|", args)); return true;
             case "halte": _rooms.TestHold(args); return true;
             case "vorrat": _rooms.LogPool(); return true;
             case "interaktionen": _world.LogChains(); return true;
+            case "befreien": Unstick(); return true;
             case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;
             case "hinweis": LoggerInstance.Msg($"Hinweis: '{_day.Notice}' / '{_rooms.Problem}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
