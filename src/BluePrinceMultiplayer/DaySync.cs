@@ -25,9 +25,10 @@ internal sealed class DaySync
     private const int MaxPacked = 8 * 1024 * 1024;
     private const float TransferTimeout = 30f;
     private const float CoverTimeout = 45f; // danach lieber das Menü zeigen als ein schwarzes Bild
+    private const string MenuLoading = "LOADING"; // im Menü nur aktiv, während das Anwesen lädt
 
     private enum Kind : byte { State = 10, Request = 11, Info = 12, Chunk = 13 }
-    private enum Phase : byte { Menu = 0, Playing = 1, Finished = 2 }
+    private enum Phase : byte { Menu = 0, Playing = 1, Finished = 2, Starting = 3 }
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -37,7 +38,6 @@ internal sealed class DaySync
     private int _peerDay;
     private bool _inMenu, _inEstate, _released, _startWhenReady;
     private float _nextCheck, _coverUntil;
-    private GUIStyle _coverStyle;
 
     // Übertragung: Host sendet stückweise, Gast sammelt.
     private byte[] _outgoing;
@@ -55,6 +55,8 @@ internal sealed class DaySync
     public string Notice { get; private set; } = "";
     /// <summary>Das Spiel des Gasts startet gleich über das Hauptmenü.</summary>
     public bool IsStarting => _startWhenReady;
+    /// <summary>Der Gast steht noch im Hauptmenü und kommt gleich nach.</summary>
+    public bool PeerIsComing => _session.IsLinked && _peerPhase == Phase.Menu;
 
     public DaySync(SteamSession session, bool guestAllowed, MelonLogger.Instance log)
     {
@@ -80,7 +82,8 @@ internal sealed class DaySync
             GuestSave.BlockSaving();
             _outgoing = null;
         }
-        _phase = inEstate ? Phase.Playing : Phase.Menu;
+        if (inEstate) _phase = Phase.Playing;
+        else if (inMenu || _phase != Phase.Starting) _phase = Phase.Menu; // beim Laden kommen Szenen dazwischen
         if (inMenu && GuestSave.Active && !_startWhenReady && !_session.IsLinked) LeaveCopy();
         SendState();
     }
@@ -123,11 +126,14 @@ internal sealed class DaySync
     {
         switch ((Kind)data[0])
         {
-            case Kind.State when data.Length == 6 && data[1] <= (byte)Phase.Finished:
+            case Kind.State when data.Length == 6 && data[1] <= (byte)Phase.Starting:
                 _peerPhase = (Phase)data[1];
                 _peerDay = BitConverter.ToInt32(data, 2);
                 _log.Msg($"Mitspieler: {_peerPhase}, Tag {_peerDay}");
-                if (_session.IsRunningAsGuest && _peerPhase == Phase.Playing) RequestCopy();
+                if (!_session.IsRunningAsGuest) break;
+                if (_inMenu && _guestAllowed && !_startWhenReady)
+                    _coverUntil = _peerPhase is Phase.Starting or Phase.Playing ? Time.realtimeSinceStartup + CoverTimeout : 0f;
+                if (_peerPhase == Phase.Playing) RequestCopy();
                 break;
 
             case Kind.Request when data.Length == 5 && !_session.IsRunningAsGuest:
@@ -235,6 +241,7 @@ internal sealed class DaySync
             return;
         }
 
+        if (!_session.IsRunningAsGuest && _phase == Phase.Menu && _session.IsLinked && GameObject.Find(MenuLoading) != null) HostStarts();
         if (!_session.IsLinked || !_session.IsRunningAsGuest) { Notice = ""; return; }
         if (!_guestAllowed) Notice = "The protection for your own profiles could not be set up, so you cannot join.";
         else if (_peerPhase != Phase.Playing) Notice = $"Waiting for {_session.PeerName} to start a profile. Your game will then start automatically.";
@@ -242,19 +249,18 @@ internal sealed class DaySync
         else Notice = "Receiving the host's profile ...";
     }
 
+    /// <summary>Der Host hat im Menü auf Spielen gedrückt: Der Gast sieht ab jetzt einen Ladebildschirm.</summary>
+    public void HostStarts()
+    {
+        if (!_inMenu || _phase != Phase.Menu || _session.IsRunningAsGuest) return;
+        _phase = Phase.Starting;
+        SendState();
+    }
+
     /// <summary>In OnGUI im Hauptmenü: verdeckt Menü und Moduswahl, während das Spiel des Gasts von selbst startet.</summary>
     public void DrawCover()
     {
-        if (Time.realtimeSinceStartup > _coverUntil || Event.current.type != EventType.Repaint) return;
-        var old = GUI.color;
-        GUI.color = Color.black;
-        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        _coverStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
-        _coverStyle.normal.textColor = Color.white;
-        _coverStyle.fontSize = Mathf.RoundToInt(Screen.height * 0.025f);
-        GUI.Label(new Rect(0f, 0f, Screen.width, Screen.height), $"Joining {_session.PeerName} ...", _coverStyle);
-        GUI.color = old;
+        if (Time.realtimeSinceStartup < _coverUntil) Cover.Draw(_peerPhase == Phase.Starting ? $"{_session.PeerName} is starting the game" : $"Joining {_session.PeerName}");
     }
 
     /// <summary>Der Host hat gerade ein neues Profil begonnen: Auch der Gast beginnt mit Tag 1.</summary>

@@ -34,6 +34,7 @@ internal sealed class MultiplayerMenu
     private readonly SteamSession _session;
     private readonly DaySync _day;
     private readonly MelonLogger.Instance _log;
+    private readonly LobbySync _lobby;
 
     private GameObject _root, _main, _page, _saveFiles, _newGame, _lines;
     private PlayMakerFSM _currentSave;
@@ -42,17 +43,24 @@ internal sealed class MultiplayerMenu
     private ControllerSelector _selector;
     private TextMeshPro _frame, _status;
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _copyReport, _leave, _return;
+    private MenuItem _settings, _rules, _name, _streamer, _steps, _collision, _access, _kick;
     private MenuItem[] _all;
     private MenuItem[] _shown = Array.Empty<MenuItem>();
     private PlayMakerFSM _profilesSource;
 
     private bool _inMenu, _failed, _open, _submenu, _joining, _returning, _starting;
+    private bool _inSettings, _inRules; // Unterseiten
+    private string _typed; // Name während der Eingabe, sonst null
+    private float _selectorAt;
+    private LobbyPanel _panel;
+    private const float SelectorDelay = 0.3f; // sonst wählt dieselbe Eingabetaste den Punkt gleich wieder
     private float _returnUntil, _nextClipboardCheck;
     private ulong _clipboardLobby;
     private string _problem = "", _statusText = "", _copied = "";
 
-    public MultiplayerMenu(SteamSession session, DaySync day, MelonLogger.Instance log)
+    public MultiplayerMenu(SteamSession session, DaySync day, LobbySync lobby, MelonLogger.Instance log)
     {
+        _lobby = lobby;
         _session = session;
         _day = day;
         _log = log;
@@ -62,7 +70,9 @@ internal sealed class MultiplayerMenu
     public void SceneLoaded(bool inMenu)
     {
         _inMenu = inMenu;
-        _open = _submenu = _joining = _returning = _starting = _failed = false;
+        _open = _submenu = _joining = _returning = _starting = _failed = _inSettings = _inRules = false;
+        _typed = null;
+        _panel = null;
         _problem = "";
         _page = null;
         // Das Menü liest den Spielstand erst einige Bilder später.
@@ -134,10 +144,18 @@ internal sealed class MultiplayerMenu
         _copyReport = Own("Copy Report Click", "COPY REPORT");
         _leave = Own("Leave Click", "LEAVE LOBBY");
         _return = Own("Multiplayer Return Click", "RETURN");
+        _settings = Own("Multiplayer Settings Click", "SETTINGS");
+        _rules = Own("Lobby Settings Click", "LOBBY SETTINGS");
+        _name = Own("Name Click", "NAME");
+        _streamer = Own("Streamer Click", "STREAMER MODE");
+        _steps = Own("Steps Click", "STEPS");
+        _collision = Own("Collision Click", "PLAYER COLLISION");
+        _access = Own("Access Click", "WHO CAN JOIN");
+        _kick = Own("Kick Click", "REMOVE PLAYER");
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new };
+        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _steps, _collision, _access, _kick };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -175,6 +193,7 @@ internal sealed class MultiplayerMenu
         _status.lineSpacing = 0f;
         _status.text = "";
         status.SetActive(true);
+        _panel = new LobbyPanel(_status, parent);
     }
 
     /// <summary>Setzt den Punkt zwischen Profiles und Settings und schafft im Aufbau des Spiels Platz dafür.</summary>
@@ -237,8 +256,11 @@ internal sealed class MultiplayerMenu
         HideFourthProfile(MultiplayerSave.Active);
         if (_newGame.activeSelf && !_session.IsRunning) _session.StartHost(); // ein neues Profil startet sofort ins Spiel
         if (!_page.activeSelf) return;
-        if (UpdateStart()) return;
-        HandleClicks();
+        if (UpdateStart()) { _panel.Hide(); return; }
+        if (_typed != null) Type(Input.inputString);
+        else HandleClicks();
+        var selectable = _typed == null && Time.realtimeSinceStartup >= _selectorAt;
+        if (_selector.enabled != selectable) _selector.enabled = selectable;
         if (_open && !_returning) Refresh();
     }
 
@@ -262,7 +284,8 @@ internal sealed class MultiplayerMenu
         }
         if (MultiplayerSave.Active && !GuestSave.Active) _currentSave.Fsm.SetState(SaveReadState);
         _open = true;
-        _joining = _starting = false;
+        _joining = _starting = _inSettings = _inRules = false;
+        _typed = null;
         _main.SetActive(false);
         _page.SetActive(true);
         _shown = Array.Empty<MenuItem>();
@@ -306,6 +329,7 @@ internal sealed class MultiplayerMenu
     {
         if (_continue.State is "Fade Out" or "State 5" or "State 8" or "State 6" or "State 7" || _new.State is "Fade Out 3" or "State 17")
         {
+            if (_new.State is not ("Fade Out 3" or "State 17")) _day.HostStarts(); // beim neuen Spiel folgt erst die Moduswahl
             if (!_starting)
             {
                 _starting = true;
@@ -328,12 +352,42 @@ internal sealed class MultiplayerMenu
         else if (_copyId.WasClicked()) Copy(_session.LobbyId.ToString());
         else if (_copyReport.WasClicked()) Copy(_session.Report);
         else if (_leave.WasClicked()) _session.Stop("by user");
-        else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && !_session.IsRunning) GoBack();
+        else if (_settings.WasClicked()) _inSettings = true;
+        else if (_rules.WasClicked()) _inRules = true;
+        else if (_name.WasClicked()) _typed = ModSettings.Name;
+        else if (_streamer.WasClicked()) ModSettings.StreamerMode = !ModSettings.StreamerMode;
+        else if (_steps.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedSteps = !ModSettings.Rules.SharedSteps };
+        else if (_collision.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Collision = !ModSettings.Rules.Collision };
+        else if (_access.WasClicked()) ModSettings.FriendsCanJoin = !ModSettings.FriendsCanJoin;
+        else if (_kick.WasClicked()) { _session.Kick(); _inRules = false; }
+        else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && (!_session.IsRunning || _inSettings || _inRules)) GoBack();
+    }
+
+    /// <summary>Nimmt getippte Zeichen an, solange der Name bearbeitet wird. Eingabetaste speichert, Escape verwirft.</summary>
+    public void Type(string characters)
+    {
+        if (_typed == null) return;
+        if (Input.GetKeyDown(KeyCode.Escape)) { EndTyping(false); return; }
+        if (Input.GetKeyDown(KeyCode.V) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) characters = GUIUtility.systemCopyBuffer ?? "";
+        foreach (var c in characters)
+        {
+            if (c == '\b') { if (_typed.Length > 0) _typed = _typed[..^1]; }
+            else if (c is '\n' or '\r') { EndTyping(true); return; }
+            else if (_typed.Length < ModSettings.MaxName && (c == ' ' ? _typed.Length > 0 : ModSettings.Clean(c.ToString()).Length > 0)) _typed += c;
+        }
+    }
+
+    private void EndTyping(bool save)
+    {
+        if (save) ModSettings.Name = _typed;
+        _typed = null;
+        _selectorAt = Time.realtimeSinceStartup + SelectorDelay;
     }
 
     private void GoBack()
     {
-        if (_session.Status.Length > 0) _session.Reset();
+        if (_inSettings || _inRules) _inSettings = _inRules = false;
+        else if (_session.Status.Length > 0) _session.Reset();
         else if (_joining) _joining = false;
         else Return();
     }
@@ -348,7 +402,33 @@ internal sealed class MultiplayerMenu
     {
         string status;
         var items = new List<MenuItem>();
-        if (_session.IsRunning)
+        if (!_session.IsHost) _inRules = false;
+        if (_inSettings)
+        {
+            var caret = Time.unscaledTime % 1f < 0.5f ? "_" : " ";
+            _name.SetLabel(_typed != null ? $"NAME: {_typed.ToUpperInvariant()}{caret}" : ModSettings.Name.Length > 0 ? $"NAME: {ModSettings.Name.ToUpperInvariant()}" : "NAME: FROM STEAM");
+            _streamer.SetLabel($"STREAMER MODE: {(ModSettings.StreamerMode ? "ON" : "OFF")}");
+            items.Add(_name);
+            items.Add(_streamer);
+            items.Add(_return);
+            status = _typed != null ? "Type the name others will see, then press Enter. Leave it empty to use your Steam name."
+                : ModSettings.StreamerMode ? "Your Steam name and picture are hidden from everyone in the lobby. Other players still appear with theirs."
+                : "Streamer mode hides your Steam name and picture.";
+        }
+        else if (_inRules)
+        {
+            var rules = ModSettings.Rules;
+            _steps.SetLabel($"STEPS: {(rules.SharedSteps ? "SHARED" : "FULL")}");
+            _collision.SetLabel($"PLAYER COLLISION: {(rules.Collision ? "ON" : "OFF")}");
+            _access.SetLabel($"WHO CAN JOIN: {(ModSettings.FriendsCanJoin ? "FRIENDS" : "INVITED")}");
+            items.Add(_steps);
+            items.Add(_collision);
+            items.Add(_access);
+            if (_session.IsLinked) items.Add(_kick);
+            items.Add(_return);
+            status = rules.SharedSteps ? "The steps of each day are split between the players." : "Every player gets the full number of steps each day.";
+        }
+        else if (_session.IsRunning)
         {
             status = _session.Status;
             if (_session.IsHost)
@@ -359,6 +439,9 @@ internal sealed class MultiplayerMenu
                 if (_session.LobbyId != 0 && !_session.IsLinked) items.Add(_copyId);
                 if (_copied.Length > 0 && _copied == _session.LobbyId.ToString()) status += "\nLobby ID copied.";
             }
+            if (_session.IsHost) items.Add(_rules);
+            else if (_session.IsLinked) status += "\n" + _lobby.Describe();
+            if (_session.IsRunningAsGuest) items.Add(_settings);
             if (_day.Notice.Length > 0) status += "\n" + _day.Notice;
             items.Add(_leave);
         }
@@ -384,9 +467,12 @@ internal sealed class MultiplayerMenu
             if (MultiplayerSave.Active) items.Add(_host);
             items.Add(_join);
             if (MultiplayerSave.Active) items.Add(_profiles);
+            items.Add(_settings);
             items.Add(_return);
         }
         Show(items, status);
+        if (_session.IsRunning) _panel.Show(_lobby.Players(), SteamSession.LobbySize);
+        else _panel.Hide();
     }
 
     private int CurrentProfile => _currentSave.FsmVariables.GetFsmInt("current save").Value;

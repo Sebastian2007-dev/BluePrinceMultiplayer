@@ -55,6 +55,8 @@ internal static class SteamNative
 
     public static IntPtr Sockets => NotNull(GetSockets());
     public static IntPtr Utils => NotNull(GetUtils());
+    public static IntPtr Friends => NotNull(GetFriends());
+    public static IntPtr SteamUtils => NotNull(GetSteamUtils());
 
     public static ESteamNetworkingAvailability GetRelayStatus() =>
         (ESteamNetworkingAvailability)GetRelayNetworkStatus(Utils, IntPtr.Zero);
@@ -68,6 +70,26 @@ internal static class SteamNative
 
     [DllImport(Dll, EntryPoint = "SteamAPI_SteamNetworkingUtils_SteamAPI_v004", CallingConvention = Cdecl)]
     private static extern IntPtr GetUtils();
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_SteamFriends_v017", CallingConvention = Cdecl)]
+    private static extern IntPtr GetFriends();
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_SteamUtils_v010", CallingConvention = Cdecl)]
+    private static extern IntPtr GetSteamUtils();
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamFriends_GetMediumFriendAvatar", CallingConvention = Cdecl)]
+    public static extern int GetMediumFriendAvatar(IntPtr self, ulong steamId);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamFriends_GetLargeFriendAvatar", CallingConvention = Cdecl)]
+    public static extern int GetLargeFriendAvatar(IntPtr self, ulong steamId);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamUtils_GetImageSize", CallingConvention = Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool GetImageSize(IntPtr self, int image, out uint width, out uint height);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamUtils_GetImageRGBA", CallingConvention = Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool GetImageRGBA(IntPtr self, int image, [Out] byte[] pixels, int size);
 
     [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingUtils_GetRelayNetworkStatus", CallingConvention = Cdecl)]
     private static extern int GetRelayNetworkStatus(IntPtr self, IntPtr details);

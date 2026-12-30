@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Il2CppSteamworks;
 using MelonLoader;
@@ -14,7 +15,7 @@ namespace BluePrinceMultiplayer;
 internal sealed class SteamSession
 {
     private const int VirtualPort = 0;
-    private const int LobbySize = 2;
+    public const int LobbySize = 2;
     private const int PingsPerMode = 50;
     private const float PingInterval = 0.1f;
     private const float WaitForLastPongs = 3f;
@@ -72,7 +73,12 @@ internal sealed class SteamSession
     /// <summary>Verbindung geprüft und offen: Positionen werden übertragen.</summary>
     public bool IsLinked => _guestLinked || _hostLinked || _fakeLink;
     private bool _fakeLink; // nur für Tests im Entwickler-Build
-    public string PeerName { get; private set; } = "";
+    private const string UnknownPeer = "The other player"; // bis er gemeldet hat, wie er heißen möchte
+    private const int KickCode = 1001; // eigener Bereich von Steam: 1000 bis 1999
+    private readonly HashSet<ulong> _kicked = new();
+    public string PeerName { get; private set; } = UnknownPeer;
+    /// <summary>Steam-ID des Mitspielers, 0: unbekannt.</summary>
+    public ulong PeerId { get; private set; }
     public event Action<PlayerPose> PoseReceived;
     /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte.</summary>
     public event Action<byte[]> GameMessageReceived;
@@ -160,7 +166,9 @@ internal sealed class SteamSession
     {
         var run = _run;
         // Unsichtbar statt privat: Beitritt per ID möglich, erscheint aber nicht bei Freunden.
-        var call = SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeInvisible, LobbySize);
+        _kicked.Clear();
+        PeerId = 0;
+        var call = SteamMatchmaking.CreateLobby(WantedLobbyType, LobbySize);
         AwaitLobby(SteamCallResult.Listen<LobbyCreated_t>(call, p => OnLobbyCreated(run, p)));
     }
 
@@ -231,7 +239,8 @@ internal sealed class SteamSession
 
         Status = "Lobby found, connecting to the host ...";
         _log.Msg("Lobby beigetreten, verbinde per P2P ...");
-        PeerName = SteamFriends.GetFriendPersonaName(new CSteamID(owner));
+        PeerId = owner;
+        PeerName = UnknownPeer;
         Connect(owner);
     });
 
@@ -320,6 +329,12 @@ internal sealed class SteamSession
     {
         if (_candidate == 0) return;
 
+        if (_kicked.Contains(_candidateId))
+        {
+            Close(_candidate, "kicked", KickCode);
+            _candidate = 0;
+            return;
+        }
         if (!IsAllowed(_candidateId))
         {
             if (Time.realtimeSinceStartup <= _candidateDeadline) return;
@@ -341,7 +356,8 @@ internal sealed class SteamSession
 
         _hostConnection = connection;
         _hostPings = 0;
-        PeerName = _mode == Mode.Solo ? "yourself" : SteamFriends.GetFriendPersonaName(new CSteamID(_candidateId));
+        PeerId = _candidateId;
+        PeerName = _mode == Mode.Solo ? "yourself" : UnknownPeer;
         if (_mode == Mode.Host)
         {
             Success = null;
@@ -379,6 +395,11 @@ internal sealed class SteamSession
 
         var wasLinked = _guestLinked;
         _guestConnection = 0;
+        if (reason == KickCode)
+        {
+            Stop("removed by the host", "The host removed you from the lobby.");
+            return;
+        }
         Stop($"connection lost or not established (code {reason})",
             wasLinked ? $"The connection to {PeerName} has ended (code {reason})." : $"Could not connect to the host (code {reason}). Check that the host's lobby is still open and try again.");
     }
@@ -456,6 +477,37 @@ internal sealed class SteamSession
         _guestConnection = 0;
         Stop("FAILED, messages missing", "Connected, but some messages were lost.");
         Report = report;
+    }
+
+    /// <summary>Der Mitspieler hat gemeldet, wie er heißen möchte.</summary>
+    public void SetPeerName(string name)
+    {
+        var shown = Status == LinkedStatus;
+        PeerName = name;
+        if (shown) Status = LinkedStatus;
+    }
+
+    private static ELobbyType WantedLobbyType => ModSettings.FriendsCanJoin ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypeInvisible;
+
+    /// <summary>Nach einer geänderten Einstellung aufrufen.</summary>
+    public void UpdateLobbyType()
+    {
+        if (IsHost && LobbyId != 0) SteamMatchmaking.SetLobbyType(_lobby, WantedLobbyType);
+    }
+
+    /// <summary>Host: trennt den Mitspieler. In diese Lobby kommt er nicht mehr zurück.</summary>
+    public void Kick()
+    {
+        if (!IsHost || !IsLinked) return;
+        var connection = _hostConnection;
+        _hostConnection = 0;
+        if (PeerId != 0) _kicked.Add(PeerId);
+        if (connection != 0) Close(connection, "kicked", KickCode);
+        Status = $"{PeerName} was removed. Your lobby stays open.";
+        Success = null;
+        _log.Msg("[Host] Mitspieler entfernt.");
+        _hostLinked = _fakeLink = false;
+        LinkChanged?.Invoke();
     }
 
     private string LinkedStatus => _mode == Mode.Solo
@@ -634,8 +686,8 @@ internal sealed class SteamSession
         }
     }
 
-    private static void Close(uint connection, string reason) =>
-        SteamNative.CloseConnection(SteamNative.Sockets, connection, 0, reason, false);
+    private static void Close(uint connection, string reason, int code = 0) =>
+        SteamNative.CloseConnection(SteamNative.Sockets, connection, code, reason, code != 0);
 
     /// <summary>
     /// Beendet den Test und gibt Verbindungen, Socket und Lobby frei. Mehrfacher Aufruf ist unschädlich.

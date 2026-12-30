@@ -7,7 +7,8 @@ using UnityEngine.Video;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Gemeinsamer Vorspann am ersten Tag. Der Host gibt die Stelle im Film vor; überspringt er ihn, endet er für beide.
+/// Gemeinsamer Vorspann am ersten Tag. Wer zuerst da ist, wartet hinter einem Ladebildschirm, dann beginnt
+/// der Film für beide zugleich. Der Host gibt die Stelle vor; überspringt er ihn, endet er für beide.
 /// </summary>
 internal sealed class IntroSync
 {
@@ -17,7 +18,7 @@ internal sealed class IntroSync
     private const float CheckInterval = 0.1f;
     private const float SendInterval = 1f;
     private const float MaxOffset = 0.5f;
-    private const float RestartLimit = 60f; // kommt der Gast so früh dazu, beginnt der Film für beide neu
+    private const float HostWait = 60f, GuestWait = 20f; // danach geht es ohne den anderen los
     private const float SeekPause = 2f; // der Film braucht nach einem Sprung einen Moment
 
     private const byte Kind = 50;
@@ -26,8 +27,8 @@ internal sealed class IntroSync
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
     private readonly DaySync _day;
-    private bool _inEstate, _wasIntro, _over, _restarted, _skipHidden;
-    private float _nextCheck, _nextSend, _nextSeek;
+    private bool _inEstate, _wasIntro, _over, _peerReady, _holding, _skipHidden;
+    private float _nextCheck, _nextSend, _nextSeek, _holdUntil;
     private Phase? _hostPhase;
     private float _hostTime, _hostTimeAt;
 
@@ -39,13 +40,14 @@ internal sealed class IntroSync
         _day = day;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _hostPhase = null;
+        _session.LinkChanged += () => { _hostPhase = null; _peerReady = false; };
     }
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _wasIntro = _over = _restarted = _skipHidden = false;
+        EndHold();
+        _wasIntro = _over = _peerReady = _skipHidden = false;
         _hostPhase = null;
         Notice = "";
     }
@@ -84,12 +86,8 @@ internal sealed class IntroSync
 
         if (phase != Phase.Ready) return;
         _nextSend = 0f;
-        if (!_wasIntro) { Send(_over ? Phase.Skipped : Phase.Running); return; } // sonst lädt der Host noch
-        var player = Player;
-        if (_restarted || player == null || player.time > RestartLimit) return;
-        _restarted = true;
-        _log.Msg("Mitspieler ist da, der Vorspann beginnt für beide neu.");
-        Seek(player, 0f);
+        _peerReady = true;
+        if (_over) Send(Phase.Skipped); // läuft der Film schon, springt der Gast an seine Stelle
     }
 
     /// <summary>Stellt Film und Zeitmesser des Spiels gemeinsam um, sonst endet der Vorspann zu früh.</summary>
@@ -117,18 +115,27 @@ internal sealed class IntroSync
         {
             _wasIntro = true;
             if (guest) Send(Phase.Ready);
+            if (guest || _day.PeerIsComing && !_peerReady)
+            {
+                _holding = true;
+                _holdUntil = now + (guest ? GuestWait : HostWait);
+                AudioListener.pause = true;
+                _log.Msg("Vorspann wartet auf den Mitspieler.");
+            }
         }
         else if (!intro && (_wasIntro || RoomBuilder.IsDayRunning))
         {
             var skipped = !_wasIntro || state == SkipState;
             _wasIntro = false;
             _over = true;
+            EndHold();
             _skipHidden = false;
             Notice = "";
             if (_session.IsLinked && !guest) Send(skipped ? Phase.Skipped : Phase.Ended);
             return;
         }
         if (!intro) return;
+        if (_holding && !UpdateHold(guest, now)) return;
 
         if (!guest)
         {
@@ -155,6 +162,43 @@ internal sealed class IntroSync
         if (Math.Abs(player.time - target) > MaxOffset) Seek(player, target);
     }
 
+    /// <summary>Hält den Film am Anfang an. Wahr, sobald es losgeht.</summary>
+    private bool UpdateHold(bool guest, float now)
+    {
+        if (!_skipHidden) ShowSkip(false);
+        var player = Player;
+        var waiting = _session.IsLinked && now < _holdUntil && (guest ? _hostPhase == null : !_peerReady);
+        if (waiting || player == null && now < _holdUntil)
+        {
+            if (player != null && player.isPlaying) player.Pause();
+            return false;
+        }
+        EndHold();
+        if (player != null)
+        {
+            player.Play();
+            Seek(player, guest && _hostPhase == Phase.Running ? _hostTime + now - _hostTimeAt : 0f);
+        }
+        _nextSend = 0f;
+        _log.Msg("Vorspann beginnt.");
+        return true;
+    }
+
+    private void EndHold()
+    {
+        if (!_holding) return;
+        _holding = false;
+        AudioListener.pause = false;
+    }
+
+    /// <summary>In OnGUI im Anwesen. Wahr, solange der Ladebildschirm alles verdeckt.</summary>
+    public bool DrawCover()
+    {
+        if (!_holding) return false;
+        Cover.Draw($"Waiting for {_session.PeerName}");
+        return true;
+    }
+
     private void ShowSkip(bool show)
     {
         var root = GameObject.Find(VideoRoot);
@@ -165,6 +209,6 @@ internal sealed class IntroSync
     }
 
 #if DEV
-    public void LogState() => _log.Msg($"Vorspann: {Fsms.Find("DAY")?.ActiveStateName}, Film {Player?.time:0.0} s, läuft {Player?.isPlaying}, Host {_hostPhase} {_hostTime:0.0}, vorbei {_over}");
+    public void LogState() => _log.Msg($"Vorspann: {Fsms.Find("DAY")?.ActiveStateName}, Film {Player?.time:0.0} s, läuft {Player?.isPlaying}, Host {_hostPhase} {_hostTime:0.0}, vorbei {_over}, hält an {_holding}");
 #endif
 }

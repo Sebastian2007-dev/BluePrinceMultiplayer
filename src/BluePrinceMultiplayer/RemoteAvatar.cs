@@ -55,6 +55,10 @@ internal sealed class RemoteAvatar
     private NV _lastPelvis, _fadePelvis;
     private Prop _prop;
     private GUIStyle _style;
+    private CapsuleCollider _body;
+    private const float BodyRadius = 0.3f;
+    private const int BodyLayer = 0; // die Spielfigur stößt nicht an jede Ebene; Klicks prüft das Spiel nur auf Ebene 10
+    private const float SqueezeDistance = 0.85f; // näher als dieser Anteil heißt ineinander, dann nicht festhalten
 
     public RemoteAvatar(string name, MelonLogger.Instance log)
     {
@@ -67,6 +71,9 @@ internal sealed class RemoteAvatar
             throw;
         }
     }
+
+    private const string RootName = "BPMP Spieler ";
+    public static bool IsBody(Transform transform) => transform.name.StartsWith(RootName);
 
     public bool IsAlive => _root != null;
     public Vector3 Position => _root.transform.position;
@@ -94,7 +101,7 @@ internal sealed class RemoteAvatar
         var template = FindTemplate() ?? throw new InvalidOperationException("Simon figure not found. This only works in the estate.");
 
         // Inaktiver Elternknoten: Die Kopie darf vor dem Aufräumen keine Spiellogik starten.
-        _root = new GameObject("BPMP Spieler " + _name);
+        _root = new GameObject(RootName + _name);
         _root.SetActive(false);
         _facing = new GameObject("Ausrichtung").transform;
         _facing.SetParent(_root.transform, false);
@@ -393,6 +400,26 @@ internal sealed class RemoteAvatar
         GUI.color = Color.white;
         GUI.Label(rect, text, _style);
         GUI.color = old;
+    }
+
+    /// <summary>Lässt den eigenen Spieler an der Figur anstoßen. Stecken beide ineinander, kommen sie frei auseinander.</summary>
+    public void Block(bool wanted, Vector3 player, float playerRadius)
+    {
+        if (!IsAlive) return;
+        if (_body == null)
+        {
+            if (!wanted) return;
+            _root.layer = BodyLayer;
+            _body = _root.AddComponent<CapsuleCollider>();
+            _body.radius = BodyRadius;
+            _body.height = _height;
+            _body.center = Vector3.up * (_height / 2f + 0.05f);
+            _body.enabled = false;
+        }
+        var offset = player - _root.transform.position;
+        offset.y = 0f;
+        var block = wanted && offset.magnitude > (BodyRadius + playerRadius) * SqueezeDistance;
+        if (_body.enabled != block) _body.enabled = block;
     }
 
     public void Destroy()

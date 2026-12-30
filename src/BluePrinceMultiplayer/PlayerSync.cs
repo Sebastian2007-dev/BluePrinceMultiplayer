@@ -19,6 +19,7 @@ internal sealed class PlayerSync
     private readonly LocalPlayer _player = new();
 
     private RemoteAvatar _avatar;
+    private string _avatarName;
     private int _actions; // zuletzt gezeigte Handlung des Mitspielers
     private bool _inEstate;
     private float _nextSend, _nextTry, _nextLog;
@@ -27,6 +28,14 @@ internal sealed class PlayerSync
     private float _clockOffset;
     private int _sent, _received;
     private GUIStyle _style;
+    private PlayerPose _peer;
+
+    /// <summary>Eigene Spielfigur, null wenn gerade keine da ist.</summary>
+    public Transform Player => _player.Root;
+    /// <summary>Letzte gemeldete Position des Mitspielers, null wenn er nicht im Anwesen ist.</summary>
+    public PlayerPose? PeerPose => _session.IsLinked && Time.realtimeSinceStartup - _lastArrival < PoseTimeout ? _peer : null;
+    /// <summary>Regeln der Sitzung.</summary>
+    public LobbySync Lobby { private get; set; }
 
     /// <summary>Was der Mitspieler gerade tut.</summary>
     public ActionSync Actions { private get; set; }
@@ -61,6 +70,7 @@ internal sealed class PlayerSync
         // Unzuverlässige Nachrichten können sich überholen.
         if (pose.Milliseconds <= _lastTime) return;
         _lastTime = pose.Milliseconds;
+        _peer = pose;
         _received++;
         _lastArrival = Time.realtimeSinceStartup;
 
@@ -99,6 +109,11 @@ internal sealed class PlayerSync
             if (_avatar == null && now - _lastArrival < PoseTimeout && now >= _nextTry) CreateAvatar(now);
         }
 
+        if (_avatar != null && !_session.IsSolo && _avatarName != _session.PeerName)
+        {
+            RemoveAvatar(); // hat sich umbenannt
+            _nextTry = 0f;
+        }
         if (_avatar == null) return;
         if (!_avatar.IsAlive || now - _lastArrival > PoseTimeout)
         {
@@ -115,6 +130,7 @@ internal sealed class PlayerSync
                 _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
             }
             if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position);
+            _avatar.Block(Lobby?.Rules.Collision == true && !_session.IsSolo, _player.Feet, _player.Radius);
         }
         catch (Exception e)
         {
@@ -135,6 +151,7 @@ internal sealed class PlayerSync
         {
             var name = _session.IsSolo ? $"Echo ({EchoSeconds:0} s ago)" : _session.PeerName;
             _avatar = new RemoteAvatar(name, _log);
+            _avatarName = name;
             if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
             _actions = -1;
             _log.Msg("Figur des Mitspielers erstellt.");
@@ -152,9 +169,9 @@ internal sealed class PlayerSync
     }
 
     /// <summary>In OnGUI im Anwesen aufrufen.</summary>
-    public void Draw(bool showStatus, string notice, string problem, bool peerIsDrafting)
+    public void Draw(bool showStatus, string notice, string problem, bool peerIsDrafting, bool mapIsOpen)
     {
-        if (_avatar != null && _player.Camera != null) _avatar.DrawName(_player.Camera);
+        if (_avatar != null && _player.Camera != null && !mapIsOpen) _avatar.DrawName(_player.Camera);
 
         var text = !_session.IsLinked ? _session.Status
             : _avatar != null ? $"Connected to {_session.PeerName}"
@@ -172,7 +189,8 @@ internal sealed class PlayerSync
         _style.fontSize = Mathf.RoundToInt(Screen.height * 0.017f);
         _style.normal.textColor = Color.white;
         var margin = Screen.height * 0.02f;
-        var rect = new Rect(margin, Screen.height * 0.8f - margin, Screen.width * 0.4f, Screen.height * 0.2f);
+        var rect = new Rect(margin, Screen.height * 0.73f, // unten stehen Tastenhinweise des Spiels
+            Screen.width * 0.4f, Screen.height * 0.2f);
         var old = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.8f);
         GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), text, _style);

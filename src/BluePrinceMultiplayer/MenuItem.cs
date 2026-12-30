@@ -20,6 +20,7 @@ internal sealed class MenuItem
     private readonly PlayMakerFSM _fsm;
     private readonly bool _native;
     private bool _prepared;
+    private float _areaWidth, _width; // Klickfläche des Vorbilds und die passende zum Text
 
     public ControllerSelectable Selectable { get; }
     public string State => _fsm.ActiveStateName;
@@ -38,16 +39,17 @@ internal sealed class MenuItem
     }
 
     /// <summary>Die Pfeile sitzen passend zum Wort des Vorbilds und rücken bei längeren Wörtern nach außen.</summary>
-    private void SetLabel(string label)
+    public void SetLabel(string label)
     {
         var text = _object.GetComponentInChildren<TextMeshPro>(true);
+        if (text.text == label) return;
+        text.richText = false;
         var extra = (text.GetPreferredValues(label).x - text.GetPreferredValues(text.text).x) / 2f;
         text.text = label;
-        if (extra > 0f)
-        {
-            var area = _object.GetComponent<BoxCollider>();
-            area.size += new Vector3(2f * extra, 0f, 0f);
-        }
+        var area = _object.GetComponent<BoxCollider>();
+        if (_areaWidth == 0f) _areaWidth = _width = area.size.x;
+        _width += 2f * extra;
+        area.size = new Vector3(Mathf.Max(_areaWidth, _width), area.size.y, area.size.z);
         foreach (var name in new[] { "arrow_pivot_l", "arrow_pivot_r" })
         {
             var arrow = _object.transform.Find("Arrow_selector/" + name);

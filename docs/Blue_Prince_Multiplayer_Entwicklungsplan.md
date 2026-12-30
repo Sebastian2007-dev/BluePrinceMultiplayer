@@ -170,6 +170,15 @@ Hänger bei der Raumauswahl und Handlungen der Figur, geprüft mit 0.5.0 (30.12.
 | Handlungen | `ActionSync` erkennt sie an offenen Fenstern (Draften, Karte, Werkbank), an Zuständen nach einem eigenen Klick (`DIRT PILE`, `Dig Trigger`, `Trunk Code`, Wände) und am Aufheben. Übertragen wird nur die Nummer der Handlung |
 | Werkzeuge | `Prop` übernimmt Mesh und Material der Vorlagen aus dem laufenden Spiel, ohne Spiellogik. Im Repository liegt davon nichts |
 
+Einstellungen, Karte und Start, geprüft mit 0.6.0 (30.12.2026) auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Name und Streamer-Modus | `LobbySync` überträgt Namen und Streamer-Modus, dazu die Regeln des Hosts. Gilt nur für die eigene Person. Mit echter Steam-Lobby geprüft, der zweite Spieler war nachgestellt |
+| Karte | Kopien der Zeichen des Spiels: `Player Icon` (umgefärbt) und `Map Tile N`, das leere gestrichelte Feld. Im Menü ist es abgedunkelt, weil es dort kaum auffiel |
+| Kollision | Kapsel auf Ebene 0; Ebene 2 stößt nicht mit dem Spieler zusammen. Beim Vorwärtsschieben um 3 m: 2,93 m ohne Figur, 0,97 m mit Figur in 1,5 m Abstand |
+| Start | Neue Phase `Starting`, sobald der Host wirklich lädt; die Moduswahl zählt noch nicht. Der Vorspann bleibt bei 0 s stehen, bis der andere da ist (Host höchstens 60 s, Gast 20 s) |
+
 Ungeprüft: Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
 Folgerungen:
@@ -626,7 +635,11 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Version 0.4.0 mit zwei Spielern testen (Räume und Figur liefen; der Gast hing einmal in der Raumauswahl fest).
 - [x] Hänger bei der Raumauswahl beheben und absichern, Taste F4 (auf einem Rechner geprüft).
 - [x] Handlungen der Figur mit echten Gegenständen (auf einem Rechner geprüft).
-- [ ] Version 0.5.0 mit zwei Spielern testen.
+- [x] Einstellungen für Name, Streamer-Modus und Lobby, Spielerliste mit Bildern (auf einem Rechner geprüft).
+- [x] Mitspieler und sein Draft-Feld auf der Karte (auf einem Rechner geprüft).
+- [x] Ladebildschirm für den Gast und gemeinsamer Beginn des Vorspanns (auf einem Rechner geprüft).
+- [ ] Version 0.6.0 mit zwei Spielern testen.
+- [ ] Mehr als zwei Spieler, Gegenstände tauschen, Mitspieler auch im Haus entfernen.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.
 - [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).

@@ -13,6 +13,11 @@ Der Host baut die ZIP-Datei mit `paket-bauen.bat`, sie liegt danach in `dist`.
 
 Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 
+## Einstellungen
+
+- **SETTINGS** (alle): **NAME** legt den Namen fest, den andere sehen; leer gilt der Steam-Name. **STREAMER MODE** ersetzt den eigenen Steam-Namen und das eigene Bild bei allen. Name und Bild des Mitspielers bleiben sichtbar, er muss den Modus also selbst einschalten.
+- **LOBBY SETTINGS** (nur Host): Schritte voll für jeden oder geteilt, Figuren stoßen aneinander oder nicht, Beitritt nur mit Einladung oder für Freunde, Mitspieler entfernen.
+
 ## Test
 
 Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (unter PROFILES).
@@ -46,9 +51,13 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 
 | Was | So soll es sein |
 |---|---|
-| Start | der Mitspieler sieht nur „Joining …“, keine Moduswahl |
-| Vorspann | läuft bei beiden an derselben Stelle; überspringt ihn der Host, endet er für beide. Der Mitspieler kann ihn nicht selbst überspringen |
+| Lobby | beide stehen links mit Bild und Namen; mit Streamer-Modus erscheint nirgends der Steam-Name dieser Person |
+| Start | sobald der Host lädt, sieht der Mitspieler einen Ladebildschirm („… is starting the game“, dann „Joining …“), keine Moduswahl |
+| Vorspann | der Host wartet mit „Waiting for …“, bis der Mitspieler da ist, höchstens eine Minute. Dann beginnt der Film bei beiden zugleich und springt nicht zurück; überspringt ihn der Host, endet er für beide. Der Mitspieler kann ihn nicht selbst überspringen |
 | Figur | steht an der richtigen Stelle, richtiger Name, kein starkes Ruckeln |
+| Karte | im Menü und beim Draften: orangefarbener Pfeil mit Namen für den anderen, gestricheltes Feld dort, wo er gerade draftet |
+| Geteilte Schritte | nur wenn eingestellt: Beide beginnen den Tag mit der Hälfte |
+| Kollision | nur wenn eingestellt: Man läuft nicht durch den anderen hindurch, bleibt aber auch nicht an ihm hängen |
 | Handlungen | die Figur hält beim Draften und beim Öffnen der Karte einen Bauplan, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn danach |
 | Zuschauen | während einer auswählt, sieht der andere oben rechts die drei Karten; die Karte unter dem Zeiger ist umrandet |
@@ -67,7 +76,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 **Bekannte Grenzen**
 
-- Schritte, Schlüssel, Edelsteine, Münzen und Inventar hat jeder für sich.
+- Schritte (auch geteilte, nach dem Aufteilen), Schlüssel, Edelsteine, Münzen und Inventar hat jeder für sich.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
 - Nicht abgeglichen werden: Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot und der Raum hinter der Antechamber.

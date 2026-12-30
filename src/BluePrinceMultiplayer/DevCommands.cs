@@ -115,6 +115,13 @@ internal sealed class DevCommands
                 player.GetComponent<UnityStandardAssets.Characters.FirstPerson.FirstPersonController>()
                     .ForcePosition(new Vector3(Number(args[0]), Number(args[1]), Number(args[2])), Quaternion.Euler(0f, Number(args[3]), 0f));
                 return true;
+            case "schiebe": // Meter vorwärts wie beim Gehen, meldet die wirklich zurückgelegte Strecke
+                var walker = GameObject.Find("FPS Home/FPSController - Prince").GetComponent<CharacterController>();
+                var from = walker.transform.position;
+                Physics.SyncTransforms();
+                for (var i = 0; i < 50; i++) walker.Move(walker.transform.forward * (Number(args[0]) / 50f));
+                _log.Msg($"Geschoben: {Vector3.Distance(from, walker.transform.position):0.00} von {args[0]} m, Ebene {walker.gameObject.layer}, stößt an Ebene 2: {!Physics.GetIgnoreLayerCollision(walker.gameObject.layer, 2)}, Radius {walker.radius:0.00}");
+                return true;
             case "strahl": // was der Mauszeiger an dieser Stelle trifft, in Bildpunkten von links oben
                 var ray = Camera.main.ScreenPointToRay(new Vector3(Number(args[0]), Screen.height - Number(args[1]), 0f));
                 _log.Msg($"Strahl {args[0]}, {args[1]}: " + (Physics.Raycast(ray, out var hit, 100f, 1 << 10) ? hit.collider.name : "nichts"));

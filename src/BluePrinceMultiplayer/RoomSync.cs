@@ -67,6 +67,8 @@ internal sealed class RoomSync
     public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster. Your draft was closed." : "";
     /// <summary>Der Mitspieler wählt gerade einen Raum aus.</summary>
     public bool PeerIsDrafting => _peerDraft != 0;
+    /// <summary>Feld, für das der Mitspieler gerade wählt, sonst 0.</summary>
+    public int PeerDraftTile => _peerDraft;
 
     public RoomSync(SteamSession session, DaySync daySync, MelonLogger.Instance log)
     {
@@ -125,6 +127,9 @@ internal sealed class RoomSync
         int x = Mathf.RoundToInt(cell.x), y = Mathf.RoundToInt(cell.y);
         return x is < 0 or >= RoomPlacement.Columns || y is < 0 or >= RoomPlacement.Ranks ? 0 : y * RoomPlacement.Columns + x + 1;
     }
+
+    /// <summary>Mitte eines Rasterfelds am Boden.</summary>
+    public static Vector3 CenterOf(int tile) => new(((tile - 1) % RoomPlacement.Columns) * 10f + 15f, 0f, ((tile - 1) / RoomPlacement.Columns) * 10f + 15f);
 
     /// <summary>Bestimmt der Mitspieler, was an dieser Stelle liegt? Was schon am Morgen da ist, bestimmt der Host.</summary>
     public bool IsPeers(int tile)

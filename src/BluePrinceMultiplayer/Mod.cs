@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.5.0";
+    public const string Version = "0.6.0";
 }
 
 /// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -39,6 +39,9 @@ public sealed class Mod : MelonMod
     private ProgressSync _progress;
     private WorldSync _world;
     private ActionSync _actions;
+    private LobbySync _lobby;
+    private StepShare _steps;
+    private MapMarkers _map;
 #if DEV
     private DevCommands _commands;
     private LobbyTest _lobbyTest;
@@ -52,11 +55,13 @@ public sealed class Mod : MelonMod
     public override void OnInitializeMelon()
     {
         LoggerInstance.Msg(ConsoleFix.Apply() ? "Markieren im Konsolenfenster abgeschaltet." : "Konsolenfenster nicht angepasst.");
+        ModSettings.Load();
         _session = new SteamSession(LoggerInstance);
-        _demo = new AvatarDemo(LoggerInstance);
-        _sync = new PlayerSync(_session, LoggerInstance);
+        _lobby = new LobbySync(_session, LoggerInstance); // zuerst: kennt die Namen
+        _demo = new AvatarDemo(LoggerInstance) { OwnName = () => _lobby.OwnName };
+        _sync = new PlayerSync(_session, LoggerInstance) { Lobby = _lobby };
         _day = new DaySync(_session, GuestSave.Install(HarmonyInstance, LoggerInstance), LoggerInstance);
-        _menu = new MultiplayerMenu(_session, _day, LoggerInstance);
+        _menu = new MultiplayerMenu(_session, _day, _lobby, LoggerInstance);
         _rooms = new RoomSync(_session, _day, LoggerInstance);
         _items = new ItemSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _locks = new LockSync(_session, _rooms, _day, LoggerInstance);
@@ -64,6 +69,8 @@ public sealed class Mod : MelonMod
         _intro = new IntroSync(_session, _day, LoggerInstance);
         _progress = new ProgressSync(_session, _rooms, _day, LoggerInstance);
         _world = new WorldSync(_session, _rooms, _day, _items, HarmonyInstance, LoggerInstance);
+        _steps = new StepShare(_session, _day, _lobby, LoggerInstance);
+        _map = new MapMarkers(_session, _sync, _rooms, LoggerInstance);
         _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
@@ -88,6 +95,8 @@ public sealed class Mod : MelonMod
         _progress.SceneLoaded(sceneName == EstateScene);
         _world.SceneLoaded(sceneName == EstateScene);
         _actions.SceneLoaded(sceneName == EstateScene);
+        _steps.SceneLoaded(sceneName == EstateScene);
+        _map.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
@@ -125,6 +134,7 @@ public sealed class Mod : MelonMod
         _progress.Update();
         _world.Update();
         _actions.Update();
+        _steps.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
         {
@@ -172,6 +182,13 @@ public sealed class Mod : MelonMod
             case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;
             case "hinweis": LoggerInstance.Msg($"Hinweis: '{_day.Notice}' / '{_rooms.Problem}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
+            case "name": ModSettings.Name = args.Length > 0 ? args[0] : ""; return true;
+            case "streamer": ModSettings.StreamerMode = args[0] == "1"; return true;
+            case "regeln": ModSettings.Rules = new LobbyRules(args[0] == "1", args[1] == "1"); return true; // geteilte Schritte, Kollision
+            case "tippe": _menu.Type(string.Join("|", args).Replace("\\n", "\n").Replace("\\b", "\b")); return true;
+            case "lobby":
+                LoggerInstance.Msg($"Lobby: {_lobby.Describe()} " + string.Join(", ", _lobby.Players().ConvertAll(p => $"{(p.IsHost ? "Host " : "")}'{p.Name}' Bild {p.Picture.width} {(p.Picture == Pictures.Portrait ? "neutral" : "Steam")}")));
+                return true;
             case "ende": Application.Quit(); return true;
             default: return false;
         }
@@ -182,6 +199,7 @@ public sealed class Mod : MelonMod
     {
         _demo.LateUpdate();
         _sync.LateUpdate();
+        _map.Update();
         _menu.Update(); // nach dem Spiel, damit nichts vom normalen Menü aufblitzt
     }
 
@@ -196,10 +214,11 @@ public sealed class Mod : MelonMod
                 _day.DrawCover();
                 return;
             }
+            if (_intro.DrawCover()) return;
             _demo.Draw();
             _drafts.Draw();
             var notice = _day.Notice.Length > 0 ? _day.Notice : _rooms.Notice.Length > 0 ? _rooms.Notice : _intro.Notice;
-            _sync.Draw(_showStatus, notice, _rooms.Problem, _rooms.PeerIsDrafting);
+            _sync.Draw(_showStatus && !_map.IsDraftMapOpen, notice, _rooms.Problem, _rooms.PeerIsDrafting, _map.IsOpen);
         }
         catch (System.Exception e)
         {

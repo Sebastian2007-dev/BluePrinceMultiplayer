@@ -1,5 +1,4 @@
 using System;
-using Il2CppSteamworks;
 using MelonLoader;
 using UnityEngine;
 
@@ -41,6 +40,9 @@ internal sealed class AvatarDemo
     private float _nextAct;
     private float _size = 1f;
 
+    /// <summary>Name über der Figur.</summary>
+    public System.Func<string> OwnName { private get; set; }
+
     public AvatarDemo(MelonLogger.Instance log) => _log = log;
 
     public void Toggle()
@@ -71,7 +73,7 @@ internal sealed class AvatarDemo
             _center = _player.Ground(_player.Feet + forward * Distance);
             _yaw = _player.Yaw + 180f;
             _log.Msg($"Vorführung gestartet. Augenhöhe {_player.EyeHeight:0.00}, Boden '{ground}', Figur {_center.y - _player.Feet.y:0.00} über deinem Boden.");
-            _avatar = new RemoteAvatar(SteamFriends.GetPersonaName(), _log) { Size = _size };
+            _avatar = new RemoteAvatar(OwnName(), _log) { Size = _size };
             Enter(Step.Stand);
         }
         catch (Exception e)

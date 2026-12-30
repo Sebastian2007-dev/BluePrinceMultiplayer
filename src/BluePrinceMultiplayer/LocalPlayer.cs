@@ -20,6 +20,9 @@ internal sealed class LocalPlayer
     private float _nextSearch;
 
     public Camera Camera { get; private set; }
+    public Transform Root => _player == null ? null : _player.transform;
+    /// <summary>Halbe Breite der Spielfigur.</summary>
+    public float Radius { get; private set; }
     /// <summary>Boden unter dem Spieler.</summary>
     public Vector3 Feet { get; private set; }
     public float Yaw { get; private set; }
@@ -57,7 +60,7 @@ internal sealed class LocalPlayer
         var best = float.MaxValue;
         foreach (var hit in Physics.RaycastAll(from, Vector3.down, GroundRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
-            if (hit.distance >= best || hit.transform.IsChildOf(_player.transform)) continue;
+            if (hit.distance >= best || hit.transform.IsChildOf(_player.transform) || RemoteAvatar.IsBody(hit.transform)) continue;
             best = hit.distance;
             ground = hit.point;
             GroundName = hit.transform.name;
@@ -78,6 +81,7 @@ internal sealed class LocalPlayer
             if (camera == null) continue;
             _player = candidate;
             Camera = camera;
+            Radius = candidate.GetComponent<CharacterController>() is { } body ? body.radius * candidate.transform.lossyScale.x : 0.5f;
             return true;
         }
         return false;
