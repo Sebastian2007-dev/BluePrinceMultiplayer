@@ -49,6 +49,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Start | der Mitspieler sieht nur „Joining …“, keine Moduswahl |
 | Vorspann | läuft bei beiden an derselben Stelle; überspringt ihn der Host, endet er für beide. Der Mitspieler kann ihn nicht selbst überspringen |
 | Figur | steht an der richtigen Stelle, richtiger Name, kein starkes Ruckeln |
+| Handlungen | die Figur hält beim Draften und beim Öffnen der Karte einen Bauplan, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer, bricht Wände auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn danach |
 | Zuschauen | während einer auswählt, sieht der andere oben rechts die drei Karten; die Karte unter dem Zeiger ist umrandet |
 | Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht. Klicken beide gleichzeitig, entscheidet der Host, wer sie behält; beim anderen schließt sie sich, und er kann weiterlaufen |

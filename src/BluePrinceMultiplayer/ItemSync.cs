@@ -31,6 +31,8 @@ internal sealed class ItemSync
     // Aufbrechen und Aufschließen, je einmal am Boden und erhöht. Die Nummer geht über die Leitung.
     private static readonly string[] TrunkOpening = { "LOCK BREAK", "State 2", "LOCK BREAK 2", "State 7" };
 
+    private const string DirtPile = "DIRT PILE"; // verschwindet beim Graben
+
     private enum Kind : byte { Spawn = 20, Taken = 21, Opened = 22, List = 23 }
 
     private sealed class Item
@@ -229,7 +231,6 @@ internal sealed class ItemSync
             else if (IsHeld(item.Object))
             {
                 _leaving.Add(instance);
-                PickedUp?.Invoke();
                 (gone ??= new()).Add(item);
             }
             else if (item.Trunk != null && item.Opened == 0) CheckTrunk(item);
@@ -239,6 +240,7 @@ internal sealed class ItemSync
             foreach (var item in gone)
             {
                 Forget(item);
+                if (item.Trunk == null && item.Prefab != DirtPile) PickedUp?.Invoke();
                 if (_session.IsLinked) SendId(Kind.Taken, item.Id, 0);
             }
         if (!_session.IsLinked) return;

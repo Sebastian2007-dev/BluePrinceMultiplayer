@@ -139,9 +139,15 @@ internal sealed class DevCommands
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
                     if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0]) && fsm.FsmVariables.FindFsmBool(args[1]) is { } flag) flag.Value = args[2] == "1";
                 return true;
-            case "springe": // Ende des Pfads, Zustand
+            case "springe": // Ende des Pfads, Zustand, Maus aus
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
-                    if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0])) fsm.Fsm.SetState(args[1]);
+                    if (fsm.gameObject.activeInHierarchy && FsmDump.PathOf(fsm.transform).EndsWith(args[0]))
+                    {
+                        if (args.Length > 2) // dritter Wert: der Zustand soll nicht auf die Maus achten
+                            foreach (var action in fsm.Fsm.GetState(args[1]).Actions)
+                                if (action.GetIl2CppType().Name.StartsWith("MousePick")) action.Enabled = false;
+                        fsm.Fsm.SetState(args[1]);
+                    }
                 return true;
             case "ereignis": // Objektname oder Ende des Pfads, FSM-Ereignis
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())

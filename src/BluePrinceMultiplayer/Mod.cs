@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.4.0";
+    public const string Version = "0.5.0";
 }
 
 /// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -166,6 +166,7 @@ public sealed class Mod : MelonMod
             case "halte": _rooms.TestHold(args); return true;
             case "vorrat": _rooms.LogPool(); return true;
             case "interaktionen": _world.LogChains(); return true;
+            case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
             case "befreien": Unstick(); return true;
             case "vorspann": _intro.LogState(); return true;

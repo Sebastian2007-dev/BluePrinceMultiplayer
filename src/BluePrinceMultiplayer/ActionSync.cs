@@ -14,6 +14,7 @@ internal sealed class ActionSync
     private const byte Kind = 62;
     private const int MessageSize = 7;
     private const float CheckInterval = 0.1f;
+    private const string Workbench = "WorkShop Activate";
 
     // Zustände, in denen das Spiel ein Werkzeug benutzt. Nur nach einem eigenen Klick.
     private static readonly Regex Walls = new("Collapsable Wall|Breakable Brick Wall|breackaway wall|BrickWall|Falling Bricks");
@@ -26,7 +27,7 @@ internal sealed class ActionSync
     private Motions.Act _timed, _sent;
     private float _timedUntil;
     private byte _sequence;
-    private GameObject _workshop;
+    private PlayMakerFSM _workshop; // Werkbank, die der eigene Spieler zuletzt angeklickt hat
     private Prop _grabbed;
 
     /// <summary>Was der Mitspieler gerade tut. <see cref="PeerSequence"/> ändert sich mit jeder neuen Handlung.</summary>
@@ -87,7 +88,11 @@ internal sealed class ActionSync
     /// <summary>Ein Objekt durchläuft nach einem eigenen Klick einen Zustand.</summary>
     private void OnUsed(string name, string state)
     {
-        if (name.StartsWith("DIRT PILE"))
+        if (name == Workbench)
+        {
+            if (_workshop == null) _workshop = GameObject.Find(Workbench)?.GetComponent<PlayMakerFSM>();
+        }
+        else if (name.StartsWith("DIRT PILE"))
         {
             if (state is "Click" or "Click 2") Start(Motions.Act.Dig, 1.4f);
             else if (state == "Click 3") Start(Motions.Act.DrillFloor, 1.4f);
@@ -115,8 +120,7 @@ internal sealed class ActionSync
         if (!RoomBuilder.IsDayRunning) return Motions.Act.None;
         if (RoomBuilder.IsDraftOpen) return Motions.Act.Draft;
         if (Fsms.Find("UI OVERLAY CAM/MENU")?.FsmVariables.FindFsmBool("BlueprintOpen")?.Value == true) return Motions.Act.Map;
-        if (_workshop == null) _workshop = GameObject.Find("UI OVERLAY CAM")?.transform.Find("Workshop Menu")?.gameObject;
-        return _workshop != null && _workshop.activeInHierarchy ? Motions.Act.Craft : Motions.Act.None;
+        return _workshop != null && _workshop.ActiveStateName is ("wait" or "Click" or "State 3") ? Motions.Act.Craft : Motions.Act.None;
     }
 
     private void Send()

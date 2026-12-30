@@ -110,7 +110,8 @@ internal sealed class Prop
         return true;
     }
 
-    private static MeshFilter Find(string name)
+    /// <summary>Vorlage im Speicher des Spiels, auch wenn sie nirgends steht.</summary>
+    public static MeshFilter Find(string name)
     {
         if (Sources.TryGetValue(name, out var known) && known != null) return known;
         foreach (var filter in Resources.FindObjectsOfTypeAll<MeshFilter>())

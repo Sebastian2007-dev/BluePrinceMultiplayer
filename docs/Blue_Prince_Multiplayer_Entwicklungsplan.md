@@ -161,6 +161,15 @@ Raumvorrat, Fortschritt und Interaktionen, geprüft mit 0.4.0 (30.12.2026) auf e
 | Inhalt | Wer öffnet, würfelt. Beim anderen wird das Hinlegen unterdrückt |
 | Abbruch | Trennt sich die Verbindung mitten in einer Aktion, wird das Objekt wieder frei |
 
+Hänger bei der Raumauswahl und Handlungen der Figur, geprüft mit 0.5.0 (30.12.2026) auf einem Rechner:
+
+| Thema | Befund |
+|---|---|
+| Hänger | Im Test mit 0.4.0 blieb der Gast rund sechs Minuten in einer Raumauswahl stecken. Nachgestellt ließ es sich einmal: Das Sperren der Karten bis zur Zusage des Hosts griff in die laufende Auswahl ein, danach wartete die Tür (`State Hooper`) auf eine Wahl, die das Spiel schon verworfen hatte. Seit das Sperren weg ist, liefen sieben Auswahlen mit schnellem Klicken ohne Hänger. Ob es derselbe Fehler wie im Test war, ist nicht belegt |
+| Absicherung | Wartet eine Tür 3 s ohne offene Auswahl, gibt der Mod sie und den Spieler frei. F4 macht das von Hand in jedem Zustand. Beides schreibt den Zustand in die Protokolle beider Spieler, ebenso eine Auswahl, die länger als 25 s dauert |
+| Handlungen | `ActionSync` erkennt sie an offenen Fenstern (Draften, Karte, Werkbank), an Zuständen nach einem eigenen Klick (`DIRT PILE`, `Dig Trigger`, `Trunk Code`, Wände) und am Aufheben. Übertragen wird nur die Nummer der Handlung |
+| Werkzeuge | `Prop` übernimmt Mesh und Material der Vorlagen aus dem laufenden Spiel, ohne Spiellogik. Im Repository liegt davon nichts |
+
 Ungeprüft: Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
 Folgerungen:
@@ -614,7 +623,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Fehler aus dem Test beheben: verpasste Türöffnung, gleichzeitiger Klick auf dieselbe Tür, Hänger durch Klick ins Konsolenfenster (auf einem Rechner geprüft).
 - [x] Gemeinsamer Vorspann, Gast ohne Moduswahl, Zuschauen beim Draften (auf einem Rechner geprüft).
 - [x] Reservierungen vom Host bestätigen lassen, gemeinsamer Raumvorrat, Außenraum (auf einem Rechner geprüft).
-- [ ] Version 0.4.0 mit zwei Spielern testen.
+- [x] Version 0.4.0 mit zwei Spielern testen (Räume und Figur liefen; der Gast hing einmal in der Raumauswahl fest).
+- [x] Hänger bei der Raumauswahl beheben und absichern, Taste F4 (auf einem Rechner geprüft).
+- [x] Handlungen der Figur mit echten Gegenständen (auf einem Rechner geprüft).
+- [ ] Version 0.5.0 mit zwei Spielern testen.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.
 - [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).

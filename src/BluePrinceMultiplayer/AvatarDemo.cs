@@ -12,6 +12,7 @@ namespace BluePrinceMultiplayer;
 internal sealed class AvatarDemo
 {
     private const float Distance = 4f;
+    private const string DemoItem = "GEAR WRENCH"; // liegt beim Greifen in der Hand
     private const float ActSeconds = 1.6f; // so oft wiederholt sich eine kurze Handlung
     private const float StepSeconds = 7f;
     private const float SendInterval = 1f / 15f;
@@ -153,7 +154,8 @@ internal sealed class AvatarDemo
             if (_step >= Step.Draft && now >= _nextAct)
             {
                 _nextAct = now + (_step is Step.Grab or Step.Hammer or Step.Dig ? ActSeconds : float.MaxValue);
-                _avatar.Do((Motions.Act)(_step - Step.Draft + (int)Motions.Act.Draft));
+                var item = _step == Step.Grab ? Prop.Find(DemoItem) : null;
+                _avatar.Do((Motions.Act)(_step - Step.Draft + (int)Motions.Act.Draft), item == null ? null : Prop.FromItem(item.transform));
             }
             _avatar.Update(now, Time.unscaledDeltaTime, _player.Camera.transform.position);
             _frames++;

@@ -70,8 +70,21 @@ internal sealed class PlayerSync
         _avatar?.Push(time, pose.Position, pose.Yaw);
     }
 
+#if DEV
+    private PlayerPose? _testPeer;
+
+    /// <summary>Stellt einen nachgestellten Mitspieler vor den Spieler, als kämen seine Positionen über das Netz.</summary>
+    public void TestPeer(float distance)
+    {
+        if (_player.Refresh()) _testPeer = new PlayerPose(0, _player.Feet + Quaternion.Euler(0f, _player.Yaw, 0f) * Vector3.forward * distance, _player.Yaw + 150f);
+    }
+#endif
+
     public void LateUpdate()
     {
+#if DEV
+        if (_testPeer is { } test) OnPose(test with { Milliseconds = (int)(Time.realtimeSinceStartup * 1000f) });
+#endif
         if (!_session.IsLinked || !_inEstate) return;
         var now = Time.realtimeSinceStartup;
 
