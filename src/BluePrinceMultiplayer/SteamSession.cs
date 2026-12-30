@@ -86,9 +86,9 @@ internal sealed class SteamSession
     public string Report { get; private set; } = "";
     public float Progress => _mode is Mode.Guest or Mode.Solo ? _sent / (PingsPerMode * 2f) : 0f;
 
-    public void StartSolo() => Start(Mode.Solo, "Teste die Verbindung auf diesem PC ...", BeginSolo);
-    public void StartHost() => Start(Mode.Host, "Lobby wird erstellt ...", BeginHost);
-    public void StartGuest(ulong lobbyId) => Start(Mode.Guest, "Trete der Lobby bei ...", () => BeginGuest(lobbyId));
+    public void StartSolo() => Start(Mode.Solo, "Testing the connection on this PC ...", BeginSolo);
+    public void StartHost() => Start(Mode.Host, "Creating lobby ...", BeginHost);
+    public void StartGuest(ulong lobbyId) => Start(Mode.Guest, "Joining lobby ...", () => BeginGuest(lobbyId));
 
     /// <summary>Löscht das letzte Ergebnis, damit die Oberfläche wieder den Startbildschirm zeigt.</summary>
     public void Reset()
@@ -113,7 +113,7 @@ internal sealed class SteamSession
             var id = unchecked((ulong)Marshal.ReadInt64(p));
             _log.Msg("Steam-Einladung angenommen.");
             if (id == LobbyId) return;
-            Stop("neue Einladung angenommen");
+            Stop("accepted a new invite");
             StartGuest(id);
         }));
     }
@@ -127,7 +127,7 @@ internal sealed class SteamSession
         {
             if (SteamAPI.GetHSteamUser().m_HSteamUser == 0)
             {
-                Status = "Steam ist noch nicht bereit. Bitte kurz warten und nochmal versuchen.";
+                Status = "Steam is not ready yet. Please wait a moment and try again.";
                 Success = false;
                 _log.Warning("Verbindungstest: Steam ist noch nicht bereit.");
                 return;
@@ -184,14 +184,14 @@ internal sealed class SteamSession
         if (!IsCurrent(run, result == EResult.k_EResultOK, id)) return;
         if (result != EResult.k_EResultOK)
         {
-            Stop($"Lobby nicht erstellt: {result}", "Steam konnte keine Lobby erstellen. Bitte nochmal versuchen.");
+            Stop($"Lobby not created: {result}", "Steam could not create a lobby. Please try again.");
             return;
         }
 
         _lobby = new CSteamID(id);
         SteamMatchmaking.SetLobbyData(_lobby, SteamLobby.VersionKey, ModInfo.Version);
         OpenListenSocket();
-        Status = "Lobby ist offen. Lade jetzt deinen Mitspieler ein.";
+        Status = "Your lobby is open. Invite a friend now.";
         _log.Msg($"Lobby bereit: {id}");
     });
 
@@ -202,11 +202,11 @@ internal sealed class SteamSession
         if (!IsCurrent(run, ok, id)) return;
         if (!ok)
         {
-            Stop($"Beitritt abgelehnt: {response}", response switch
+            Stop($"Join refused: {response}", response switch
             {
-                EChatRoomEnterResponse.k_EChatRoomEnterResponseDoesntExist => "Diese Lobby gibt es nicht mehr. Lass dir eine neue Einladung schicken.",
-                EChatRoomEnterResponse.k_EChatRoomEnterResponseFull => "Die Lobby ist schon voll.",
-                _ => "Der Beitritt hat nicht geklappt. Lass dir eine neue Einladung schicken.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseDoesntExist => "This lobby no longer exists. Ask for a new invite.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseFull => "This lobby is already full.",
+                _ => "Could not join the lobby. Ask for a new invite.",
             });
             return;
         }
@@ -215,21 +215,21 @@ internal sealed class SteamSession
         var version = SteamMatchmaking.GetLobbyData(_lobby, SteamLobby.VersionKey);
         if (version != ModInfo.Version)
         {
-            Stop($"andere Mod-Version: Host '{version}', hier '{ModInfo.Version}'",
+            Stop($"different mod version: host '{version}', here '{ModInfo.Version}'",
                 version.Length == 0
-                    ? "Das ist keine Lobby dieses Mods."
-                    : $"Ihr habt verschiedene Mod-Versionen: Host {version}, du {ModInfo.Version}. Beide brauchen dieselbe.");
+                    ? "This lobby does not belong to this mod."
+                    : $"Your mod versions differ: host {version}, you {ModInfo.Version}. Both players need the same one.");
             return;
         }
 
         var owner = SteamMatchmaking.GetLobbyOwner(_lobby).m_SteamID;
         if (owner == SteamUser.GetSteamID().m_SteamID)
         {
-            Stop("der Host ist nicht mehr in der Lobby", "Der Host ist nicht mehr da. Lass dir eine neue Einladung schicken.");
+            Stop("the host is no longer in the lobby", "The host has left. Ask for a new invite.");
             return;
         }
 
-        Status = "Lobby gefunden, verbinde mit dem Host ...";
+        Status = "Lobby found, connecting to the host ...";
         _log.Msg("Lobby beigetreten, verbinde per P2P ...");
         PeerName = SteamFriends.GetFriendPersonaName(new CSteamID(owner));
         Connect(owner);
@@ -251,7 +251,7 @@ internal sealed class SteamSession
     private void OpenListenSocket()
     {
         _listenSocket = SteamNative.CreateListenSocketP2P(SteamNative.Sockets, VirtualPort, 0, IntPtr.Zero);
-        if (_listenSocket == 0) throw new InvalidOperationException("Listen-Socket konnte nicht geöffnet werden.");
+        if (_listenSocket == 0) throw new InvalidOperationException("Could not open the listen socket.");
     }
 
     private void Connect(ulong steamId)
@@ -264,7 +264,7 @@ internal sealed class SteamSession
 
         var remote = SteamNative.Identity.FromSteamId(steamId);
         _guestConnection = SteamNative.ConnectP2P(SteamNative.Sockets, ref remote, VirtualPort, 0, IntPtr.Zero);
-        if (_guestConnection == 0) throw new InvalidOperationException("Verbindung konnte nicht gestartet werden.");
+        if (_guestConnection == 0) throw new InvalidOperationException("Could not start the connection.");
     }
 
     private void OnStatusChanged(IntPtr p) => Guard(() =>
@@ -289,7 +289,7 @@ internal sealed class SteamSession
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected when !incoming && !_guestConnected: // Steam meldet den Zustand teils doppelt
                 _guestConnected = true;
                 _nextPing = Time.realtimeSinceStartup;
-                Status = "Verbunden! Die Verbindung wird getestet ...";
+                Status = "Connected! Testing the connection ...";
                 _log.Msg($"[Gast] Verbunden nach {Time.realtimeSinceStartup - _connectStarted:0.0} s, sende {PingsPerMode * 2} Pings ...");
                 break;
 
@@ -341,12 +341,12 @@ internal sealed class SteamSession
 
         _hostConnection = connection;
         _hostPings = 0;
-        PeerName = _mode == Mode.Solo ? "dir selbst" : SteamFriends.GetFriendPersonaName(new CSteamID(_candidateId));
+        PeerName = _mode == Mode.Solo ? "yourself" : SteamFriends.GetFriendPersonaName(new CSteamID(_candidateId));
         if (_mode == Mode.Host)
         {
             Success = null;
             Report = "";
-            Status = $"{PeerName} ist da. Die Verbindung wird getestet ...";
+            Status = $"{PeerName} has joined. Testing the connection ...";
         }
         _log.Msg("[Host] Mitspieler angenommen.");
     }
@@ -373,14 +373,14 @@ internal sealed class SteamSession
             SetHostLinked(false);
             if (_mode != Mode.Host) return;
             Success = null;
-            Status = $"Die Verbindung zu {PeerName} ist beendet. Deine Lobby bleibt offen, ein neuer Beitritt ist möglich.";
+            Status = $"The connection to {PeerName} has ended. Your lobby stays open, so they can join again.";
             return;
         }
 
         var wasLinked = _guestLinked;
         _guestConnection = 0;
-        Stop($"Verbindung verloren oder nicht zustande gekommen (Code {reason})",
-            wasLinked ? $"Die Verbindung zu {PeerName} ist beendet (Code {reason})." : $"Keine Verbindung zum Host (Code {reason}). Prüft, ob der Host seine Lobby noch offen hat, und versucht es nochmal.");
+        Stop($"connection lost or not established (code {reason})",
+            wasLinked ? $"The connection to {PeerName} has ended (code {reason})." : $"Could not connect to the host (code {reason}). Check that the host's lobby is still open and try again.");
     }
 
     public void Update()
@@ -392,7 +392,7 @@ internal sealed class SteamSession
             var now = Time.realtimeSinceStartup;
             if (_pendingLobby != null && now > _lobbyDeadline)
             {
-                Stop("keine Lobby-Antwort von Steam", "Steam antwortet nicht. Prüfe deine Internetverbindung und versuche es nochmal.");
+                Stop("no lobby response from Steam", "Steam is not responding. Check your internet connection and try again.");
                 return;
             }
 
@@ -431,11 +431,11 @@ internal sealed class SteamSession
         SteamNative.GetConnectionInfo(SteamNative.Sockets, _guestConnection, out var info);
         var ok = _reliablePongs == PingsPerMode && _unreliablePongs > 0;
 
-        var report = $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest: {(ok ? "OK" : "FEHLER")}\n" +
-                     $"Zuverlässig: {_reliablePongs}/{PingsPerMode}, unzuverlässig: {_unreliablePongs}/{PingsPerMode}\n";
-        if (pongs > 0) report += $"Antwortzeit inkl. Framezeiten: Mittel {_rttSum / pongs:0} ms, Maximum {_rttMax:0} ms\n";
-        if (gotStatus) report += $"Steam-Ping: {status.Ping} ms, Qualität lokal/entfernt: {status.QualityLocal:0.00}/{status.QualityRemote:0.00}\n";
-        report += $"Weg: {(_mode == Mode.Solo ? "lokal (Solo)" : info.IsRelayed ? "Steam-Relay" : "direkt")}";
+        var report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test: {(ok ? "OK" : "FAILED")}\n" +
+                     $"Reliable: {_reliablePongs}/{PingsPerMode}, unreliable: {_unreliablePongs}/{PingsPerMode}\n";
+        if (pongs > 0) report += $"Response time incl. frame times: average {_rttSum / pongs:0} ms, maximum {_rttMax:0} ms\n";
+        if (gotStatus) report += $"Steam-Ping: {status.Ping} ms, quality local/remote: {status.QualityLocal:0.00}/{status.QualityRemote:0.00}\n";
+        report += $"Route: {(_mode == Mode.Solo ? "local (solo)" : info.IsRelayed ? "Steam relay" : "direct")}";
         foreach (var line in report.Split('\n')) _log.Msg(line);
 
         Send(_guestConnection, Msg.Done, true, pongs, ok ? 1 : 0);
@@ -454,15 +454,15 @@ internal sealed class SteamSession
         // Mit linger, damit die letzte Nachricht noch ankommt.
         SteamNative.CloseConnection(SteamNative.Sockets, _guestConnection, 0, "done", true);
         _guestConnection = 0;
-        Stop("FEHLER, Nachrichten fehlen", "Verbunden, aber es sind Nachrichten verloren gegangen.");
+        Stop("FAILED, messages missing", "Connected, but some messages were lost.");
         Report = report;
     }
 
     private string LinkedStatus => _mode == Mode.Solo
-        ? "Geschafft! Lade jetzt deinen Spielstand. Im Anwesen macht eine Figur deine Bewegungen nach."
+        ? "It works! Now load your profile. A figure in the estate will copy your movements."
         : IsRunningAsGuest
-            ? $"Verbunden mit {PeerName}! Du spielst in einer Kopie dieses Spielstands. Dein eigener bleibt unverändert."
-            : $"Verbunden mit {PeerName}! Lade jetzt deinen Spielstand. {PeerName} kommt von selbst nach.";
+            ? $"Connected to {PeerName}! You will play in a copy of their profile. Your own profiles stay untouched."
+            : $"Connected to {PeerName}! Start your profile now. {PeerName} will follow automatically.";
 
     private void SetHostLinked(bool linked)
     {
@@ -497,7 +497,7 @@ internal sealed class SteamSession
         _record?.Dispose();
         _record = new System.IO.StreamWriter(recordPath) { AutoFlush = true };
         _mode = guest ? Mode.Guest : Mode.Host;
-        PeerName = guest ? "Test-Host" : "Test-Gast";
+        PeerName = guest ? "Test-Host" : "Test-Guest";
         Status = LinkedStatus;
         _fakeLink = true;
         LinkChanged?.Invoke();
@@ -551,15 +551,15 @@ internal sealed class SteamSession
         }
         else if (type == Msg.Done)
         {
-            var summary = $"{_hostPings}/{PingsPerMode * 2} Pings empfangen, {number} Antworten kamen an";
+            var summary = $"{_hostPings}/{PingsPerMode * 2} pings received, {number} replies arrived";
             _log.Msg($"[Host] Gast ist fertig: {summary}");
             SetHostLinked(timestamp == 1);
             if (_mode != Mode.Host) return;
             Success = timestamp == 1;
             Status = Success.Value
                 ? LinkedStatus
-                : $"{PeerName} war verbunden, aber es sind Nachrichten verloren gegangen.";
-            Report = $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest (Host): {(Success.Value ? "OK" : "FEHLER")}\n{summary}";
+                : $"{PeerName} was connected, but some messages were lost.";
+            Report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test (host): {(Success.Value ? "OK" : "FAILED")}\n{summary}";
         }
     }
 
@@ -647,7 +647,7 @@ internal sealed class SteamSession
         _mode = Mode.Off;
         Status = message ?? "";
         Success = message == null ? null : success;
-        Report = message == null ? "" : $"Blue Prince Multiplayer {ModInfo.Version}, Verbindungstest: {reason}";
+        Report = message == null ? "" : $"Blue Prince Multiplayer {ModInfo.Version}, connection test: {reason}";
         _pendingLobby = null;
         var wasLinked = IsLinked;
         _guestConnected = _guestLinked = _hostLinked = _fakeLink = false;
@@ -683,7 +683,7 @@ internal sealed class SteamSession
     private void Fail(Exception e)
     {
         _log.Error($"Verbindungstest: {e}");
-        Stop("FEHLER: " + e.Message, "Da ist etwas schiefgegangen. Bitte schick das Ergebnis an den Entwickler.");
+        Stop("ERROR: " + e.Message, "Something went wrong. Please send the report to the developer.");
     }
 
     private void Try(Action action)

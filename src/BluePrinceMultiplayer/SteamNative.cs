@@ -61,7 +61,7 @@ internal static class SteamNative
 
     // Nach dem Herunterfahren von Steam liefert die DLL null; ein Aufruf damit würde das Spiel abstürzen lassen.
     private static IntPtr NotNull(IntPtr p) =>
-        p != IntPtr.Zero ? p : throw new InvalidOperationException("Steam-Networking ist nicht verfügbar.");
+        p != IntPtr.Zero ? p : throw new InvalidOperationException("Steam networking is not available.");
 
     [DllImport(Dll, EntryPoint = "SteamAPI_SteamNetworkingSockets_SteamAPI_v012", CallingConvention = Cdecl)]
     private static extern IntPtr GetSockets();

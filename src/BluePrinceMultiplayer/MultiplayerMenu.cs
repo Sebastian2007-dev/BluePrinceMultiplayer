@@ -1,0 +1,429 @@
+using System;
+using System.Collections.Generic;
+using Il2Cpp;
+using Il2CppBluePrince.Inputs;
+using Il2CppHutongGames.PlayMaker.Actions;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppTMPro;
+using MelonLoader;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>
+/// Der Punkt MULTIPLAYER im Hauptmenü und die Seite dahinter. Solange die Seite offen ist, gelten die
+/// Multiplayer-Profile. Profilauswahl, Continue und New Game sind die echten Teile des Spiels.
+/// </summary>
+internal sealed class MultiplayerMenu
+{
+    private const string MainMenuScene = "Main Menu";
+    private const string SaveReadState = "State 3"; // liest das zuletzt gewählte Profil neu ein
+    private const string SaveIdleState = "Save";
+    private const float FirstRow = -3.33f;
+    private const float RowHeight = 0.07f;
+    private const int BreaksPerRow = 3;
+    private const float SaveTimeout = 2f;
+    private const float ClipboardInterval = 0.5f;
+    private const float HiddenSlotOffset = 50f;
+    private const float StatusWidth = 5.4f;
+    private const float StatusGap = 0.02f;
+    private static readonly Color StatusColor = new(0.78f, 0.82f, 0.88f, 1f);
+
+    private readonly SteamSession _session;
+    private readonly DaySync _day;
+    private readonly MelonLogger.Instance _log;
+
+    private GameObject _root, _main, _page, _saveFiles, _newGame, _lines;
+    private PlayMakerFSM _currentSave;
+    private Transform _slot4, _button4;
+    private float _slot4Y, _button4Y;
+    private ControllerSelector _selector;
+    private TextMeshPro _frame, _status;
+    private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _copyReport, _leave, _return;
+    private MenuItem[] _all;
+    private MenuItem[] _shown = Array.Empty<MenuItem>();
+    private PlayMakerFSM _profilesSource;
+
+    private bool _inMenu, _failed, _open, _submenu, _joining, _returning, _starting;
+    private float _returnUntil, _nextClipboardCheck;
+    private ulong _clipboardLobby;
+    private string _problem = "", _statusText = "", _copied = "";
+
+    public MultiplayerMenu(SteamSession session, DaySync day, MelonLogger.Instance log)
+    {
+        _session = session;
+        _day = day;
+        _log = log;
+    }
+
+    /// <summary>Nach DaySync aufrufen, das zuvor eine Kopie des Hosts zurücknimmt.</summary>
+    public void SceneLoaded(bool inMenu)
+    {
+        _inMenu = inMenu;
+        _open = _submenu = _joining = _returning = _starting = _failed = false;
+        _problem = "";
+        _page = null;
+        // Das Menü liest den Spielstand erst einige Bilder später.
+        if (inMenu && !_session.IsRunning) MultiplayerSave.Deactivate(_log);
+    }
+
+    public void Update()
+    {
+        if (!_inMenu || _failed) return;
+        try
+        {
+            if (_page == null && !Build()) return;
+            UpdateMenu();
+        }
+        catch (Exception e)
+        {
+            _failed = true; // sonst eine Fehlermeldung pro Bild
+            _log.Error($"Multiplayer-Menü deaktiviert: {e}");
+        }
+    }
+
+    private bool Build()
+    {
+        if (_root == null)
+        {
+            foreach (var root in SceneManager.GetSceneByName(MainMenuScene).GetRootGameObjects())
+                switch (root.name)
+                {
+                    case "MAIN MENU": _root = root; break;
+                    case "SAVE FILES": _saveFiles = root; break;
+                    case "NEW GAME SELECTION": _newGame = root; break;
+                    case "CURRENT SAVE": _currentSave = root.GetComponent<PlayMakerFSM>(); break;
+                }
+        }
+        // Erst wenn das Menü läuft, sind seine FSMs eingerichtet. Der Bildschirm ist dann noch schwarz.
+        _main = _root.transform.Find("MAINMENU LAYOUT").gameObject;
+        if (!_main.activeInHierarchy) return false;
+
+        var profiles = _main.transform.Find("Profiles Click");
+        _profilesSource = profiles.GetComponent<PlayMakerFSM>();
+
+        // In einem inaktiven Behälter kopieren, damit nichts anläuft, bevor es zurechtgeschnitten ist.
+        var workshop = new GameObject("Multiplayer Workshop");
+        workshop.SetActive(false);
+        var page = Object.Instantiate(_main, workshop.transform);
+        page.name = "MULTIPLAYER LAYOUT";
+        page.SetActive(false);
+        foreach (var fsm in page.GetComponents<PlayMakerFSM>()) Object.DestroyImmediate(fsm);
+        for (var i = page.transform.childCount - 1; i >= 0; i--)
+        {
+            var child = page.transform.GetChild(i);
+            if (child.name == "Lines") _lines = child.gameObject;
+            else Object.DestroyImmediate(child.gameObject);
+        }
+        _selector = page.GetComponent<ControllerSelector>();
+        _selector.DefaultSelection = null;
+        // Das Spiel gibt Maus und Controller im Original erst frei, wenn das Menü eingeblendet ist. Die Kopie ist älter.
+        _selector.enabled = true;
+        _frame = _lines.GetComponentInChildren<TextMeshPro>(true);
+
+        var parent = page.transform;
+        MenuItem Own(string name, string label) => new(profiles, parent, _selector, name, label);
+        MenuItem Native(string source, string name) => new(_main.transform.Find(source), parent, _selector, name, null);
+        _host = Own("Host Click", "HOST");
+        _join = Own("Join Click", "JOIN");
+        _joinNow = Own("Join Lobby Click", "JOIN LOBBY");
+        _invite = Own("Invite Click", "INVITE FRIEND");
+        _copyId = Own("Copy Lobby Click", "COPY LOBBY ID");
+        _copyReport = Own("Copy Report Click", "COPY REPORT");
+        _leave = Own("Leave Click", "LEAVE LOBBY");
+        _return = Own("Multiplayer Return Click", "RETURN");
+        _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
+        _continue = Native("Continue Click", "Multiplayer Continue Click");
+        _new = Native("New Game Click", "Multiplayer New Game Click");
+        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new };
+        BuildStatus(parent);
+
+        parent.SetParent(_root.transform, false);
+        Object.Destroy(workshop);
+        BuildEntry(profiles);
+
+        _slot4 = _saveFiles.transform.Find("SAVE SLOT 4");
+        _button4 = _saveFiles.transform.Find("BUTTON 4");
+        _slot4Y = _slot4.localPosition.y;
+        _button4Y = _button4.localPosition.y;
+        _shown = Array.Empty<MenuItem>();
+        _page = page;
+        _log.Msg("Multiplayer-Menü eingerichtet.");
+        return true;
+    }
+
+    private void BuildStatus(Transform parent)
+    {
+        var source = _main.transform.Find("Continue Click/Day Text");
+        var status = Object.Instantiate(source.gameObject, parent);
+        status.name = "Multiplayer Status";
+        foreach (var fsm in status.GetComponents<PlayMakerFSM>()) Object.DestroyImmediate(fsm);
+        status.transform.localScale = source.parent.localScale;
+        _status = status.GetComponent<TextMeshPro>();
+        _status.color = StatusColor;
+        var label = _main.transform.Find("Profiles Click").GetComponentInChildren<TextMeshPro>(true);
+        _status.font = label.font; // die Handschrift des Tagestexts ist in Sätzen schlecht zu lesen
+        _status.fontStyle = FontStyles.UpperCase; // die Menüschrift hat nur Großbuchstaben
+        _status.enableWordWrapping = true;
+        _status.overflowMode = TextOverflowModes.Overflow;
+        _status.alignment = TextAlignmentOptions.Top;
+        _status.rectTransform.pivot = new Vector2(0.5f, 1f);
+        _status.rectTransform.sizeDelta = new Vector2(StatusWidth, 0f); // ragt nach unten heraus
+        _status.margin = Vector4.zero;
+        _status.lineSpacing = 0f;
+        _status.text = "";
+        status.SetActive(true);
+    }
+
+    /// <summary>Setzt den Punkt zwischen Profiles und Settings und schafft im Aufbau des Spiels Platz dafür.</summary>
+    private void BuildEntry(Transform profiles)
+    {
+        var selector = _main.GetComponent<ControllerSelector>();
+        _entry = new MenuItem(profiles, _main.transform, selector, "Multiplayer Click", "MULTIPLAYER");
+
+        var selectables = new List<ControllerSelectable>();
+        var after = profiles.GetComponent<ControllerSelectable>();
+        foreach (var selectable in selector.Selectables)
+        {
+            selectables.Add(selectable);
+            if (selectable == after) selectables.Add(_entry.Selectable);
+        }
+        if (!selectables.Contains(_entry.Selectable)) selectables.Add(_entry.Selectable);
+        selector.Selectables = new Il2CppReferenceArray<ControllerSelectable>(selectables.ToArray());
+
+        foreach (var state in _main.transform.Find("Layout Setup").GetComponent<PlayMakerFSM>().FsmStates)
+        foreach (var action in state.Actions)
+        {
+            if (action.TryCast<SetPosition>() is { } position)
+            {
+                var target = position.gameObject.GameObject.Value;
+                if (target != null && target.name is "Settings Click" or "Quit Click") position.y = position.y.Value - RowHeight;
+            }
+            else if (action.TryCast<setTextmeshProText>() is { } text && text.textString.Value.StartsWith('_'))
+            {
+                var first = text.textString.Value.IndexOf('\n');
+                text.textString = text.textString.Value.Insert(first, new string('\n', BreaksPerRow));
+            }
+        }
+    }
+
+    private void UpdateMenu()
+    {
+        if (_root == null) { _page = null; _inMenu = false; return; } // das Anwesen wird geladen
+        UpdateEntry();
+        if (_day.IsStarting) return;
+
+        if (_returning) { FinishReturn(); return; }
+        if (!_open)
+        {
+            var wanted = _session.IsRunning || _session.Status.Length > 0;
+            if (_main.activeInHierarchy && (_entry.WasClicked() || wanted)) Open();
+            return;
+        }
+
+        // Die Teile des Spiels kehren immer zum normalen Hauptmenü zurück, hier geht es auf der eigenen Seite weiter.
+        if (_main.activeSelf)
+        {
+            _submenu = true; // blendet noch aus, während die Seite schon zu sehen ist
+            _main.SetActive(false);
+            _page.SetActive(true);
+            _shown = Array.Empty<MenuItem>();
+        }
+        else if (!_saveFiles.activeSelf && !_newGame.activeSelf) _submenu = false;
+        else if (!_submenu) _page.SetActive(false);
+
+        HideFourthProfile(MultiplayerSave.Active);
+        if (_newGame.activeSelf && !_session.IsRunning) _session.StartHost(); // ein neues Profil startet sofort ins Spiel
+        if (!_page.activeSelf) return;
+        if (UpdateStart()) return;
+        HandleClicks();
+        if (_open && !_returning) Refresh();
+    }
+
+    private void UpdateEntry()
+    {
+        var settings = _main.transform.Find("Settings Click");
+        _entry.SetActive(settings.gameObject.activeSelf);
+        var position = settings.localPosition;
+        _entry.Place(position.x, position.y + RowHeight, position.z);
+        _entry.CopyColor(_profilesSource);
+    }
+
+    private void Open()
+    {
+        _problem = "";
+        try { MultiplayerSave.Activate(_log); }
+        catch (Exception e)
+        {
+            _log.Error($"Multiplayer-Profile nicht verfügbar: {e}");
+            _problem = "The multiplayer profiles could not be loaded. You can still join a friend.";
+        }
+        if (MultiplayerSave.Active && !GuestSave.Active) _currentSave.Fsm.SetState(SaveReadState);
+        _open = true;
+        _joining = _starting = false;
+        _main.SetActive(false);
+        _page.SetActive(true);
+        _shown = Array.Empty<MenuItem>();
+    }
+
+    private void Return()
+    {
+        _returning = true;
+        _returnUntil = Time.realtimeSinceStartup + SaveTimeout;
+        _page.SetActive(false);
+        HideFourthProfile(false);
+        if (!MultiplayerSave.Active || GuestSave.Active) return;
+        MultiplayerSave.Deactivate(_log);
+        _currentSave.Fsm.SetState(SaveReadState);
+    }
+
+    /// <summary>Das Hauptmenü darf erst wieder erscheinen, wenn das normale Profil eingelesen ist.</summary>
+    private void FinishReturn()
+    {
+        if (_currentSave.ActiveStateName != SaveIdleState && Time.realtimeSinceStartup < _returnUntil) return;
+        _returning = _open = false;
+        _main.SetActive(true);
+    }
+
+    private void HideFourthProfile(bool hide)
+    {
+        Move(_slot4, hide ? _slot4Y + HiddenSlotOffset : _slot4Y);
+        Move(_button4, hide ? _button4Y + HiddenSlotOffset : _button4Y);
+    }
+
+    private static void Move(Transform target, float y)
+    {
+        var position = target.localPosition;
+        if (Mathf.Approximately(position.y, y)) return;
+        position.y = y;
+        target.localPosition = position;
+    }
+
+    /// <summary>Continue blendet nur die Nachbarn im Original aus, auf der eigenen Seite passiert das hier.</summary>
+    private bool UpdateStart()
+    {
+        if (_continue.State is "Fade Out" or "State 5" or "State 8" or "State 6" or "State 7" || _new.State is "Fade Out 3" or "State 17")
+        {
+            if (!_starting)
+            {
+                _starting = true;
+                foreach (var item in _all)
+                    if (item != _continue && item != _new) item.SetActive(false);
+                _status.text = _statusText = "";
+            }
+            if (_continue.State is "State 8" or "State 6") _lines.SetActive(false);
+            return true;
+        }
+        return _starting && _continue.State is "State 1" or "Save Slot 1";
+    }
+
+    private void HandleClicks()
+    {
+        if (_host.WasClicked()) _session.StartHost();
+        else if (_join.WasClicked()) { _joining = true; _nextClipboardCheck = 0f; }
+        else if (_joinNow.WasClicked()) { _joining = false; _session.StartGuest(_clipboardLobby); }
+        else if (_invite.WasClicked()) _session.InviteFriend();
+        else if (_copyId.WasClicked()) Copy(_session.LobbyId.ToString());
+        else if (_copyReport.WasClicked()) Copy(_session.Report);
+        else if (_leave.WasClicked()) _session.Stop("by user");
+        else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && !_session.IsRunning) GoBack();
+    }
+
+    private void GoBack()
+    {
+        if (_session.Status.Length > 0) _session.Reset();
+        else if (_joining) _joining = false;
+        else Return();
+    }
+
+    private void Copy(string text)
+    {
+        GUIUtility.systemCopyBuffer = text;
+        _copied = text;
+    }
+
+    private void Refresh()
+    {
+        string status;
+        var items = new List<MenuItem>();
+        if (_session.IsRunning)
+        {
+            status = _session.Status;
+            if (_session.IsHost)
+            {
+                items.Add(MultiplayerSave.HasProfile(CurrentProfile) ? _continue : _new);
+                items.Add(_profiles);
+                if (_session.LobbyId != 0 && !_session.IsLinked) items.Add(_invite);
+                if (_session.LobbyId != 0 && !_session.IsLinked) items.Add(_copyId);
+                if (_copied.Length > 0 && _copied == _session.LobbyId.ToString()) status += "\nLobby ID copied.";
+            }
+            if (_day.Notice.Length > 0) status += "\n" + _day.Notice;
+            items.Add(_leave);
+        }
+        else if (_session.Status.Length > 0)
+        {
+            status = _session.Status;
+            if (_session.Report.Length > 0) items.Add(_copyReport);
+            if (_copied.Length > 0 && _copied == _session.Report) status += "\nReport copied.";
+            items.Add(_return);
+        }
+        else if (_joining)
+        {
+            CheckClipboard();
+            status = _clipboardLobby != 0
+                ? "Lobby ID found. You will play in the host's profile, your own profiles stay untouched."
+                : "Accept the invite in Steam and the game will connect automatically. Or copy the lobby ID you were sent.";
+            if (_clipboardLobby != 0) items.Add(_joinNow);
+            items.Add(_return);
+        }
+        else
+        {
+            status = _problem;
+            if (MultiplayerSave.Active) items.Add(_host);
+            items.Add(_join);
+            if (MultiplayerSave.Active) items.Add(_profiles);
+            items.Add(_return);
+        }
+        Show(items, status);
+    }
+
+    private int CurrentProfile => _currentSave.FsmVariables.GetFsmInt("current save").Value;
+
+    private void Show(List<MenuItem> items, string status)
+    {
+        foreach (var item in _all) item.CopyColor(_profilesSource);
+        var same = items.Count == _shown.Length;
+        for (var i = 0; same && i < items.Count; i++) same = items[i] == _shown[i];
+        if (!same)
+        {
+            _shown = items.ToArray();
+            var origin = _profilesSource.transform.localPosition;
+            var selectables = new ControllerSelectable[_shown.Length];
+            foreach (var item in _all) item.SetActive(items.Contains(item));
+            for (var i = 0; i < _shown.Length; i++)
+            {
+                _shown[i].Place(origin.x, FirstRow - i * RowHeight, origin.z);
+                selectables[i] = _shown[i].Selectable;
+            }
+            _selector.Selectables = new Il2CppReferenceArray<ControllerSelectable>(selectables);
+            _selector.ResetSelection();
+            _lines.SetActive(true);
+            var line = new string('_', 31);
+            _frame.text = line + new string('\n', BreaksPerRow * (_shown.Length + 1)) + line;
+            _frame.ForceMeshUpdate();
+            var frame = _frame.textBounds;
+            _status.transform.position = _frame.transform.TransformPoint(new Vector3(frame.center.x, frame.min.y, 0f)) + Vector3.down * StatusGap;
+        }
+        if (status == _statusText) return;
+        _status.text = _statusText = status;
+    }
+
+    private void CheckClipboard()
+    {
+        if (Time.realtimeSinceStartup < _nextClipboardCheck) return;
+        _nextClipboardCheck = Time.realtimeSinceStartup + ClipboardInterval;
+        _clipboardLobby = SteamSession.TryParseLobbyId(GUIUtility.systemCopyBuffer, out var id) ? id : 0;
+    }
+}

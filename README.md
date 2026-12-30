@@ -2,7 +2,7 @@
 
 Inoffizieller Koop-Mod für Blue Prince auf Basis von [MelonLoader](https://melonwiki.xyz/). Mehrere Spieler sollen gleichzeitig dasselbe Anwesen erkunden.
 
-**Status:** Testversion 0.1.0 für zwei Spieler ([Anleitung](docs/Verbindungstest.md)). Beide spielen im Haus des Hosts: Der Gast bekommt zu Tagesbeginn eine Kopie von dessen Spielstand, sein eigener bleibt unberührt. Räume, Gegenstände, Truhen und Türschlösser sind gemeinsam, und der nächste Tag beginnt erst, wenn beide fertig sind. Geprüft ist das bisher nur auf einem Rechner mit aufgezeichneten Nachrichten, noch nicht mit zwei echten Spielern. **Der Host spielt in seinem echten Spielstand. Vorher sichern!**
+**Status:** Testversion 0.2.0 für zwei Spieler ([Anleitung](docs/Verbindungstest.md)). Beide spielen im Haus des Hosts: Im Hauptmenü gibt es dafür den Punkt MULTIPLAYER mit HOST, JOIN und drei eigenen Profilen, getrennt von den normalen. Der Gast braucht kein Profil, er bekommt zu Tagesbeginn eine Kopie von dem des Hosts. Räume, Gegenstände, Truhen und Türschlösser sind gemeinsam, und der nächste Tag beginnt erst, wenn beide fertig sind. Geprüft ist das bisher nur auf einem Rechner mit aufgezeichneten Nachrichten, noch nicht mit zwei echten Spielern. **Vorher trotzdem den Spielstand sichern!**
 
 - [Spielkonzept](docs/Blue_Prince_Multiplayer_Spielkonzept.md)
 - [Entwicklungsplan](docs/Blue_Prince_Multiplayer_Entwicklungsplan.md)

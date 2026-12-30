@@ -18,6 +18,8 @@ internal sealed class DaySync
     private const string MenuContinue = "MAIN MENU";
     private const string MenuContinueChild = "MAINMENU LAYOUT/Continue Click";
     private const string MenuReadyState = "State 3";
+    private const string MenuNewGameChild = "MAINMENU LAYOUT/New Game Click";
+    private const string NewGameRoot = "NEW GAME SELECTION";
     private const float CheckInterval = 0.2f;
     private const int ChunkSize = 30000;
     private const int MaxPacked = 8 * 1024 * 1024;
@@ -49,6 +51,8 @@ internal sealed class DaySync
     /// <summary>Die Welt des Hosts gilt: Der Gast übernimmt sie, statt selbst zu würfeln.</summary>
     public bool FollowsHost => GuestSave.Active && Day != 0;
     public string Notice { get; private set; } = "";
+    /// <summary>Das Spiel des Gasts startet gleich über das Hauptmenü.</summary>
+    public bool IsStarting => _startWhenReady;
 
     public DaySync(SteamSession session, bool guestAllowed, MelonLogger.Instance log)
     {
@@ -168,7 +172,7 @@ internal sealed class DaySync
         catch (Exception e)
         {
             _log.Error($"Spielstand nicht lesbar: {e}");
-            Notice = "Dein Spielstand konnte nicht an den Mitspieler geschickt werden.";
+            Notice = "Your profile could not be sent to the other player.";
             return;
         }
 
@@ -217,7 +221,8 @@ internal sealed class DaySync
 
         if (_startWhenReady)
         {
-            Notice = "Der Spielstand des Hosts wird geladen ...";
+            Notice = "Loading the host's profile ...";
+            if (GuestSave.IsNewGame) { StartNewGame(); return; }
             var button = Fsms.Find(MenuContinue, MenuContinueChild);
             if (button == null || !button.gameObject.activeInHierarchy || button.ActiveStateName != MenuReadyState) return;
             _startWhenReady = false;
@@ -226,10 +231,24 @@ internal sealed class DaySync
         }
 
         if (!_session.IsLinked || !_session.IsRunningAsGuest) { Notice = ""; return; }
-        if (!_guestAllowed) Notice = "Der Schutz für deinen Spielstand konnte nicht eingerichtet werden. Du kannst deshalb nicht mitspielen.";
-        else if (_peerPhase != Phase.Playing) Notice = $"Warte, bis {_session.PeerName} den Spielstand lädt. Dein Spiel startet dann von selbst.";
+        if (!_guestAllowed) Notice = "The protection for your own profiles could not be set up, so you cannot join.";
+        else if (_peerPhase != Phase.Playing) Notice = $"Waiting for {_session.PeerName} to start a profile. Your game will then start automatically.";
         else if (now > _incomingDeadline) { _readyDay = 0; RequestCopy(); }
-        else Notice = "Der Spielstand des Hosts wird übertragen ...";
+        else Notice = "Receiving the host's profile ...";
+    }
+
+    /// <summary>Der Host hat gerade ein neues Profil begonnen: Auch der Gast beginnt mit Tag 1.</summary>
+    private void StartNewGame()
+    {
+        var intro = Fsms.Find(NewGameRoot, "Animation In");
+        if (intro != null)
+        {
+            _startWhenReady = false;
+            intro.SendEvent("Event 1"); // ohne Auswahl des Modus
+            return;
+        }
+        var button = Fsms.Find(MenuContinue, MenuNewGameChild);
+        if (button != null && button.gameObject.activeInHierarchy && button.ActiveStateName is "Prestate 2" or "Prestate 3" or "State 15") button.SendEvent("activate");
     }
 
     private bool UseReady()
@@ -245,7 +264,7 @@ internal sealed class DaySync
         catch (Exception e)
         {
             _log.Error($"Spielstand des Hosts nicht nutzbar: {e}");
-            _session.Stop("Spielstand des Hosts nicht nutzbar", "Der Spielstand des Hosts ließ sich nicht laden. Bitte schick das Ergebnis an den Entwickler.");
+            _session.Stop("host profile not usable", "The host's profile could not be loaded. Please send the report to the developer.");
             return false;
         }
     }
@@ -282,15 +301,15 @@ internal sealed class DaySync
             {
                 if (_peerPhase == Phase.Playing && _peerDay != _copyDay && Time.realtimeSinceStartup > _incomingDeadline) RequestCopy();
                 Notice = _peerPhase == Phase.Playing && _peerDay == Day
-                    ? $"{_session.PeerName} spielt noch. Der nächste Tag beginnt, wenn ihr beide fertig seid."
-                    : $"Der nächste Tag beginnt, sobald {_session.PeerName} ihn geladen hat ...";
+                    ? $"{_session.PeerName} is still playing. The next day begins when you are both done."
+                    : $"The next day begins once {_session.PeerName} has loaded it ...";
             }
             return;
         }
 
         if (_session.IsLinked && _peerPhase == Phase.Playing && _peerDay == Day)
         {
-            Notice = $"{_session.PeerName} spielt noch. Der nächste Tag beginnt, wenn ihr beide fertig seid.";
+            Notice = $"{_session.PeerName} is still playing. The next day begins when you are both done.";
             return;
         }
         Release("SAVE DATA SAVE");
@@ -299,13 +318,13 @@ internal sealed class DaySync
     private string PlayingNotice()
     {
         if (GuestSave.Active && !_session.IsLinked)
-            return "Die Verbindung ist beendet. Du kannst dich noch umsehen, gespeichert wird nichts. Dein eigener Spielstand ist unverändert.";
+            return "The connection has ended. You can still look around, but nothing will be saved. Your own profiles are untouched.";
         if (!_session.IsLinked) return "";
         if (_session.IsRunningAsGuest && !GuestSave.Active)
-            return $"Du bist in deinem eigenen Spielstand. Geh ins Hauptmenü, um bei {_session.PeerName} mitzuspielen.";
-        if (_peerPhase == Phase.Finished && _peerDay == Day) return $"{_session.PeerName} hat den Tag beendet und wartet auf dich.";
-        if (_session.IsRunningAsGuest && _peerPhase == Phase.Menu) return $"{_session.PeerName} ist im Hauptmenü.";
-        if (_session.IsRunningAsGuest && _peerDay != Day) return $"{_session.PeerName} ist schon in einem anderen Tag. Beende deinen Tag, dann seid ihr wieder zusammen.";
+            return $"You are in your own profile. Go to the main menu to play with {_session.PeerName}.";
+        if (_peerPhase == Phase.Finished && _peerDay == Day) return $"{_session.PeerName} has finished the day and is waiting for you.";
+        if (_session.IsRunningAsGuest && _peerPhase == Phase.Menu) return $"{_session.PeerName} is in the main menu.";
+        if (_session.IsRunningAsGuest && _peerDay != Day) return $"{_session.PeerName} is already on a different day. Finish your day to be together again.";
         return "";
     }
 

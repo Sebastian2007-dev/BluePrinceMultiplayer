@@ -244,7 +244,7 @@ internal sealed class RoomSync
         UpdateDrafts(now);
         if (_building != null && now > _buildDeadline)
         {
-            Conflict($"{_building.Value.Room} wurde nicht fertig");
+            Conflict($"{_building.Value.Room} was not completed");
             _building = null;
         }
         if (_queue.Count == 0 || _building != null || now < _nextBuild) return;
@@ -255,7 +255,7 @@ internal sealed class RoomSync
         var room = _queue.Dequeue();
         if (_rooms.TryGetValue(room.Tile, out var own))
         {
-            if (own.Room != room.Room || own.Rotation != room.Rotation) Conflict($"Feld {room.Tile}: hier {own.Room}, beim Mitspieler {room.Room}");
+            if (own.Room != room.Room || own.Rotation != room.Rotation) Conflict($"tile {room.Tile}: {own.Room} here, {room.Room} for the other player");
             return;
         }
 
@@ -266,7 +266,7 @@ internal sealed class RoomSync
         catch (Exception e) { error = e.ToString(); }
         if (error == null) return;
         _building = null;
-        Conflict($"{room.Room} auf Feld {room.Tile}: {error}");
+        Conflict($"{room.Room} on tile {room.Tile}: {error}");
     }
 
     /// <summary>Meldet die eigene Raumauswahl und sperrt die Türen zum Feld des Mitspielers.</summary>
@@ -296,7 +296,7 @@ internal sealed class RoomSync
     private void Conflict(string text)
     {
         _log.Warning("Häuser unterscheiden sich: " + text);
-        Problem = "Eure Häuser unterscheiden sich an einer Stelle (" + text + ").";
+        Problem = "Your houses differ in one place (" + text + ").";
     }
 
 #if DEV

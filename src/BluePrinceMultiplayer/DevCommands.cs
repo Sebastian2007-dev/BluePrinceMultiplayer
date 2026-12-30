@@ -103,6 +103,26 @@ internal sealed class DevCommands
                 player.GetComponent<UnityStandardAssets.Characters.FirstPerson.FirstPersonController>()
                     .ForcePosition(new Vector3(Number(args[0]), Number(args[1]), Number(args[2])), Quaternion.Euler(0f, Number(args[3]), 0f));
                 return true;
+            case "strahl": // was der Mauszeiger an dieser Stelle trifft, in Bildpunkten von links oben
+                var ray = Camera.main.ScreenPointToRay(new Vector3(Number(args[0]), Screen.height - Number(args[1]), 0f));
+                _log.Msg($"Strahl {args[0]}, {args[1]}: " + (Physics.Raycast(ray, out var hit, 100f, 1 << 10) ? hit.collider.name : "nichts"));
+                return true;
+            case "auswahl": // welche Auswahl Maus und Controller gerade annimmt
+                foreach (var selector in Resources.FindObjectsOfTypeAll<Il2CppBluePrince.Inputs.ControllerSelector>())
+                {
+                    if (!selector.gameObject.activeInHierarchy) continue;
+                    _log.Msg($"Auswahl {FsmDump.PathOf(selector.transform)}: an {selector.enabled}, aktiv {selector.IsActive}, Eingabe {selector.CanInput}, Rang {selector.Priority}, erzwungen {selector.ForceActive}, " +
+                             $"Maske {selector.ClickableMask.value}, Kamera {selector.ActiveCamera?.name}, Punkte {selector.Selectables.Length}, gewählt {selector.CurrentSelection?.name}");
+                }
+                return true;
+            case "klick": // Menüpunkt über die Auswahl des Spiels benutzen, wie mit Maus oder Controller
+                foreach (var item in UnityEngine.Object.FindObjectsOfType<Il2CppBluePrince.Inputs.ControllerSelectable>())
+                {
+                    if (item.gameObject.name != args[0]) continue;
+                    item.SelectInGroup();
+                    if (args.Length < 2) item.Use();
+                }
+                return true;
             case "ereignis": // Objektname oder Ende des Pfads, FSM-Ereignis
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
                     if (fsm.gameObject.activeInHierarchy && (args[0].Contains('/') ? FsmDump.PathOf(fsm.transform).EndsWith(args[0]) : fsm.gameObject.name == args[0])) fsm.SendEvent(args[1]);

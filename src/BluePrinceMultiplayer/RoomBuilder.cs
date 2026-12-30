@@ -53,19 +53,19 @@ internal static class RoomBuilder
     /// <summary>Liefert null bei Erfolg, sonst den Grund.</summary>
     public static string Build(RoomPlacement placement)
     {
-        if (!placement.IsValid) return "ungültige Angaben";
+        if (!placement.IsValid) return "invalid data";
         var plan = Find(PlanObject);
         var grid = Find(GridObject);
         var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
-        if (plan == null || grid == null || helper == null) return "Anwesen nicht geladen";
-        if (plan.ActiveStateName != IdleState) return $"Raumauswahl läuft gerade ({plan.ActiveStateName})";
-        if (GridManager.Instance.GetRoom(placement.Column, placement.Rank) != null) return $"Feld {placement.Tile} ist schon belegt";
+        if (plan == null || grid == null || helper == null) return "estate not loaded";
+        if (plan.ActiveStateName != IdleState) return $"drafting in progress ({plan.ActiveStateName})";
+        if (GridManager.Instance.GetRoom(placement.Column, placement.Rank) != null) return $"tile {placement.Tile} is already taken";
 
         var engine = FindEngine(helper, placement.Room);
         if (engine == null) return $"Raum '{placement.Room}' unbekannt";
         var room = engine.GetComponent<PlayMakerFSM>();
         var tile = FindTile(placement.Tile);
-        if (tile == null) return $"Feld {placement.Tile} nicht gefunden";
+        if (tile == null) return $"tile {placement.Tile} not found";
 
         var target = grid.FsmVariables;
         target.GetFsmInt("Target Tile").Value = placement.Tile;

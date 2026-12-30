@@ -8,25 +8,25 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.1.1";
+    public const string Version = "0.2.0";
 }
 
-/// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über das Fenster im Hauptmenü.</summary>
+/// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
 public sealed class Mod : MelonMod
 {
     // Objekte einer Szene werden teils erst nach dem Laden aktiv.
     private const float SceneProbeDelay = 3f;
     private const string MainMenuScene = "Main Menu";
     private const string EstateScene = "Mount Holly Estate";
-    private const KeyCode WindowKey = KeyCode.F8;
+    private const KeyCode StatusKey = KeyCode.F8;
+    private const KeyCode InviteKey = KeyCode.F9;
     private const KeyCode DemoKey = KeyCode.F7;
     private const KeyCode DemoNextKey = KeyCode.F6;
     private const KeyCode ObserverKey = KeyCode.F10;
 
     private readonly SteamProbe _steam = new();
-    private LobbyTest _lobbyTest;
     private SteamSession _session;
-    private MainMenuWindow _window;
+    private MultiplayerMenu _menu;
     private AvatarDemo _demo;
     private PlayerSync _sync;
     private RoomSync _rooms;
@@ -35,25 +35,27 @@ public sealed class Mod : MelonMod
     private LockSync _locks;
 #if DEV
     private DevCommands _commands;
+    private LobbyTest _lobbyTest;
 #endif
     private bool _inMainMenu;
-    private bool _windowFailed;
+    private bool _showStatus = true;
+    private bool _drawFailed;
     private bool _invitesTried;
     private float _sceneProbeAt = -1f;
 
     public override void OnInitializeMelon()
     {
-        _lobbyTest = new LobbyTest(LoggerInstance);
         _session = new SteamSession(LoggerInstance);
-        _window = new MainMenuWindow(_session, _lobbyTest);
         _demo = new AvatarDemo(LoggerInstance);
         _sync = new PlayerSync(_session, LoggerInstance);
         _day = new DaySync(_session, GuestSave.Install(HarmonyInstance, LoggerInstance), LoggerInstance);
+        _menu = new MultiplayerMenu(_session, _day, LoggerInstance);
         _rooms = new RoomSync(_session, _day, LoggerInstance);
         _items = new ItemSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _locks = new LockSync(_session, _rooms, _day, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
+        _lobbyTest = new LobbyTest(LoggerInstance);
 #endif
         LoggerInstance.Msg($"Testmod {ModInfo.Version} geladen. Spiel {Application.version}, Unity {Application.unityVersion}");
     }
@@ -66,6 +68,7 @@ public sealed class Mod : MelonMod
         _sync.SceneLoaded(sceneName == EstateScene);
         Fsms.Forget();
         _day.SceneLoaded(_inMainMenu, sceneName == EstateScene); // zuerst: vergibt die Tagesnummer
+        _menu.SceneLoaded(_inMainMenu);
         _items.SceneLoaded(sceneName == EstateScene);
         _locks.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
@@ -76,6 +79,7 @@ public sealed class Mod : MelonMod
     {
 #if DEV
         _commands.Update();
+        _lobbyTest.Update();
         _session.UpdateFake();
 #endif
         _steam.Update(LoggerInstance);
@@ -86,13 +90,13 @@ public sealed class Mod : MelonMod
             catch (System.Exception e) { LoggerInstance.Error($"Steam-Einladungen nicht verfügbar: {e}"); }
         }
 
-        if (Input.GetKeyDown(WindowKey)) _window.Visible = !_window.Visible;
+        if (Input.GetKeyDown(StatusKey)) _showStatus = !_showStatus;
+        if (Input.GetKeyDown(InviteKey) && _session.IsHost && _session.LobbyId != 0) _session.InviteFriend();
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
         if (Input.GetKeyDown(ObserverKey) && !_inMainMenu) RoomObserver.Toggle(HarmonyInstance, LoggerInstance);
         if (Input.GetKeyDown(KeyCode.PageUp)) _demo.Resize(1);
         if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
-        _lobbyTest.Update();
         _session.Update();
         _day.Update();
         _rooms.Update();
@@ -114,6 +118,7 @@ public sealed class Mod : MelonMod
             case "beobachter": RoomObserver.Toggle(HarmonyInstance, LoggerInstance); return true;
             case "vorfuehrung": _demo.Toggle(); return true;
             case "zeige": _demo.Show(int.Parse(args[0]), DevCommands.Number(args[1])); return true; // Bewegung, Winkel
+            case "lobbytest": _lobbyTest.Start(); return true;
             case "solo": _session.StartSolo(); return true;
             case "fern": // wie "raum", aber über die Steam-Verbindung
                 _rooms.SendTest(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : ""));
@@ -122,7 +127,7 @@ public sealed class Mod : MelonMod
             case "rolle": // gast oder host, Datei für ausgehende Nachrichten
                 _session.StartFake(args[0] == "gast", System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, args[1]));
                 return true;
-            case "trennen": _session.Stop("Test", "Verbindung beendet (Test)"); return true;
+            case "trennen": _session.Stop("Test", "Connection ended (test)"); return true;
             case "abspielen": // Datei mit aufgezeichneten Nachrichten
                 _session.Replay(System.IO.File.ReadAllLines(System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, args[0])));
                 return true;
@@ -139,34 +144,33 @@ public sealed class Mod : MelonMod
     {
         _demo.LateUpdate();
         _sync.LateUpdate();
+        _menu.Update(); // nach dem Spiel, damit nichts vom normalen Menü aufblitzt
     }
 
     public override void OnGUI()
     {
-        if (_windowFailed) return;
+        if (_drawFailed || _inMainMenu) return;
 
         try
         {
-            if (_inMainMenu) _window.Draw(_steam.IsReady, _day.Notice);
-            else
-            {
-                _demo.Draw();
-                _sync.Draw(_window.Visible, _day.Notice, _rooms.Problem, _rooms.PeerIsDrafting);
-            }
+            _demo.Draw();
+            _sync.Draw(_showStatus, _day.Notice, _rooms.Problem, _rooms.PeerIsDrafting);
         }
         catch (System.Exception e)
         {
-            _windowFailed = true; // sonst eine Fehlermeldung pro Frame
-            LoggerInstance.Error($"Fenster deaktiviert: {e}");
+            _drawFailed = true; // sonst eine Fehlermeldung pro Frame
+            LoggerInstance.Error($"Anzeige deaktiviert: {e}");
         }
     }
 
     // Beim Beenden kann das Spiel Steam schon heruntergefahren haben, wenn OnDeinitializeMelon läuft.
     public override void OnApplicationQuit()
     {
-        _session.Stop("Spiel wird beendet");
+        _session.Stop("game is closing");
+#if DEV
         try { _lobbyTest.LeaveLobby(); }
         catch (System.Exception e) { LoggerInstance.Warning($"Lobby beim Beenden nicht verlassen: {e.Message}"); }
+#endif
     }
 
     public override void OnDeinitializeMelon()

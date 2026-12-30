@@ -82,7 +82,7 @@ internal sealed class RemoteAvatar
 
     private void Build()
     {
-        var template = FindTemplate() ?? throw new InvalidOperationException("Simon-Figur nicht gefunden. Das geht nur im Anwesen.");
+        var template = FindTemplate() ?? throw new InvalidOperationException("Simon figure not found. This only works in the estate.");
 
         // Inaktiver Elternknoten: Die Kopie darf vor dem Aufräumen keine Spiellogik starten.
         _root = new GameObject("BPMP Spieler " + _name);
@@ -122,7 +122,7 @@ internal sealed class RemoteAvatar
         var body = Array.Find(_renderers, renderer => renderer.name == BodyMesh) ?? throw new InvalidOperationException("Mesh fehlt: " + BodyMesh);
         var bones = body.bones;
         var bindPoses = body.sharedMesh.bindposes;
-        if (bones.Length != bindPoses.Length) throw new InvalidOperationException("Skelett der Figur passt nicht zum Mesh.");
+        if (bones.Length != bindPoses.Length) throw new InvalidOperationException("The skeleton does not match the mesh.");
 
         var names = new string[bones.Length];
         var index = new Dictionary<int, int>();

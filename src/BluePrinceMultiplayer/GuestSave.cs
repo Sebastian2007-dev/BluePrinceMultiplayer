@@ -18,7 +18,7 @@ namespace BluePrinceMultiplayer;
 /// </summary>
 internal static class GuestSave
 {
-    private const string CacheName = "MtHollyBlueprint.es3";
+    public const string CacheName = "MtHollyBlueprint.es3";
     private const string SlotKey = "BluePrint"; // Platz 1, danach BluePrint2 bis 4
     private const string CurrentSlotKey = "CurrentSave";
     private const string Persistent = "Global Persitent Manager"; // Schreibfehler stammt aus dem Spiel
@@ -29,9 +29,14 @@ internal static class GuestSave
     private static MelonLogger.Instance _log;
     private static ES3File _own;
     private static string _normalSaveState;
+    private static int _slot;
 
     /// <summary>Das Spiel läuft gerade mit der Kopie des Hosts.</summary>
     public static bool Active { get; private set; }
+    /// <summary>Der Host hat ein neues Profil begonnen, es gibt noch keinen Stand zum Laden.</summary>
+    public static bool IsNewGame { get; private set; }
+
+    public static string KeyOf(int slot) => slot > 1 ? SlotKey + slot : SlotKey;
 
     private static string Folder => Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "BluePrinceMultiplayer-Gast");
 
@@ -56,12 +61,14 @@ internal static class GuestSave
 
     private static void RedirectPath(ref string __result)
     {
-        if (!Active || __result == null || !__result.EndsWith(".es3", StringComparison.OrdinalIgnoreCase)) return;
+        if (__result == null || !__result.EndsWith(".es3", StringComparison.OrdinalIgnoreCase)) return;
+        var folder = Active ? Folder : MultiplayerSave.Active ? MultiplayerSave.Folder : null;
+        if (folder == null) return;
         try
         {
-            Directory.CreateDirectory(Folder);
-            _log.Msg($"Gast: Zugriff auf {Path.GetFileName(__result)} umgeleitet.");
-            __result = Path.Combine(Folder, Path.GetFileName(__result));
+            Directory.CreateDirectory(folder);
+            _log.Msg($"Zugriff auf {Path.GetFileName(__result)} umgeleitet nach {Path.GetFileName(folder)}.");
+            __result = Path.Combine(folder, Path.GetFileName(__result));
         }
         catch (Exception e) { _log.Error($"Umleiten: {e}"); }
     }
@@ -78,10 +85,11 @@ internal static class GuestSave
     public static byte[] Export()
     {
         var slot = Fsms.Find(Persistent)?.FsmVariables.GetFsmInt("SaveSlot").Value ?? 1;
-        var key = slot > 1 ? SlotKey + slot : SlotKey;
+        var key = KeyOf(slot);
         var cached = ES3File.cachedFiles[CacheName];
         var file = new ES3File(cached.LoadRawBytes(), cached.settings);
-        if (!file.KeyExists(key)) throw new InvalidOperationException($"Speicherplatz {slot} nicht gefunden");
+        var isNew = !file.KeyExists(key); // erster Tag eines neuen Profils
+        if (isNew && !file.KeyExists(CurrentSlotKey)) throw new InvalidOperationException($"Speicherplatz {slot} nicht gefunden");
         foreach (var other in file.GetKeys())
             if (other != key && other != CurrentSlotKey) file.DeleteKey(other);
         file.settings = Plain();
@@ -89,7 +97,7 @@ internal static class GuestSave
 
         using var packed = new MemoryStream();
         using (var gzip = new GZipStream(packed, CompressionLevel.Optimal, true)) gzip.Write(data, 0, data.Length);
-        _log.Msg($"Spielstand für den Mitspieler: Platz {slot}, {data.Length / 1024} KB, gepackt {packed.Length / 1024} KB");
+        _log.Msg($"Spielstand für den Mitspieler: Platz {slot}{(isNew ? " (neues Spiel)" : "")}, {data.Length / 1024} KB, gepackt {packed.Length / 1024} KB");
         return packed.ToArray();
     }
 
@@ -109,6 +117,10 @@ internal static class GuestSave
 
         var file = new ES3File(new Il2CppStructArray<byte>(unpacked.ToArray()), Plain());
         if (file.GetKeys().Length == 0) throw new InvalidDataException("Spielstand leer");
+        _slot = 0;
+        for (var slot = 1; slot <= 4; slot++)
+            if (file.KeyExists(KeyOf(slot))) _slot = slot;
+        IsNewGame = _slot == 0;
         ES3Settings settings = null;
         if (ES3File.cachedFiles.TryGetValue(CacheName, out var current))
         {
@@ -125,7 +137,11 @@ internal static class GuestSave
     /// <summary>Regelmäßig aufrufen, solange die Kopie aktiv ist: Die Speicher-FSM entsteht erst mit dem Anwesen.</summary>
     public static void BlockSaving()
     {
-        if (Active) SetSaveTarget(SavedState);
+        if (!Active) return;
+        SetSaveTarget(SavedState);
+        // Nach einem neuen Spiel steht hier noch der Platz des Gasts, der nächste Tag lädt aber den des Hosts.
+        var current = Fsms.Find(Persistent)?.FsmVariables.GetFsmInt("SaveSlot");
+        if (_slot != 0 && current != null && current.Value != _slot) current.Value = _slot;
     }
 
     /// <summary>Zurück zum eigenen Spielstand. Nur im Hauptmenü aufrufen.</summary>
@@ -136,7 +152,7 @@ internal static class GuestSave
         else ES3File.cachedFiles.Remove(CacheName);
         _own = null;
         if (_normalSaveState != null) SetSaveTarget(_normalSaveState);
-        Active = false;
+        Active = IsNewGame = false;
         _log.Msg("Gast: eigener Spielstand ist wieder aktiv.");
     }
 

@@ -1,3 +1,4 @@
+#if DEV
 using System;
 using Il2CppSteamworks;
 using MelonLoader;
@@ -189,3 +190,4 @@ internal sealed class LobbyTest
         catch (Exception leave) { _log.Error($"Lobby konnte nicht verlassen werden: {leave.Message}"); }
     }
 }
+#endif

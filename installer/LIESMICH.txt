@@ -6,12 +6,14 @@
    "Weitere Informationen", dann "Trotzdem ausführen".
 4. Spiel starten. Der erste Start dauert einige Minuten.
    Das schwarze Textfenster gehört dazu.
-5. Warten, bis dein Mitspieler dich über Steam einlädt, und die
-   Einladung annehmen. Das Spiel muss dabei schon laufen.
-6. Wenn "Verbunden" erscheint: "Ergebnis kopieren" und ihm schicken.
-7. Im Hauptmenü bleiben und NICHT auf "Continue" klicken. Sobald dein
-   Mitspieler seinen Spielstand lädt, startet dein Spiel von selbst.
-8. Du spielst in einer Kopie seines Spielstands. Dein eigener wird
+5. Im Hauptmenü "MULTIPLAYER" wählen. Warten, bis dein Mitspieler dich
+   über Steam einlädt, und die Einladung annehmen. Das Spiel muss dabei
+   schon laufen.
+6. Erscheint statt "Connected" ein Fehler: "COPY REPORT" wählen und ihm
+   das Ergebnis schicken.
+7. Im Menü bleiben und nichts anklicken. Sobald dein Mitspieler sein
+   Profil lädt, startet dein Spiel von selbst.
+8. Du spielst in einer Kopie seines Profils. Deine eigenen Profile werden
    dabei nicht verändert, und du bekommst keine Erfolge.
 9. Der nächste Tag beginnt erst, wenn ihr beide "Save & Continue"
    gewählt habt.

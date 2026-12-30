@@ -111,7 +111,7 @@ internal sealed class PlayerSync
         _nextTry = now + RetryDelay;
         try
         {
-            var name = _session.IsSolo ? $"Echo (vor {EchoSeconds:0} s)" : _session.PeerName;
+            var name = _session.IsSolo ? $"Echo ({EchoSeconds:0} s ago)" : _session.PeerName;
             _avatar = new RemoteAvatar(name, _log);
             if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
             _log.Msg("Figur des Mitspielers erstellt.");
@@ -134,9 +134,9 @@ internal sealed class PlayerSync
         if (_avatar != null && _player.Camera != null) _avatar.DrawName(_player.Camera);
 
         var text = !_session.IsLinked ? _session.Status
-            : _avatar != null ? $"Verbunden mit {_session.PeerName}"
-            : $"Verbunden mit {_session.PeerName}, aber noch nicht im selben Anwesen zu sehen";
-        if (_session.IsLinked && peerIsDrafting) text += $"\n{_session.PeerName} wählt gerade einen Raum aus. Die Tür dorthin ist so lange gesperrt.";
+            : _avatar != null ? $"Connected to {_session.PeerName}"
+            : $"Connected to {_session.PeerName}, but not in the same estate yet";
+        if (_session.IsLinked && peerIsDrafting) text += $"\n{_session.PeerName} is drafting a room. The door to it is locked until they are done.";
         if (_session.IsLinked && problem.Length > 0) text += "\n" + problem;
         if (notice.Length > 0)
         {

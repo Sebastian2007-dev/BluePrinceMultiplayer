@@ -22,8 +22,8 @@ internal sealed class AvatarDemo
 
     private static readonly string[] Titles =
     {
-        "Stehen", "Gehen auf der Stelle", "Rennen auf der Stelle", "Rückwärts auf der Stelle",
-        "Seitlich nach links", "Seitlich nach rechts", "Drehen im Stand", "Im Kreis gehen", "Unsichtbar (Leistungsvergleich)",
+        "Standing", "Walking in place", "Running in place", "Walking backwards in place",
+        "Sidestep left", "Sidestep right", "Turning in place", "Walking in a circle", "Invisible (performance comparison)",
     };
 
     private readonly MelonLogger.Instance _log;
@@ -175,7 +175,7 @@ internal sealed class AvatarDemo
     public void Draw()
     {
         if (_avatar == null || _player.Camera == null) return;
-        _avatar.DrawName(_player.Camera, $"{Titles[(int)_step]}  |  Größe {_size * 100f:0} %\nF6 weiter   Bild auf/ab Größe   F7 beenden");
+        _avatar.DrawName(_player.Camera, $"{Titles[(int)_step]}  |  Size {_size * 100f:0} %\nF6 next   Page Up/Down size   F7 close");
     }
 
     public void Stop()
