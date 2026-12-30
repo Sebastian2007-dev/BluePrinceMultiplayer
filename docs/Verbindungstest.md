@@ -16,7 +16,8 @@ Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 ## Einstellungen
 
 - **SETTINGS** (alle): **NAME** legt den Namen fest, den andere sehen; leer gilt der Steam-Name. **STREAMER MODE** ersetzt den eigenen Steam-Namen und das eigene Bild bei allen. Name und Bild des Mitspielers bleiben sichtbar, er muss den Modus also selbst einschalten.
-- **LOBBY SETTINGS** (nur Host): Schritte voll für jeden oder geteilt, Figuren stoßen aneinander oder nicht, Beitritt nur mit Einladung oder für Freunde, Mitspieler entfernen.
+- **LOBBY SETTINGS** (nur Host): Schritte voll für jeden oder geteilt, Figuren stoßen aneinander oder nicht, Schlüssel, Edelsteine und Gold getrennt oder gemeinsam, Inventar getrennt oder gemeinsam, Gegenstände tauschen (aus, überall, nur im Coat Check, nur im Workshop oder in beiden Räumen), Beitritt nur mit Einladung oder für Freunde, Mitspieler entfernen.
+- Zeigt die Maus auf einen Punkt, steht unter dem Menü, was er bewirkt.
 
 ## Test
 
@@ -58,6 +59,11 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Karte | im Menü und beim Draften: orangefarbener Pfeil mit Namen für den anderen, gestricheltes Feld dort, wo er gerade draftet |
 | Geteilte Schritte | nur wenn eingestellt: Beide beginnen den Tag mit der Hälfte |
 | Kollision | nur wenn eingestellt: Man läuft nicht durch den anderen hindurch, bleibt aber auch nicht an ihm hängen |
+| Figur aus der Nähe | verschwindet nie. Ohne Kollision wird sie auf etwa einen halben Meter durchsichtig, mit Kollision nur, wenn man in ihr steckt |
+| Tauschen | nur wenn eingestellt: Beide stehen höchstens 4 m auseinander, gegebenenfalls im richtigen Raum. **T** öffnet die Liste, **1** bis **8** bietet an, **Y** nimmt an, **N** lehnt ab oder nimmt das Angebot zurück. Der Gegenstand ist danach nur beim anderen |
+| Gemeinsames Inventar | nur wenn eingestellt: Was einer aufhebt, haben beide; was einer verbraucht, ist bei beiden weg. Getrennt bleiben Sanctum Keys, Key 46, Upgrade Disks, Microchips, Stoppuhr und Cursed Effigy |
+| Gemeinsame Schlüssel, Edelsteine und Gold | nur wenn eingestellt: Oben rechts stehen bei beiden dieselben Zahlen. Findet, kauft oder verbraucht einer etwas, ändert sich die Zahl gleich darauf auch beim anderen, genau einmal |
+| Läden | Commissary, Kitchen, Showroom, Armory und Locksmith bieten beiden dasselbe an. Was einer kauft, ist auch beim anderen ausverkauft, sogar wenn er gerade im selben Laden steht. Dort steht dann teils „Owned“, obwohl es der andere hat |
 | Handlungen | die Figur hält beim Draften und beim Öffnen der Karte einen Bauplan, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, bekommt ihn danach |
 | Zuschauen | während einer auswählt, sieht der andere oben rechts die drei Karten; die Karte unter dem Zeiger ist umrandet |
@@ -76,10 +82,11 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 **Bekannte Grenzen**
 
-- Schritte (auch geteilte, nach dem Aufteilen), Schlüssel, Edelsteine, Münzen und Inventar hat jeder für sich.
+- Schritte (auch geteilte, nach dem Aufteilen) hat jeder für sich, Schlüssel, Edelsteine, Gold und Inventar nur, wenn sie nicht geteilt werden.
+- Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
-- Nicht abgeglichen werden: Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot und der Raum hinter der Antechamber.
+- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot und der Raum hinter der Antechamber.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.
 - Einige Listen im Spielstand (Raumstatistik, Seltenheiten, Tagebuch) führt nur der Host.
 - Trennt sich die Verbindung, kann der Mitspieler sich noch umsehen. Nach dem Tagesende landet er im Hauptmenü.

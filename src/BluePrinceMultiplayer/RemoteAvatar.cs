@@ -23,7 +23,16 @@ internal sealed class RemoteAvatar
     private const float EyeLevel = 1.68f; // Augenhöhe in Metern wie die Kamera des Spiels, damit alle Spieler gleich groß sind
     private const float MeshScale = 100f; // Mesh-Einheit zu Meter. Fest, weil die Vorlage in der Szene vergrößert ist und die Bewegungen in Metern rechnen
     private const float Sole = -0.000083f; // Unterkante der Schuhe im Raum des Meshes
-    private const float HideRadius = 0.6f;
+    private const float GhostRadius = 0.6f, InsideRadius = 0.25f; // so nah wird die Figur durchsichtig; bei Kollision erst, wenn man in ihr steckt
+    private
+#if DEV
+        static string
+#else
+        const string
+#endif
+        GhostShader = "Bequest_v20/Bequest Standard (Detail) Transparent (Dusty)";
+    private const string DepthShader = "Standard";
+    private const int GhostQueue = 3000;
     private const float NameDistance = 40f;
     private const float FadeSeconds = 0.25f;
     private const string GrabHand = "DEF-hand.R";
@@ -47,7 +56,10 @@ internal sealed class RemoteAvatar
     private Vector3 _velocity; // gegenüber der Blickrichtung: x rechts, z vorn
     private float _step, _stand, _walk, _yaw, _turning;
     private float _soleHeight;
-    private bool _hidden;
+    private bool _hidden, _ghost;
+    private Material[][] _solidMaterials, _ghostMaterials;
+    private SkinnedMeshRenderer[] _depth; // Kopien der Teile, nur an, solange die Figur durchsichtig ist
+    private readonly List<Material> _made = new();
     private readonly Dictionary<string, Transform> _hands = new();
     private Motions.Act _act;
     private float _actTime, _fade = 1f;
@@ -264,7 +276,8 @@ internal sealed class RemoteAvatar
     }
 
     /// <summary>In LateUpdate aufrufen. now läuft auf derselben Uhr wie die Zeiten aus <see cref="Push"/>.</summary>
-    public void Update(float now, float deltaTime, Vector3 camera)
+    /// <param name="solid">Die Figur hält den Spieler auf und bleibt deshalb auch aus der Nähe ganz sichtbar.</param>
+    public void Update(float now, float deltaTime, Vector3 camera, bool solid = false)
     {
         if (!IsAlive || _snapshots.Count == 0) return;
 
@@ -276,7 +289,7 @@ internal sealed class RemoteAvatar
         transform.SetPositionAndRotation(position, rotation);
 
         if (deltaTime > 0f && moved.magnitude < TeleportDistance) Advance(Quaternion.Inverse(rotation) * moved / deltaTime, yaw, deltaTime);
-        HideAround(camera, position);
+        FadeAround(camera, position, solid);
         AdvanceAct(deltaTime);
         if (!_hidden) Pose();
     }
@@ -358,19 +371,123 @@ internal sealed class RemoteAvatar
     }
 
     /// <summary>
-    /// Steckt die Kamera in der Figur, wären Innenseiten und die schwarze Umrisshülle zu sehen.
-    /// Culling hilft hier nicht: Der Shader der Figur bietet keine Einstellung dafür.
+    /// Steckt die Kamera in der Figur, wären Innenseiten und die schwarze Umrisshülle zu sehen. Dann wird sie durchsichtig.
     /// </summary>
-    private void HideAround(Vector3 camera, Vector3 position)
+    private void FadeAround(Vector3 camera, Vector3 position, bool solid)
     {
         var offset = camera - position;
         var inHeight = offset.y > -0.3f && offset.y < _height * _size + 0.3f;
         offset.y = 0f;
-        // Etwas größerer Radius zum Einblenden, damit es an der Grenze nicht flackert.
-        var hide = Invisible || inHeight && offset.magnitude < (_hidden ? HideRadius + 0.1f : HideRadius);
-        if (hide == _hidden) return;
-        _hidden = hide;
-        foreach (var renderer in _renderers) renderer.forceRenderingOff = hide;
+        // Etwas größerer Radius zum Zurückschalten, damit es an der Grenze nicht flackert.
+        var near = solid ? InsideRadius : GhostRadius;
+        SetGhost(inHeight && offset.magnitude < (_ghost ? near + 0.1f : near));
+        if (Invisible == _hidden) return;
+        _hidden = Invisible;
+        foreach (var renderer in _renderers) renderer.forceRenderingOff = _hidden;
+        if (_depth != null) foreach (var renderer in _depth) if (renderer != null) renderer.forceRenderingOff = _hidden;
+    }
+
+    private void SetGhost(bool ghost)
+    {
+        if (ghost == _ghost) return;
+        _ghost = ghost;
+        if (_solidMaterials == null) PrepareGhost();
+        for (var i = 0; i < _renderers.Length; i++)
+        {
+            _renderers[i].sharedMaterials = ghost ? _ghostMaterials[i] : _solidMaterials[i];
+            if (_depth[i] != null) _depth[i].gameObject.SetActive(ghost);
+        }
+    }
+
+    /// <summary>
+    /// Durchsichtig wird die Figur mit dem Shader, den das Spiel für Glas nimmt. Davor zeichnet eine Kopie jedes Teils
+    /// nur seine Tiefe, sonst schienen Zähne, Augen und Innenseiten durch. Die Umrisshülle entfällt.
+    /// </summary>
+    private void PrepareGhost()
+    {
+        _solidMaterials = Array.ConvertAll(_renderers, renderer => (Material[])renderer.sharedMaterials);
+        _ghostMaterials = Array.ConvertAll(_solidMaterials, materials => (Material[])materials.Clone());
+        _depth = new SkinnedMeshRenderer[_renderers.Length];
+        var glass = FindShader(GhostShader);
+        var standard = FindShader(DepthShader);
+        if (glass == null || standard == null) return; // lieber deckend als unsichtbar
+        Material nothing = Invisibly(standard, false), depth = Invisibly(standard, true);
+        for (var i = 0; i < _renderers.Length; i++)
+        {
+            var layers = new Material[_solidMaterials[i].Length];
+            for (var k = 0; k < layers.Length; k++)
+            {
+                var solid = _solidMaterials[i][k];
+                var outline = solid == null || solid.name.StartsWith("Outline");
+                layers[k] = outline ? nothing : depth;
+                _ghostMaterials[i][k] = outline ? nothing : Glass(solid, glass);
+            }
+            _depth[i] = UnityEngine.Object.Instantiate(_renderers[i].gameObject, _renderers[i].transform.parent).GetComponent<SkinnedMeshRenderer>();
+            _depth[i].sharedMaterials = layers;
+            _depth[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+    }
+
+    private Material Glass(Material solid, Shader shader)
+    {
+        var glass = new Material(solid) { shader = shader, renderQueue = GhostQueue };
+        _made.Add(glass);
+        // Je näher die Kamera, desto durchsichtiger. Glanz und Musterung deckten sonst weiter, vor allem bei den Augen.
+        glass.SetFloat("_GlassFadeDist1", 0.1f);
+        glass.SetFloat("_GlassFadeDist2", 0.8f);
+        foreach (var name in new[] { "_OpacityLightmap", "_OpacityDirt", "_RimPower", "_SpecularLevel" }) glass.SetFloat(name, 0f);
+#if DEV
+        foreach (var (name, value) in GhostTest) glass.SetFloat(name, value);
+#endif
+        return glass;
+    }
+
+    /// <summary>Zeichnet keine Farbe, auf Wunsch aber Tiefe.</summary>
+    private Material Invisibly(Shader standard, bool depth)
+    {
+        var material = new Material(standard) { renderQueue = GhostQueue - 1 };
+        material.SetFloat("_SrcBlend", 0f);
+        material.SetFloat("_DstBlend", 1f);
+        material.SetFloat("_ZWrite", depth ? 1f : 0f);
+        _made.Add(material);
+        return material;
+    }
+
+    private void ForgetGhost()
+    {
+        foreach (var material in _made) if (material != null) UnityEngine.Object.Destroy(material);
+        _made.Clear();
+        if (_depth != null)
+            foreach (var renderer in _depth) if (renderer != null) UnityEngine.Object.Destroy(renderer.gameObject);
+        _depth = null;
+        _solidMaterials = _ghostMaterials = null;
+        _ghost = false;
+    }
+
+#if DEV
+    public static readonly Dictionary<string, float> GhostTest = new();
+    /// <summary>Shader der durchsichtigen Figur wechseln: Name, dann Eigenschaft=Wert. Ohne Name: Eigenschaften des Shaders auflisten.</summary>
+    public void TestGhost(string[] args)
+    {
+        if (args.Length > 0) GhostShader = args[0];
+        GhostTest.Clear();
+        for (var i = 1; i < args.Length; i++) GhostTest[args[i].Split('=')[0]] = DevCommands.Number(args[i].Split('=')[1]);
+        var ghost = _ghost;
+        SetGhost(false);
+        ForgetGhost();
+        SetGhost(ghost);
+        var shader = FindShader(GhostShader);
+        var text = $"Geist {GhostShader} {shader != null}:";
+        for (var i = 0; shader != null && i < shader.GetPropertyCount(); i++) text += $" {shader.GetPropertyName(i)}({shader.GetPropertyType(i)} {shader.GetPropertyDescription(i)})";
+        _log.Msg(text);
+    }
+#endif
+
+    private static Shader FindShader(string name)
+    {
+        foreach (var shader in Resources.FindObjectsOfTypeAll<Shader>())
+            if (shader.name == name) return shader;
+        return null;
     }
 
     private void ApplyScale()
@@ -422,10 +539,38 @@ internal sealed class RemoteAvatar
         if (_body.enabled != block) _body.enabled = block;
     }
 
+#if DEV
+    /// <summary>Womit die Figur gezeichnet wird und welche durchsichtigen Shader das Spiel mitbringt.</summary>
+    public void LogMaterials()
+    {
+        foreach (var renderer in _renderers)
+        foreach (var material in renderer.sharedMaterials)
+        {
+            if (material == null) continue;
+            var text = $"Figur {renderer.name} ({renderer.sharedMesh.vertexCount} Punkte): {material.name}, Shader {material.shader.name}, Reihenfolge {material.renderQueue}, Schlüsselwörter {string.Join(" ", material.shaderKeywords)}:";
+            for (var i = 0; i < material.shader.GetPropertyCount(); i++)
+            {
+                var name = material.shader.GetPropertyName(i);
+                text += material.shader.GetPropertyType(i) switch
+                {
+                    UnityEngine.Rendering.ShaderPropertyType.Color => $" {name}={material.GetColor(name).ToString()}",
+                    UnityEngine.Rendering.ShaderPropertyType.Texture => $" {name}=[{material.GetTexture(name)?.name}]",
+                    UnityEngine.Rendering.ShaderPropertyType.Vector => $" {name}=Vektor",
+                    _ => $" {name}={material.GetFloat(name)}",
+                };
+            }
+            _log.Msg(text);
+        }
+        _log.Msg($"Pipeline: {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}, {UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.GetIl2CppType().FullName}");
+        foreach (var shader in Resources.FindObjectsOfTypeAll<Shader>()) _log.Msg($"Shader {shader.name}, Reihenfolge {shader.renderQueue}, geht {shader.isSupported}");
+    }
+#endif
+
     public void Destroy()
     {
         _prop?.Destroy();
         _prop = null;
+        ForgetGhost();
         if (_root != null) UnityEngine.Object.Destroy(_root);
         _root = null;
     }

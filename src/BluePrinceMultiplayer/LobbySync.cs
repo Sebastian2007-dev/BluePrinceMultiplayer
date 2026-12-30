@@ -21,6 +21,7 @@ internal sealed class LobbySync
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
     private bool _peerKnown, _peerStreams;
+    private bool _hostRulesKnown;
     private LobbyRules _hostRules = LobbyRules.Default;
 
     /// <summary>Die Regeln oder ein Spieler haben sich geändert.</summary>
@@ -45,6 +46,9 @@ internal sealed class LobbySync
     /// <summary>Regeln dieser Sitzung: beim Gast die des Hosts.</summary>
     public LobbyRules Rules => _session.IsRunningAsGuest ? _hostRules : ModSettings.Rules;
 
+    /// <summary>Als Gast erst wahr, wenn der Host seine Regeln geschickt hat.</summary>
+    public bool RulesKnown => !_session.IsRunningAsGuest || _hostRulesKnown;
+
     /// <summary>So heißt der eigene Spieler, auch auf dem eigenen Bildschirm.</summary>
     public string OwnName => ModSettings.Name is { Length: > 0 } name ? name
         : ModSettings.StreamerMode ? NumberName(!_session.IsRunningAsGuest) : SteamFriends.GetPersonaName();
@@ -67,7 +71,7 @@ internal sealed class LobbySync
     private void OnLinkChanged()
     {
         Version++;
-        _peerKnown = _peerStreams = false;
+        _peerKnown = _peerStreams = _hostRulesKnown = false;
         _hostRules = LobbyRules.Default;
         SendProfile();
         SendRules();
@@ -88,7 +92,7 @@ internal sealed class LobbySync
     {
         if (!_session.IsLinked || _session.IsRunningAsGuest) return;
         var rules = ModSettings.Rules;
-        _session.SendGameMessage(new[] { RulesKind, rules.SharedSteps ? (byte)1 : (byte)0, rules.Collision ? (byte)1 : (byte)0 });
+        _session.SendGameMessage(new[] { RulesKind, rules.SharedSteps ? (byte)1 : (byte)0, rules.Collision ? (byte)1 : (byte)0, (byte)rules.Trading, rules.SharedInventory ? (byte)1 : (byte)0, rules.SharedResources ? (byte)1 : (byte)0 });
     }
 
     private void OnMessage(byte[] data)
@@ -102,9 +106,10 @@ internal sealed class LobbySync
             _session.SetPeerName(name.Length > 0 ? name : NumberName(_session.IsRunningAsGuest));
             Version++;
         }
-        else if (data[0] == RulesKind && data.Length == 3 && _session.IsRunningAsGuest)
+        else if (data[0] == RulesKind && data.Length == 6 && data[3] <= (byte)TradeRule.Both && _session.IsRunningAsGuest)
         {
-            _hostRules = new LobbyRules(data[1] != 0, data[2] != 0);
+            _hostRules = new LobbyRules(data[1] != 0, data[2] != 0, (TradeRule)data[3], data[4] != 0, data[5] != 0);
+            _hostRulesKnown = true;
             _log.Msg($"Regeln des Hosts: {_hostRules}");
             Version++;
         }
@@ -112,5 +117,7 @@ internal sealed class LobbySync
 
     /// <summary>Die Regeln in Worten, für die Anzeige beim Gast.</summary>
     public string Describe() =>
-        $"Steps: {(Rules.SharedSteps ? "shared" : "full for everyone")}. Player collision: {(Rules.Collision ? "on" : "off")}.";
+        $"Steps: {(Rules.SharedSteps ? "shared" : "full for everyone")}. Player collision: {(Rules.Collision ? "on" : "off")}. "
+        + (Rules.SharedInventory ? "Inventory: shared." : Rules.Trading switch { TradeRule.Off => "No item trading.", TradeRule.Anywhere => "Items can be traded anywhere.", _ => $"Items can be traded in the {TradeSync.RoomNames(Rules.Trading)}." })
+        + (Rules.SharedResources ? " Keys, gems and gold: shared." : "");
 }

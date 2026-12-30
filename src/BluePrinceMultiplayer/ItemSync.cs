@@ -68,6 +68,9 @@ internal sealed class ItemSync
 
     /// <summary>Der eigene Spieler hat etwas aufgehoben.</summary>
     public event Action PickedUp;
+    /// <summary>Ein Gegenstand wechselt ohne Aufheben den Besitzer: Die Figur greift zu.</summary>
+    public void NotePickup() => PickedUp?.Invoke();
+
     /// <summary>Der Mitspieler hat diesen Gegenstand aufgehoben, er verschwindet gleich.</summary>
     public event Action<Transform> TakenByPeer;
 

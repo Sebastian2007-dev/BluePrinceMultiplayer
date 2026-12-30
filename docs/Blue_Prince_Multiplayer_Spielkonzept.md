@@ -199,7 +199,7 @@ Gegenstände können zwischen Spielern getauscht werden. Der Host kann Gegenstan
 
 ### 8.2 Ressourcenregeln (offen)
 
-Für Münzen, Schlüssel und Edelsteine ist noch nicht endgültig entschieden, ob sie individuell, gemeinsam oder konfigurierbar verwaltet werden. Die Architektur soll beides ermöglichen. Als provisorisches Entwicklungsmodell sind individuelle Ressourcen naheliegend; die endgültigen Spielregeln und Balance werden separat festgelegt.
+Ob Münzen, Schlüssel und Edelsteine jedem einzeln oder allen gemeinsam gehören, stellt der Host ein, unabhängig vom gemeinsamen Inventar. Vorgabe ist einzeln.
 
 Spezielle Ressourcen, einzelne unverzichtbare Questgegenstände, nicht übertragbare Objekte und der Umgang mit Inventaren gekickter oder dauerhaft ausgeschiedener Spieler werden vor Implementierung der jeweiligen Mechaniken entschieden. Kein automatischer Ressourcentransfer an einen neuen Teilnehmer.
 

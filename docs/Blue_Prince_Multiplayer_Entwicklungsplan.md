@@ -179,7 +179,20 @@ Einstellungen, Karte und Start, geprüft mit 0.6.0 (30.12.2026) auf einem Rechne
 | Kollision | Kapsel auf Ebene 0; Ebene 2 stößt nicht mit dem Spieler zusammen. Beim Vorwärtsschieben um 3 m: 2,93 m ohne Figur, 0,97 m mit Figur in 1,5 m Abstand |
 | Start | Neue Phase `Starting`, sobald der Host wirklich lädt; die Moduswahl zählt noch nicht. Der Vorspann bleibt bei 0 s stehen, bis der andere da ist (Host höchstens 60 s, Gast 20 s) |
 
-Ungeprüft: Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Läden, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
+Gegenstände weitergeben, geprüft mit 0.7.0 (30.12.2026) auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Inventar | Gegenstand und Symbol stehen in getrennten Listen (`PickedUp`, `Inventory Icons`), zugeordnet über `InventoryGameobjects` und `InventoryIcons`. `Inventory` ändert sie wie die Garderobe des Spiels |
+| Tauschen | `TradeSync`: Angebot, Antwort, Übergabe. Der Gegenstand verlässt das eine Inventar, bevor er ins andere kommt |
+| Gemeinsames Inventar | `InventoryShare` vergleicht die Liste mit dem letzten Stand und schickt, was dazukam oder fehlt. Verbrauchtes wird gemerkt und kommt nach einer Unterbrechung nicht zurück |
+| Durchsichtige Figur | Shader `Bequest Standard (Detail) Transparent (Dusty)` aus dem Spiel, blendet nach Abstand aus. Eine Kopie jedes Teils zeichnet vorher nur die Tiefe, sonst scheinen Zähne und Augen durch |
+| Gemeinsame Vorräte | `ResourceShare`: Der Host führt den Bestand. Der Gast meldet die Summe seiner Änderungen und bekommt Bestand und bereits eingerechnete Summe zurück, so zählt nichts doppelt. Der Wert wird direkt gesetzt, eine Änderung um null zeigt ihn nur an und löst keine Geldbeutel oder Zähler aus |
+| Angebot der Läden | Wird beim Bauen des Raums gewürfelt: Commissary im Zustand von `ITEMS FOR SALE`, Kitchen in `item 3`, Showroom in `showroom_items_int_A` und `_B`, Armory über die aktiven Gegenstände. `ShopSync` übernimmt das Ergebnis dessen, dem der Raum gehört |
+| Verkauftes | Zähler im Kaufmenü (Edelsteine, Schlüssel, Bananen) und Plätze, die beim Öffnen des Menüs mit `disable` gesperrt werden; geschlossene Menüs nehmen keine Ereignisse an. Einmalige Gegenstände laufen über die Liste `PreSpawn`, die beide gleich halten |
+| Gift Shop, Bookshop | Hängen am dauerhaften Fortschritt und sind damit schon gleich. Im Spiel nicht einzeln geprüft |
+
+Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
 Folgerungen:
 
@@ -638,8 +651,11 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Einstellungen für Name, Streamer-Modus und Lobby, Spielerliste mit Bildern (auf einem Rechner geprüft).
 - [x] Mitspieler und sein Draft-Feld auf der Karte (auf einem Rechner geprüft).
 - [x] Ladebildschirm für den Gast und gemeinsamer Beginn des Vorspanns (auf einem Rechner geprüft).
-- [ ] Version 0.6.0 mit zwei Spielern testen.
-- [ ] Mehr als zwei Spieler, Gegenstände tauschen, Mitspieler auch im Haus entfernen.
+- [x] Gegenstände tauschen, gemeinsames Inventar, Erklärungen im Menü, durchsichtige statt ausgeblendete Figur (auf einem Rechner geprüft).
+- [ ] Version 0.7.0 mit zwei Spielern testen.
+- [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
+- [x] Läden abgleichen (auf einem Rechner geprüft).
+- [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.
 - [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).
@@ -647,7 +663,7 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Gegenstände, Truhen und Türschlösser abgleichen (auf einem Rechner geprüft).
 - [ ] Gemeinsamen Tag mit zwei Spielern testen (Anleitung: `Verbindungstest.md`).
 - [x] Fortschritt des Gasts zum Host übertragen, Rätsel und Interaktionen abgleichen (auf einem Rechner geprüft).
-- [ ] Läden, Werkbank, Labor und Listen im Spielstand abgleichen.
+- [ ] Trading Post, Werkbank, Labor und Listen im Spielstand abgleichen.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.
 - [ ] Anschließend Protokoll- und State-Modell ausarbeiten, bevor Gameplay-Code großflächig erweitert wird.
 

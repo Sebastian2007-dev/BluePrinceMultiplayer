@@ -24,6 +24,7 @@ internal sealed class MultiplayerMenu
     private const float FirstRow = -3.33f;
     private const float RowHeight = 0.07f;
     private const int BreaksPerRow = 3;
+    private const int FullRows = 5; // längere Seiten rücken zusammen, damit der Text darunter im Bild bleibt
     private const float SaveTimeout = 2f;
     private const float ClipboardInterval = 0.5f;
     private const float HiddenSlotOffset = 50f;
@@ -43,7 +44,7 @@ internal sealed class MultiplayerMenu
     private ControllerSelector _selector;
     private TextMeshPro _frame, _status;
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _copyReport, _leave, _return;
-    private MenuItem _settings, _rules, _name, _streamer, _steps, _collision, _access, _kick;
+    private MenuItem _settings, _rules, _name, _streamer, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
     private MenuItem[] _all;
     private MenuItem[] _shown = Array.Empty<MenuItem>();
     private PlayMakerFSM _profilesSource;
@@ -150,12 +151,15 @@ internal sealed class MultiplayerMenu
         _streamer = Own("Streamer Click", "STREAMER MODE");
         _steps = Own("Steps Click", "STEPS");
         _collision = Own("Collision Click", "PLAYER COLLISION");
+        _trading = Own("Trading Click", "ITEM TRADING");
+        _inventory = Own("Inventory Click", "INVENTORY");
+        _resources = Own("Resources Click", "KEYS, GEMS, GOLD");
         _access = Own("Access Click", "WHO CAN JOIN");
         _kick = Own("Kick Click", "REMOVE PLAYER");
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _steps, _collision, _access, _kick };
+        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _copyReport, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _steps, _collision, _trading, _inventory, _resources, _access, _kick };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -358,6 +362,9 @@ internal sealed class MultiplayerMenu
         else if (_streamer.WasClicked()) ModSettings.StreamerMode = !ModSettings.StreamerMode;
         else if (_steps.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedSteps = !ModSettings.Rules.SharedSteps };
         else if (_collision.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Collision = !ModSettings.Rules.Collision };
+        else if (_trading.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Trading = ModSettings.Rules.Trading == TradeRule.Both ? TradeRule.Off : ModSettings.Rules.Trading + 1 };
+        else if (_inventory.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedInventory = !ModSettings.Rules.SharedInventory };
+        else if (_resources.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedResources = !ModSettings.Rules.SharedResources };
         else if (_access.WasClicked()) ModSettings.FriendsCanJoin = !ModSettings.FriendsCanJoin;
         else if (_kick.WasClicked()) { _session.Kick(); _inRules = false; }
         else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && (!_session.IsRunning || _inSettings || _inRules)) GoBack();
@@ -412,21 +419,26 @@ internal sealed class MultiplayerMenu
             items.Add(_streamer);
             items.Add(_return);
             status = _typed != null ? "Type the name others will see, then press Enter. Leave it empty to use your Steam name."
-                : ModSettings.StreamerMode ? "Your Steam name and picture are hidden from everyone in the lobby. Other players still appear with theirs."
-                : "Streamer mode hides your Steam name and picture.";
+                : "These settings only affect you.";
         }
         else if (_inRules)
         {
             var rules = ModSettings.Rules;
             _steps.SetLabel($"STEPS: {(rules.SharedSteps ? "SHARED" : "FULL")}");
             _collision.SetLabel($"PLAYER COLLISION: {(rules.Collision ? "ON" : "OFF")}");
+            _trading.SetLabel($"ITEM TRADING: {rules.Trading switch { TradeRule.Off => "OFF", TradeRule.Anywhere => "ANYWHERE", TradeRule.CoatCheck => "COAT CHECK", TradeRule.Workshop => "WORKSHOP", _ => "BOTH ROOMS" }}");
+            _inventory.SetLabel($"INVENTORY: {(rules.SharedInventory ? "SHARED" : "SEPARATE")}");
+            _resources.SetLabel($"KEYS, GEMS, GOLD: {(rules.SharedResources ? "SHARED" : "SEPARATE")}");
             _access.SetLabel($"WHO CAN JOIN: {(ModSettings.FriendsCanJoin ? "FRIENDS" : "INVITED")}");
             items.Add(_steps);
             items.Add(_collision);
+            items.Add(_resources);
+            items.Add(_inventory);
+            if (!rules.SharedInventory) items.Add(_trading); // sonst gibt es nichts zu tauschen
             items.Add(_access);
             if (_session.IsLinked) items.Add(_kick);
             items.Add(_return);
-            status = rules.SharedSteps ? "The steps of each day are split between the players." : "Every player gets the full number of steps each day.";
+            status = "These rules apply to everyone in your lobby.";
         }
         else if (_session.IsRunning)
         {
@@ -470,9 +482,57 @@ internal sealed class MultiplayerMenu
             items.Add(_settings);
             items.Add(_return);
         }
+        var help = _typed == null ? Explain(items) : "";
+        if (help.Length > 0) status = _session.IsRunning && !_inSettings && !_inRules && status.Length > 0 ? status + "\n\n" + help : _session.Status.Length > 0 && !_session.IsRunning ? status : help;
         Show(items, status);
         if (_session.IsRunning) _panel.Show(_lobby.Players(), SteamSession.LobbySize);
         else _panel.Hide();
+    }
+
+    /// <summary>Was der Punkt unter dem Zeiger bewirkt, sonst leer.</summary>
+    private string Explain(List<MenuItem> items)
+    {
+        var selected = _selector.CurrentSelection;
+        var item = selected == null ? null : items.Find(entry => entry.Selectable.Pointer == selected.Pointer);
+        if (item == null) return "";
+        var rules = ModSettings.Rules;
+        if (item == _host) return "Open a lobby for a friend. You play in one of your multiplayer profiles.";
+        if (item == _join) return "Join a friend. You play in a copy of their profile, your own profiles stay untouched.";
+        if (item == _profiles) return "Choose one of the three multiplayer profiles. They are separate from your normal profiles.";
+        if (item == _continue) return "Start the game with the chosen profile. Everyone in the lobby comes along.";
+        if (item == _new) return "Start a new game in the chosen profile. Everyone in the lobby comes along.";
+        if (item == _invite) return "Pick a friend in Steam. Their game has to be running.";
+        if (item == _copyId) return "Copy the number of this lobby, in case the Steam invite does not work.";
+        if (item == _settings) return "Your name and streamer mode.";
+        if (item == _rules) return "What the players share, item trading, collision and who can join.";
+        if (item == _leave) return _session.IsHost ? "Close the lobby for everyone." : "Leave the lobby.";
+        if (item == _name) return "The name other players see. Without one it is your Steam name.";
+        if (item == _streamer) return ModSettings.StreamerMode
+            ? "On: Your Steam name and picture are hidden from everyone. Other players still appear with theirs."
+            : "Off: Others see your Steam picture, and your Steam name unless you chose another.";
+        if (item == _steps) return rules.SharedSteps
+            ? "Shared: The steps of each day are split between the players."
+            : "Full: Every player gets the full number of steps each day.";
+        if (item == _collision) return rules.Collision
+            ? "On: Players block each other's way."
+            : "Off: Players can walk through each other. Up close the other player turns transparent.";
+        if (item == _inventory) return rules.SharedInventory
+            ? "Shared: An item one player picks up belongs to both. Once it is used up, it is gone for both."
+            : "Separate: Items belong to the player who picks them up.";
+        if (item == _resources) return rules.SharedResources
+            ? "Shared: Both players use the same keys, gems and gold. What one finds or spends counts for both."
+            : "Separate: Everyone has their own keys, gems and gold.";
+        if (item == _trading) return rules.Trading switch
+        {
+            TradeRule.Off => "Off: Everyone keeps what they pick up.",
+            TradeRule.Anywhere => "Anywhere: Stand next to each other and press T to offer an item.",
+            _ => $"Items can only be traded while you are both in the {TradeSync.RoomNames(rules.Trading)}. Press T there to offer an item.",
+        };
+        if (item == _access) return ModSettings.FriendsCanJoin
+            ? "Friends: Your Steam friends can join without an invite."
+            : "Invited: Only players you invite can join.";
+        if (item == _kick) return $"Remove {_session.PeerName} from this lobby. They cannot come back to it.";
+        return "";
     }
 
     private int CurrentProfile => _currentSave.FsmVariables.GetFsmInt("current save").Value;
@@ -488,16 +548,17 @@ internal sealed class MultiplayerMenu
             var origin = _profilesSource.transform.localPosition;
             var selectables = new ControllerSelectable[_shown.Length];
             foreach (var item in _all) item.SetActive(items.Contains(item));
+            var squeeze = Mathf.Min(1f, (FullRows + 1f) / (_shown.Length + 1f));
             for (var i = 0; i < _shown.Length; i++)
             {
-                _shown[i].Place(origin.x, FirstRow - i * RowHeight, origin.z);
+                _shown[i].Place(origin.x, FirstRow + RowHeight - (i + 1) * RowHeight * squeeze, origin.z, squeeze);
                 selectables[i] = _shown[i].Selectable;
             }
             _selector.Selectables = new Il2CppReferenceArray<ControllerSelectable>(selectables);
             _selector.ResetSelection();
             _lines.SetActive(true);
             var line = new string('_', 31);
-            _frame.text = line + new string('\n', BreaksPerRow * (_shown.Length + 1)) + line;
+            _frame.text = line + new string('\n', BreaksPerRow * (Mathf.Min(_shown.Length, FullRows) + 1)) + line;
             _frame.ForceMeshUpdate();
             var frame = _frame.textBounds;
             _status.transform.position = _frame.transform.TransformPoint(new Vector3(frame.center.x, frame.min.y, 0f)) + Vector3.down * StatusGap;

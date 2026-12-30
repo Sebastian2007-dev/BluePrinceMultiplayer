@@ -65,6 +65,9 @@ internal sealed class WorldSync
 
     private static WorldSync _active;
 
+    /// <summary>FSMs, deren Zustände ein anderer Teil des Mods mitlesen will.</summary>
+    public static readonly Dictionary<IntPtr, Action<string>> Watched = new();
+
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
     private readonly DaySync _day;
@@ -149,6 +152,7 @@ internal sealed class WorldSync
     private void Entered(Fsm fsm, FsmState state)
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
+        if (Watched.Count > 0 && Watched.TryGetValue(fsm.Pointer, out var watcher)) watcher(state.Name);
         if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
         {
             if (Time.realtimeSinceStartup > until || _playing.ContainsKey(fsm.Pointer)) _clicked.Remove(fsm.Pointer);

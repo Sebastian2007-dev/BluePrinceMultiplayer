@@ -80,7 +80,14 @@ internal sealed class PlayerSync
         _avatar?.Push(time, pose.Position, pose.Yaw);
     }
 
+    public Vector3 OwnPosition => _player.Feet;
+    /// <summary>Abstand zum Mitspieler in Metern, null ohne seine Position.</summary>
+    public float? Distance => PeerPose is { } pose ? Vector3.Distance(pose.Position, _player.Feet) : null;
+
 #if DEV
+    public void LogAvatar() => _avatar?.LogMaterials();
+    public void TestGhost(string[] args) => _avatar?.TestGhost(args);
+
     private PlayerPose? _testPeer;
 
     /// <summary>Stellt einen nachgestellten Mitspieler vor den Spieler, als kämen seine Positionen über das Netz.</summary>
@@ -129,8 +136,9 @@ internal sealed class PlayerSync
                 _actions = Actions.PeerSequence;
                 _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
             }
-            if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position);
-            _avatar.Block(Lobby?.Rules.Collision == true && !_session.IsSolo, _player.Feet, _player.Radius);
+            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo;
+            if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position, collision);
+            _avatar.Block(collision, _player.Feet, _player.Radius);
         }
         catch (Exception e)
         {

@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.6.0";
+    public const string Version = "0.7.0";
 }
 
 /// <summary>Testmod für zwei Spieler: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -42,6 +42,10 @@ public sealed class Mod : MelonMod
     private LobbySync _lobby;
     private StepShare _steps;
     private MapMarkers _map;
+    private TradeSync _trade;
+    private InventoryShare _share;
+    private ResourceShare _resources;
+    private ShopSync _shops;
 #if DEV
     private DevCommands _commands;
     private LobbyTest _lobbyTest;
@@ -71,6 +75,10 @@ public sealed class Mod : MelonMod
         _world = new WorldSync(_session, _rooms, _day, _items, HarmonyInstance, LoggerInstance);
         _steps = new StepShare(_session, _day, _lobby, LoggerInstance);
         _map = new MapMarkers(_session, _sync, _rooms, LoggerInstance);
+        _trade = new TradeSync(_session, _day, _lobby, _sync, _map, _items, LoggerInstance);
+        _share = new InventoryShare(_session, _rooms, _day, _lobby, LoggerInstance);
+        _resources = new ResourceShare(_session, _rooms, _day, _lobby, LoggerInstance);
+        _shops = new ShopSync(_session, _rooms, _day, LoggerInstance);
         _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance);
 #if DEV
         _commands = new DevCommands(LoggerInstance, RunCommand);
@@ -97,6 +105,10 @@ public sealed class Mod : MelonMod
         _actions.SceneLoaded(sceneName == EstateScene);
         _steps.SceneLoaded(sceneName == EstateScene);
         _map.SceneLoaded(sceneName == EstateScene);
+        _trade.SceneLoaded(sceneName == EstateScene);
+        _share.SceneLoaded(sceneName == EstateScene);
+        _resources.SceneLoaded(sceneName == EstateScene);
+        _shops.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
@@ -131,6 +143,10 @@ public sealed class Mod : MelonMod
         _locks.Update();
         _drafts.Update();
         _intro.Update();
+        _trade.Update();
+        _share.Update();
+        _resources.Update();
+        _shops.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
@@ -184,7 +200,17 @@ public sealed class Mod : MelonMod
             case "hinweis": LoggerInstance.Msg($"Hinweis: '{_day.Notice}' / '{_rooms.Problem}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
             case "name": ModSettings.Name = args.Length > 0 ? args[0] : ""; return true;
             case "streamer": ModSettings.StreamerMode = args[0] == "1"; return true;
-            case "regeln": ModSettings.Rules = new LobbyRules(args[0] == "1", args[1] == "1"); return true; // geteilte Schritte, Kollision
+            case "regeln": ModSettings.Rules = new LobbyRules(args[0] == "1", args[1] == "1", (TradeRule)int.Parse(args[2]), args[3] == "1", args.Length > 4 && args[4] == "1"); return true; // geteilte Schritte, Kollision, Tauschen, gemeinsames Inventar, gemeinsame Vorräte
+            case "gib": LoggerInstance.Msg($"Inventar: {args[0]} {(Inventory.Add(args[0]) ? "dabei" : "nicht möglich")}"); return true;
+            case "zahl": // Objekt, Variable, neuer Wert: wie eine Änderung durch das Spiel
+                var counter = Fsms.Find(args[0], args[1].Length > 0 ? args[1] : null);
+                counter.FsmVariables.GetFsmInt(args[2]).Value = int.Parse(args[3]);
+                if (args.Length > 4) counter.SendEvent(args[4]);
+                return true;
+            case "nimm": LoggerInstance.Msg($"Inventar: {args[0]} {(Inventory.Remove(args[0]) ? "weg" : "nicht möglich")}"); return true;
+            case "tausch": if (args.Length > 0) _trade.Press(args[0][0]); _trade.LogState(); return true;
+            case "figur": _sync.LogAvatar(); return true;
+            case "geist": _sync.TestGhost(args); return true;
             case "tippe": _menu.Type(string.Join("|", args).Replace("\\n", "\n").Replace("\\b", "\b")); return true;
             case "lobby":
                 LoggerInstance.Msg($"Lobby: {_lobby.Describe()} " + string.Join(", ", _lobby.Players().ConvertAll(p => $"{(p.IsHost ? "Host " : "")}'{p.Name}' Bild {p.Picture.width} {(p.Picture == Pictures.Portrait ? "neutral" : "Steam")}")));
@@ -217,6 +243,7 @@ public sealed class Mod : MelonMod
             if (_intro.DrawCover()) return;
             _demo.Draw();
             _drafts.Draw();
+            _trade.Draw();
             var notice = _day.Notice.Length > 0 ? _day.Notice : _rooms.Notice.Length > 0 ? _rooms.Notice : _intro.Notice;
             _sync.Draw(_showStatus && !_map.IsDraftMapOpen, notice, _rooms.Problem, _rooms.PeerIsDrafting, _map.IsOpen);
         }

@@ -4,10 +4,13 @@ using MelonLoader;
 
 namespace BluePrinceMultiplayer;
 
+/// <summary>Wo Gegenstände weitergegeben werden dürfen. Die Nummer geht über die Leitung.</summary>
+internal enum TradeRule : byte { Off = 0, Anywhere = 1, CoatCheck = 2, Workshop = 3, Both = 4 }
+
 /// <summary>Regeln der Lobby, der Host legt sie fest.</summary>
-internal readonly record struct LobbyRules(bool SharedSteps, bool Collision)
+internal readonly record struct LobbyRules(bool SharedSteps, bool Collision, TradeRule Trading, bool SharedInventory, bool SharedResources)
 {
-    public static readonly LobbyRules Default = new(false, true);
+    public static readonly LobbyRules Default = new(false, true, TradeRule.Anywhere, false, false);
 }
 
 /// <summary>Einstellungen des Spielers, gespeichert in MelonPreferences.cfg.</summary>
@@ -17,7 +20,8 @@ internal static class ModSettings
 
     private static MelonPreferences_Category _category;
     private static MelonPreferences_Entry<string> _name;
-    private static MelonPreferences_Entry<bool> _streamer, _sharedSteps, _collision, _friends;
+    private static MelonPreferences_Entry<bool> _streamer, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources;
+    private static MelonPreferences_Entry<int> _trading;
 
     /// <summary>Etwas wurde geändert und gespeichert.</summary>
     public static event Action Changed;
@@ -29,6 +33,9 @@ internal static class ModSettings
         _streamer = _category.CreateEntry("StreamerMode", false, "Hide the own Steam name and picture");
         _sharedSteps = _category.CreateEntry("SharedSteps", LobbyRules.Default.SharedSteps, "Host: split the steps of a day between the players");
         _collision = _category.CreateEntry("PlayerCollision", LobbyRules.Default.Collision, "Host: players block each other");
+        _trading = _category.CreateEntry("ItemTrading", (int)LobbyRules.Default.Trading, "Host: 0 off, 1 anywhere, 2 Coat Check, 3 Workshop, 4 both rooms");
+        _sharedInventory = _category.CreateEntry("SharedInventory", LobbyRules.Default.SharedInventory, "Host: items one player picks up belong to everyone");
+        _sharedResources = _category.CreateEntry("SharedResources", LobbyRules.Default.SharedResources, "Host: keys, gems and gold belong to everyone");
         _friends = _category.CreateEntry("FriendsCanJoin", false, "Host: Steam friends can join without an invite");
     }
 
@@ -38,11 +45,14 @@ internal static class ModSettings
     public static bool FriendsCanJoin { get => _friends.Value; set => Set(_friends, value); }
     public static LobbyRules Rules
     {
-        get => new(_sharedSteps.Value, _collision.Value);
+        get => new(_sharedSteps.Value, _collision.Value, _trading.Value is >= 0 and <= (int)TradeRule.Both ? (TradeRule)_trading.Value : TradeRule.Off, _sharedInventory.Value, _sharedResources.Value);
         set
         {
             _sharedSteps.Value = value.SharedSteps;
-            Set(_collision, value.Collision);
+            _collision.Value = value.Collision;
+            _sharedInventory.Value = value.SharedInventory;
+            _sharedResources.Value = value.SharedResources;
+            Set(_trading, (int)value.Trading);
         }
     }
 

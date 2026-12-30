@@ -20,6 +20,7 @@ internal sealed class MenuItem
     private readonly PlayMakerFSM _fsm;
     private readonly bool _native;
     private bool _prepared;
+    private float _areaHeight;
     private float _areaWidth, _width; // Klickfläche des Vorbilds und die passende zum Text
 
     public ControllerSelectable Selectable { get; }
@@ -62,7 +63,14 @@ internal sealed class MenuItem
         if (_object.activeSelf != active) _object.SetActive(active);
     }
 
-    public void Place(float x, float y, float z) => _object.transform.localPosition = new Vector3(x, y, z);
+    /// <param name="squeeze">Anteil des normalen Zeilenabstands. Die Klickfläche schrumpft mit, sonst überlappen sich Nachbarn.</param>
+    public void Place(float x, float y, float z, float squeeze = 1f)
+    {
+        _object.transform.localPosition = new Vector3(x, y, z);
+        var area = _object.GetComponent<BoxCollider>();
+        if (_areaHeight == 0f) _areaHeight = area.size.y;
+        area.size = new Vector3(area.size.x, _areaHeight * squeeze, area.size.z);
+    }
 
     /// <summary>Übernimmt die Farbe des Vorbilds, sie wechselt mit dem Spielmodus des Profils.</summary>
     public void CopyColor(PlayMakerFSM source)
