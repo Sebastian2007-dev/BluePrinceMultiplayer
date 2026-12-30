@@ -32,19 +32,29 @@ internal sealed class PlayerSync
     private int _sent, _received;
     private bool _inSequence; // Vorspann, Tagesende und andere Sequenzen: keine Figuren zeigen
     private PlayerPose _peer;
+    private Vector3 _ownFeet; // letzte Position im laufenden Tag
+    private float _ownYaw;
+    private bool _placed;
+    private const float FrozenRange = 3f; // weiter fährt keine Kamera, dann wurde die Figur versetzt
+    private const float HeadHeight = 1.6f, SightInterval = 0.15f;
+    private float _nextSight;
+    private bool _inSight;
+    private const float PuzzleView = 2.5f; // so weit reicht der Blick auf ein Rätsel
 
     /// <summary>Eigene Spielfigur, null wenn gerade keine da ist.</summary>
     public Transform Player => _player.Root;
     /// <summary>Letzte gemeldete Position des Mitspielers, null wenn er nicht im Anwesen ist.</summary>
-    public PlayerPose? PeerPose => _session.IsLinked && Time.realtimeSinceStartup - _lastArrival < PoseTimeout ? _peer : null;
+    public PlayerPose? PeerPose => _session.IsLinked && !PeerIsGone && Time.realtimeSinceStartup - _lastArrival < PoseTimeout ? _peer : null;
     /// <summary>Regeln der Sitzung.</summary>
     public LobbySync Lobby { private get; set; }
 
+    /// <summary>Tagesende der Spieler.</summary>
+    public DayEnd DayEnd { private get; set; }
+
+    private bool PeerIsGone => DayEnd?.PeerIsDone == true;
+
     /// <summary>Was der Mitspieler gerade tut.</summary>
     public ActionSync Actions { private get; set; }
-
-    /// <summary>Die Raumauswahl des Mitspielers.</summary>
-    public DraftView Drafts { private get; set; }
 
     public PlayerSync(SteamSession session, MelonLogger.Instance log)
     {
@@ -58,6 +68,7 @@ internal sealed class PlayerSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
+        _placed = false;
         RemoveAvatar();
     }
 
@@ -89,6 +100,11 @@ internal sealed class PlayerSync
     /// <summary>Das Spiel hält die Figur an: Fenster, Rätsel, Dokumente.</summary>
     public bool IsFrozen => _player.IsFrozen;
 
+    public LocalPlayer Local => _player;
+    /// <summary>Füße und Kopfhöhe der Figur des Mitspielers, null solange keine zu sehen ist.</summary>
+    public Vector3? AvatarPosition => _avatar is { IsAlive: true, Invisible: false } ? _avatar.Position : null;
+    public float PeerYaw => _peer.Yaw;
+
     public Vector3 OwnPosition => _player.Feet;
     /// <summary>Abstand zum Mitspieler in Metern, null ohne seine Position.</summary>
     public float? Distance => PeerPose is { } pose ? Vector3.Distance(pose.Position, _player.Feet) : null;
@@ -99,6 +115,8 @@ internal sealed class PlayerSync
     public void TestGhost(string[] args) => _avatar?.TestGhost(args);
 
     private PlayerPose? _testPeer;
+
+    public void TestPeer(float x, float z, float yaw) => _testPeer = new PlayerPose(0, new Vector3(x, 0f, z), yaw);
 
     /// <summary>Stellt einen nachgestellten Mitspieler vor den Spieler, als kämen seine Positionen über das Netz.</summary>
     public void TestPeer(float distance)
@@ -117,10 +135,19 @@ internal sealed class PlayerSync
 
         if (_player.Refresh())
         {
+            // Am Tagesende fährt das Spiel die Kamera durch die Gegend und als Zuschauer hängt sie am Mitspieler. Die Figur bleibt stehen.
+            // Vor Computern, Rätseln und dem Teleskop schwebt die Kamera über dem Tisch, der Spieler steht noch davor.
+            var away = _placed && (_player.IsAtPuzzle || _player.IsFrozen && Vector3.Distance(_player.Feet, _ownFeet) < FrozenRange);
+            if (RoomBuilder.IsDayRunning && DayEnd?.IsResting != true && !away)
+            {
+                _ownFeet = _player.Feet;
+                _ownYaw = _player.Yaw;
+                _placed = true;
+            }
             if (now >= _nextSend)
             {
                 _nextSend = now + SendInterval;
-                _session.SendPose(new PlayerPose((int)(now * 1000f), _player.Feet, _player.Yaw));
+                _session.SendPose(new PlayerPose((int)(now * 1000f), _placed ? _ownFeet : _player.Feet, _placed ? _ownYaw : _player.Yaw));
                 _sent++;
             }
             if (_avatar == null && now - _lastArrival < PoseTimeout && now >= _nextTry) CreateAvatar(now);
@@ -147,10 +174,11 @@ internal sealed class PlayerSync
                 _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
             }
             _inSequence = !RoomBuilder.IsDayRunning || _player.Camera == null || !_player.Camera.isActiveAndEnabled;
-            _avatar.Invisible = _inSequence;
-            _avatar.PlanPicture = Drafts?.PointedPicture;
-            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo && !_inSequence;
-            if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position, collision);
+            var watching = DayEnd?.IsResting == true;
+            var atPuzzle = !watching && _player.IsAtPuzzle; // dort versperrt eine Figur die Sicht
+            _avatar.Invisible = _inSequence || PeerIsGone || atPuzzle && _player.Camera != null && Vector3.Distance(_player.Camera.transform.position, _avatar.Position + Vector3.up) < PuzzleView;
+            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo && !_inSequence && !atPuzzle && !watching && !PeerIsGone;
+            if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position, collision || watching);
             _avatar.Block(collision, _player.Feet, _player.Radius);
         }
         catch (Exception e)
@@ -192,13 +220,33 @@ internal sealed class PlayerSync
     /// <summary>Zeichnet den Namen des Mitspielers.</summary>
     public void Draw(string note)
     {
-        if (_avatar != null && _player.Camera != null && !_inSequence && !RoomBuilder.IsDraftOpen) _avatar.DrawName(_player.Camera, note);
+        if (_avatar != null && _player.Camera != null && !_avatar.Invisible && DayEnd?.IsResting != true && DayEnd?.IsClosing != true && !RoomBuilder.IsDraftOpen)
+            _avatar.DrawName(_player.Camera, note, ModSettings.NameTags switch { NameTags.Off => false, NameTags.InSight => IsInSight(), _ => true }, Hud.Player(_session.IsRunningAsGuest));
+    }
+
+    /// <summary>Kopf oder Rumpf des Mitspielers sind zu sehen, keine Wand ist dazwischen.</summary>
+    private bool IsInSight()
+    {
+        var now = Time.realtimeSinceStartup;
+        if (now < _nextSight) return _inSight;
+        _nextSight = now + SightInterval;
+        _inSight = IsVisible(HeadHeight) || IsVisible(HeadHeight / 2f);
+        return _inSight;
+    }
+
+    private bool IsVisible(float height)
+    {
+        var from = _player.Camera.transform.position;
+        var way = _avatar.Position + Vector3.up * height - from;
+        foreach (var hit in Physics.RaycastAll(from, way.normalized, way.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!RemoteAvatar.IsBody(hit.transform) && !hit.transform.IsChildOf(_player.Root)) return false;
+        return true;
     }
 
     /// <summary>Der Zeiger liegt auf dem Mitspieler, und weder eine Wand noch etwas Anklickbares ist dazwischen.</summary>
     public bool LooksAtPeer(float reach)
     {
-        if (_avatar == null || _inSequence || _player.Camera == null) return false;
+        if (_avatar == null || _avatar.Invisible || DayEnd?.IsResting == true || _player.Camera == null) return false;
         var eye = _player.Camera.transform;
         Vector3 from = eye.position, look = eye.forward, feet = _avatar.Position;
         var flat = new Vector2(look.x, look.z);

@@ -41,6 +41,8 @@ internal sealed class RoomSync
     private Vector2? _buildingDoor;
     private float _buildDeadline, _nextBuild, _nextDoors, _nextSweep, _stuckSince, _noticeUntil;
     private bool _allBlocked;
+    private float _settledAt; // bis dahin richtet sich der letzte Raum des Mitspielers noch ein
+    private const float SettleSeconds = 6f;
     private int _granted, _denied; // Antwort des Hosts auf die eigene Auswahl (nur Gast)
     private float _orphanSince, _frozenSince; // Tür wartet ohne Auswahl; Tür wartet überhaupt
     private (string Title, string Engine)? _outer; // vom Mitspieler gezogen, noch nicht aufgestellt
@@ -68,6 +70,11 @@ internal sealed class RoomSync
     public bool PeerIsDrafting => _peerDraft != 0;
     /// <summary>Feld, für das der Mitspieler gerade wählt, sonst 0.</summary>
     public int PeerDraftTile => _peerDraft;
+    /// <summary>Räume des Mitspielers, die erst nach der eigenen Raumauswahl gebaut werden.</summary>
+    public IEnumerable<RoomPlacement> PendingRooms
+    {
+        get { foreach (var (room, _) in _queue) if (!_rooms.ContainsKey(room.Tile)) yield return room; }
+    }
 
     public RoomSync(SteamSession session, DaySync daySync, MelonLogger.Instance log)
     {
@@ -136,6 +143,9 @@ internal sealed class RoomSync
         if (tile != 0 && (_peerTiles.Contains(tile) || _building?.Tile == tile)) return true;
         return _daySync.FollowsHost && (tile == 0 || _dayRunningAt == 0f || _firstTiles.Contains(tile));
     }
+
+    /// <summary>Ein Raum des Mitspielers entsteht gerade oder ist noch dabei, sich einzurichten.</summary>
+    public bool PlacesPeersRoom => _building != null || Time.realtimeSinceStartup < _settledAt;
 
     public float SecondsSinceBuilt(int tile)
     {
@@ -346,6 +356,7 @@ internal sealed class RoomSync
         {
             _peerTiles.Add(room.Tile);
             _building = null;
+            _settledAt = Time.realtimeSinceStartup + SettleSeconds;
             if (_buildingDoor != null)
             {
                 _usedDoors[room.Tile] = _buildingDoor.Value;

@@ -190,7 +190,7 @@ internal sealed class AvatarDemo
     public void Draw()
     {
         if (_avatar == null || _player.Camera == null) return;
-        _avatar.DrawName(_player.Camera, $"{Titles[(int)_step]}  |  Size {_size * 100f:0} %\nF6 next   Page Up/Down size   F7 close");
+        _avatar.DrawName(_player.Camera, $"{Titles[(int)_step]}  |  Size {_size * 100f:0} %\nF6 next   Page Up/Down size   F7 close", true, Hud.White);
     }
 
     public void Stop()

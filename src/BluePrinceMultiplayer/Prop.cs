@@ -19,9 +19,6 @@ internal sealed class Prop
     private readonly List<MeshRenderer> _renderers = new();
     private GameObject _root;
     private Vector3 _scale = Vector3.one;
-    private MeshRenderer _picture;
-    private Material _paper;
-    private Texture _shown;
 
     private Prop(string name)
     {
@@ -44,7 +41,6 @@ internal sealed class Prop
         align.localRotation = Quaternion.LookRotation(z, y);
         align.localScale = new Vector3(x.magnitude, y.magnitude, z.magnitude);
         prop.Copy(source.transform, source.transform, align);
-        prop._paper = prop._renderers.Count > 0 ? prop._renderers[0].sharedMaterial : null;
         if (!tool.Name.StartsWith("Blueprint")) return prop;
         // Das Blatt hat nur eine Seite. Gespiegelt und flach gedrückt ergibt es seine Rückseite.
         var back = new GameObject("Rückseite").transform;
@@ -84,44 +80,6 @@ internal sealed class Prop
         }
         holder.localPosition = -bounds.center;
         return prop;
-    }
-
-    // Lage des Bildes auf dem aufgeschlagenen Plan: y vom Leser weg, z zum Gesicht.
-    private const float PictureSize = 0.28f, PictureLift = 0.004f;
-    private const string ColorTexture = "_ColorTex";
-    private static readonly Vector2 PictureCenter = new(0f, -0.02f);
-
-    /// <summary>Legt ein Bild auf den Plan. Null zeigt wieder den Plan selbst.</summary>
-    public void ShowPicture(Texture picture)
-    {
-        if (_paper == null || _root == null) return;
-        if (picture == null)
-        {
-            if (_picture != null) _picture.gameObject.SetActive(false);
-            return;
-        }
-        if (_picture == null)
-        {
-            var sheet = new GameObject("Bild") { layer = _renderers[0].gameObject.layer };
-            sheet.transform.SetParent(_root.transform, false);
-            sheet.transform.localPosition = new Vector3(PictureCenter.x, PictureCenter.y, PictureLift);
-            sheet.transform.localScale = Vector3.one * PictureSize;
-            var mesh = new Mesh { name = "Bild" };
-            mesh.vertices = new Vector3[] { new(-0.5f, -0.5f, 0f), new(0.5f, -0.5f, 0f), new(0.5f, 0.5f, 0f), new(-0.5f, 0.5f, 0f) };
-            mesh.uv = new Vector2[] { new(1f, 0f), new(0f, 0f), new(0f, 1f), new(1f, 1f) };
-            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            sheet.AddComponent<MeshFilter>().sharedMesh = mesh;
-            _picture = sheet.AddComponent<MeshRenderer>();
-            _picture.sharedMaterial = new Material(_paper);
-            foreach (var name in new[] { "_OpacityLightmap", "_OpacityHashes", "_OpacityDirt" }) _picture.sharedMaterial.SetFloat(name, 0f); // Muster des Papiers
-            _picture.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        _picture.gameObject.SetActive(true);
-        if (_shown == picture) return;
-        _shown = picture;
-        _picture.sharedMaterial.SetTexture(ColorTexture, picture);
     }
 
     private void Copy(Transform source, Transform origin, Transform parent)
@@ -189,11 +147,6 @@ internal sealed class Prop
 
     public void Destroy()
     {
-        if (_picture != null)
-        {
-            UnityEngine.Object.Destroy(_picture.sharedMaterial);
-            UnityEngine.Object.Destroy(_picture.GetComponent<MeshFilter>().sharedMesh);
-        }
         if (_root != null) UnityEngine.Object.Destroy(_root);
         _root = null;
         _renderers.Clear();

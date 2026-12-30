@@ -20,7 +20,7 @@ internal sealed class ItemSync
 {
     private const string PoolName = "Pickup";
     private const string RoomItems = "Pickup Items";
-    private const string TrunkPrefab = "TRUNK";
+    public const string TrunkPrefab = "TRUNK";
     private const string TrunkLock = "Trunk Code";
     private const string TrunkContent = "Trunk Code/ItemSpawn";
     private const float ScanInterval = 0.2f;
@@ -106,6 +106,12 @@ internal sealed class ItemSync
 
     /// <summary>Nummer des Gegenstands, die beide Spiele kennen, sonst 0.</summary>
     public int IdOf(Transform transform) => _ids.TryGetValue(transform.GetInstanceID(), out var id) ? id : 0;
+
+    /// <summary>Was gerade im Haus liegt, als Namen der Vorlagen. Offene Truhen zählen nicht mehr.</summary>
+    public IEnumerable<string> Lying
+    {
+        get { foreach (var item in _items.Values) if (item.Opened == 0) yield return item.Prefab; }
+    }
 
     public Transform Find(int id) => _items.TryGetValue(id, out var item) ? item.Object : null;
 
@@ -207,6 +213,23 @@ internal sealed class ItemSync
             if (entry.prefab != null) _prefabs[entry.prefab.name] = entry.prefab;
         _pool = pool;
         return true;
+    }
+
+    /// <summary>Der Vorrat kennt seltene Gegenstände erst, wenn sie zum ersten Mal hingelegt wurden.</summary>
+    private Transform FindPrefab(string name)
+    {
+        if (_prefabs.TryGetValue(name, out var known) && known != null) return known;
+        foreach (var entry in _pool._prefabPools)
+            if (entry.prefab != null && entry.prefab.name == name) return _prefabs[name] = entry.prefab;
+        foreach (var (variable, reference) in new[] { ("Inv PreSpawn", "PreSpawn"), ("Inv EstateItems", "EstateItems") })
+        {
+            var list = FindList(variable, reference);
+            for (var i = 0; list != null && i < list.Count; i++)
+                if (list[i]?.TryCast<GameObject>() is { } item && item != null && item.name == name) return _prefabs[name] = item.transform;
+        }
+        foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>())
+            if (candidate.name == name && !candidate.scene.IsValid() && candidate.transform.parent == null) return _prefabs[name] = candidate.transform;
+        return null;
     }
 
     private void Scan()
@@ -357,7 +380,7 @@ internal sealed class ItemSync
             if (!float.IsFinite(values[i]) || Math.Abs(values[i]) > 5000f) return;
         }
         var name = System.Text.Encoding.UTF8.GetString(data, 38, data.Length - 38);
-        if (!_prefabs.TryGetValue(name, out var prefab))
+        if (FindPrefab(name) is not { } prefab)
         {
             _log.Unusual($"Gegenstand '{name}' unbekannt.");
             return;
@@ -366,6 +389,7 @@ internal sealed class ItemSync
         var transform = _pool.Spawn(prefab, new Vector3(values[0], values[1], values[2]), new Quaternion(values[3], values[4], values[5], values[6]));
         if (transform == null) return;
         _fromPeer.Add(name);
+        Inventory.WithPeer.Remove(name);
         Move(prefab.gameObject, "Inv PreSpawn", "PreSpawn", "Inv EstateItems", "EstateItems");
         Register(id, name, transform, true);
         if (data[9] != 0) OnOpened(id, data[9]);
@@ -375,6 +399,7 @@ internal sealed class ItemSync
     {
         if (!_items.TryGetValue(id, out var item)) return;
         Forget(item);
+        Inventory.WithPeer.Add(item.Prefab);
         if (item.Object != null && item.Object.gameObject.activeInHierarchy) TakenByPeer?.Invoke(item.Object);
         if (item.Object != null && _pool.IsSpawned(item.Object)) _pool.Despawn(item.Object);
     }

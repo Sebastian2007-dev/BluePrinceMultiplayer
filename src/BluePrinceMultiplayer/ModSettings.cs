@@ -8,6 +8,9 @@ namespace BluePrinceMultiplayer;
 /// <summary>Wo Gegenstände weitergegeben werden dürfen. Die Nummer geht über die Leitung.</summary>
 internal enum TradeRule : byte { Off = 0, Anywhere = 1, CoatCheck = 2, Workshop = 3, Both = 4 }
 
+/// <summary>Wann der Name über dem Mitspieler steht.</summary>
+internal enum NameTags { Off = 0, InSight = 1, Always = 2 }
+
 /// <summary>Regeln der Lobby, der Host legt sie fest.</summary>
 internal readonly record struct LobbyRules(bool SharedSteps, bool Collision, TradeRule Trading, bool SharedInventory, bool SharedResources)
 {
@@ -23,7 +26,7 @@ internal static class ModSettings
     private static MelonPreferences_Category _category;
     private static MelonPreferences_Entry<string> _name, _chatKey;
     private static MelonPreferences_Entry<bool> _streamer, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources;
-    private static MelonPreferences_Entry<int> _trading;
+    private static MelonPreferences_Entry<int> _trading, _nameTags;
 
     /// <summary>Etwas wurde geändert und gespeichert.</summary>
     public static event Action Changed;
@@ -34,6 +37,7 @@ internal static class ModSettings
         _name = _category.CreateEntry("Name", "", "Name shown to others (empty: Steam name)");
         _chatKey = _category.CreateEntry("ChatKey", DefaultChatKey.ToString(), "Key that opens the chat");
         _streamer = _category.CreateEntry("StreamerMode", false, "Hide the own Steam name and picture");
+        _nameTags = _category.CreateEntry("NameTags", (int)NameTags.Always, "Names above players: 0 off, 1 only in sight, 2 always");
         _sharedSteps = _category.CreateEntry("SharedSteps", LobbyRules.Default.SharedSteps, "Host: split the steps of a day between the players");
         _collision = _category.CreateEntry("PlayerCollision", LobbyRules.Default.Collision, "Host: players block each other");
         _trading = _category.CreateEntry("ItemTrading", (int)LobbyRules.Default.Trading, "Host: 0 off, 1 anywhere, 2 Coat Check, 3 Workshop, 4 both rooms");
@@ -64,6 +68,7 @@ internal static class ModSettings
         && key is not (KeyCode.W or KeyCode.A or KeyCode.S or KeyCode.D or KeyCode.E or KeyCode.R or KeyCode.O or KeyCode.U or KeyCode.X or KeyCode.B or KeyCode.C or KeyCode.Q);
 
     public static bool StreamerMode { get => _streamer.Value; set => Set(_streamer, value); }
+    public static NameTags NameTags { get => _nameTags.Value is >= 0 and <= (int)NameTags.Always ? (NameTags)_nameTags.Value : NameTags.Always; set => Set(_nameTags, (int)value); }
     public static bool FriendsCanJoin { get => _friends.Value; set => Set(_friends, value); }
     public static LobbyRules Rules
     {

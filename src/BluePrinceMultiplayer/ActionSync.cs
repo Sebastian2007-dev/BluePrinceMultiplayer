@@ -120,7 +120,17 @@ internal sealed class ActionSync
         if (!RoomBuilder.IsDayRunning) return Motions.Act.None;
         if (RoomBuilder.IsDraftOpen) return Motions.Act.Draft;
         if (Fsms.Find("UI OVERLAY CAM/MENU")?.FsmVariables.FindFsmBool("BlueprintOpen")?.Value == true) return Motions.Act.Map;
+        if (IsShown(ref _computer, "Computer System")) return Motions.Act.Terminal;
+        if (IsShown(ref _stars, "Star Field")) return Motions.Act.Telescope;
         return _workshop != null && _workshop.ActiveStateName is ("wait" or "Click" or "State 3") ? Motions.Act.Craft : Motions.Act.None;
+    }
+
+    private Transform _computer, _stars;
+
+    private static bool IsShown(ref Transform screen, string name)
+    {
+        if (screen == null) screen = GameObject.Find("UI OVERLAY CAM")?.transform.Find(name);
+        return screen != null && screen.gameObject.activeInHierarchy;
     }
 
     private void Send()
@@ -136,7 +146,7 @@ internal sealed class ActionSync
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind) return;
-        if (data.Length != MessageSize || data[5] > (byte)Motions.Act.Dig)
+        if (data.Length != MessageSize || data[5] > (byte)Motions.Act.Telescope)
         {
             _log.Unusual($"Unbekannte Handlung verworfen ({data.Length} Bytes).");
             return;

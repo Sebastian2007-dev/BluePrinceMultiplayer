@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Il2CppTMPro;
 using MelonLoader;
 using UnityEngine;
@@ -29,6 +30,7 @@ internal sealed class MapMarkers
         public int TileNumber;
         public MeshRenderer Preview; // liegt im Feld und zeigt den Raum, auf den der Mitspieler zeigt
         public TextMeshPro Text;
+        public readonly Dictionary<int, GameObject> Pending = new(); // fertig gewählt, aber hier noch nicht gebaut
     }
 
     private readonly MelonLogger.Instance _log;
@@ -37,6 +39,8 @@ internal sealed class MapMarkers
     private readonly RoomSync _rooms;
     private readonly DraftView _drafts;
     private readonly Marker[] _markers = new Marker[Icons.Length];
+    private readonly List<RoomPlacement> _pending = new();
+    private readonly List<int> _built = new();
     private Transform _player;
     private GameObject _menuIcon, _draftIcon;
     private bool _inEstate;
@@ -99,7 +103,9 @@ internal sealed class MapMarkers
         var peer = _players.PeerPose;
         var room = peer is { } pose ? RoomSync.TileAt(pose.Position) : 0;
         var draft = _rooms.PeerDraftTile is var tile && tile <= RoomPlacement.Columns * RoomPlacement.Ranks ? tile : 0;
-        var visible = _session.IsLinked && icon.gameObject.activeInHierarchy && (room != 0 || draft != 0);
+        _pending.Clear();
+        if (_session.IsLinked) _pending.AddRange(_rooms.PendingRooms);
+        var visible = _session.IsLinked && icon.gameObject.activeInHierarchy && (room != 0 || draft != 0 || _pending.Count > 0);
         if (marker == null)
         {
             if (!visible) return;
@@ -116,6 +122,7 @@ internal sealed class MapMarkers
             marker.Arrow.SetPositionAndRotation(new Vector3(peer.Value.Position.x, height + 0.05f, peer.Value.Position.z), Quaternion.Euler(0f, peer.Value.Yaw + 180f, 0f)); // wie das Zeichen des Spiels
             marker.Label.position = new Vector3(peer.Value.Position.x, height + 0.1f, peer.Value.Position.z - 1.9f);
             if (marker.Text.text != _session.PeerName) marker.Text.text = _session.PeerName;
+            marker.Text.color = Hud.Player(_session.IsRunningAsGuest);
         }
         if (marker.TileNumber != draft)
         {
@@ -125,6 +132,36 @@ internal sealed class MapMarkers
             marker.Preview = null;
         }
         if (marker.Tile != null) ShowPreview(marker, _drafts.PointedMap);
+        ShowPending(marker);
+    }
+
+    /// <summary>
+    /// Während man selbst einen Raum wählt, kann das Spiel keinen anderen bauen. Was der Mitspieler inzwischen gezogen hat,
+    /// liegt trotzdem schon auf dem Hausplan.
+    /// </summary>
+    private void ShowPending(Marker marker)
+    {
+        _built.Clear();
+        foreach (var tile in marker.Pending.Keys)
+            if (!_pending.Exists(room => room.Tile == tile)) _built.Add(tile);
+        foreach (var tile in _built)
+        {
+            if (marker.Pending[tile] != null) UnityEngine.Object.Destroy(marker.Pending[tile]);
+            marker.Pending.Remove(tile);
+        }
+        foreach (var room in _pending)
+        {
+            if (marker.Pending.ContainsKey(room.Tile)) continue;
+            var original = GameObject.Find($"{Grid}/Tile {room.Tile}")?.transform.Find($"Map Tile {room.Tile}");
+            var map = original == null ? null : RoomBuilder.FindMap(room);
+            if (map == null) { marker.Pending[room.Tile] = null; continue; }
+            var copy = Copy("Raum", original, marker.Root.transform);
+            copy.transform.position += Vector3.up * 0.02f;
+            var renderer = copy.GetComponent<MeshRenderer>();
+            var template = renderer.sharedMaterial;
+            renderer.sharedMaterial = new Material(template) { color = Color.white, mainTexture = map, renderQueue = template.renderQueue + 1 };
+            marker.Pending[room.Tile] = copy;
+        }
     }
 
     /// <summary>Etwas kleiner als das Feld, damit der gestrichelte Rand bleibt: Der Raum ist noch nicht gewählt.</summary>

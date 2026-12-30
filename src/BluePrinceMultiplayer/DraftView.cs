@@ -37,13 +37,15 @@ internal sealed class DraftView
     private readonly DaySync _day;
     private readonly RoomSync _rooms;
     private DraftOffer _sent, _shown;
-    private readonly Texture[] _pictures = new Texture[DraftOffer.Count];
     private readonly Texture[] _maps = new Texture[DraftOffer.Count];
     private int _pointed; // zuletzt gezeigte Karte, 1 bis 3
     private float _pointedAt;
     private const float PointedFor = 0.6f; // überbrückt den Weg von einer Karte zur nächsten
     private float _nextSend;
     private bool _inEstate;
+
+    /// <summary>Der eigene Spieler schaut nur noch zu, oben steht dann schon eine Tafel.</summary>
+    public Func<bool> IsWatching { private get; set; }
 
     public DraftView(SteamSession session, RoomSync rooms, DaySync day, MelonLogger.Instance log)
     {
@@ -55,10 +57,7 @@ internal sealed class DraftView
         _session.LinkChanged += () => _sent = _shown = null;
     }
 
-    /// <summary>Karte, auf die der Mitspieler gerade zeigt, sonst null.</summary>
-    public Texture PointedPicture => Pointed(_pictures);
-
-    /// <summary>Der Raum dieser Karte, wie er auf dem Hausplan läge.</summary>
+    /// <summary>Der Raum, auf dessen Karte der Mitspieler gerade zeigt, wie er auf dem Hausplan läge. Sonst null.</summary>
     public Texture PointedMap => Pointed(_maps);
 
     private Texture Pointed(Texture[] textures)
@@ -129,17 +128,14 @@ internal sealed class DraftView
             _log.Unusual("Unlesbare Raumauswahl verworfen.");
             return;
         }
-        for (var i = 0; i < _pictures.Length; i++)
+        for (var i = 0; i < _maps.Length; i++)
             if (old == null || old.Cards[i] != _shown.Cards[i])
-            {
-                _pictures[i] = RoomBuilder.FindPicture(_shown.Cards[i]);
                 _maps[i] = RoomBuilder.FindMap(_shown.Cards[i]);
-            }
     }
 
     private static string Short(string text) => text.Length <= MaxText ? text : text[..MaxText];
 
-    /// <summary>Eine Zeile oben rechts. Den Raum selbst zeigen Hausplan und der Plan in der Hand der Figur.</summary>
+    /// <summary>Eine Zeile oben in der Mitte, neben den Vorräten des Spiels. Den Raum selbst zeigt der Hausplan.</summary>
     public void Draw()
     {
         if (_shown == null || !_session.IsLinked || RoomBuilder.IsDraftOpen) return;
@@ -147,13 +143,13 @@ internal sealed class DraftView
         float unit = Hud.Unit, size = 2.1f, gap = unit * 1.4f;
         var text = Hud.Plain($"{_session.PeerName} is drafting" + (room.Length > 0 ? ": " + room : " ..."));
         var measured = Hud.Measure(text, size);
-        var panel = new Rect(Screen.width - measured.x - gap * 2f - unit * 2.4f, unit * 2.4f, measured.x + gap * 2f, measured.y + gap * 1.4f);
+        var panel = new Rect((Screen.width - measured.x) / 2f - gap, unit * (IsWatching?.Invoke() == true ? 14f : 4f), measured.x + gap * 2f, measured.y + gap * 1.4f);
         Hud.Panel(panel);
         Hud.Text(new Rect(panel.x + gap, panel.y + gap * 0.7f, measured.x + unit, measured.y), text, size, Hud.White);
     }
 
 #if DEV
     public void LogOffer() => _log.Detail(_shown == null ? "Auswahl des Mitspielers: keine"
-        : $"Auswahl des Mitspielers: {string.Join(", ", _shown.Cards)}, Zeiger {_shown.Hovered}, Bilder {string.Join(", ", Array.ConvertAll(_pictures, p => p == null ? "fehlt" : p.name))}, Plan {string.Join(", ", Array.ConvertAll(_maps, p => p == null ? "fehlt" : p.name))}");
+        : $"Auswahl des Mitspielers: {string.Join(", ", _shown.Cards)}, Zeiger {_shown.Hovered}, Plan {string.Join(", ", Array.ConvertAll(_maps, p => p == null ? "fehlt" : p.name))}");
 #endif
 }

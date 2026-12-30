@@ -1,4 +1,4 @@
-﻿BLUE PRINCE MULTIPLAYER - TESTVERSION
+BLUE PRINCE MULTIPLAYER - TESTVERSION
 
 1. Blue Prince über Steam installieren und einmal normal starten.
 2. Diese ZIP-Datei entpacken: Rechtsklick, "Alle extrahieren".
@@ -16,8 +16,9 @@
    Profil lädt, startet dein Spiel von selbst.
 8. Du spielst in einer Kopie seines Profils. Deine eigenen Profile werden
    dabei nicht verändert, und du bekommst keine Erfolge.
-9. Der nächste Tag beginnt erst, wenn ihr beide "Save & Continue"
-   gewählt habt.
+9. Der Tag endet erst, wenn ihr beide fertig seid. Wer vorher "Call it
+   a Day" wählt oder keine Schritte mehr hat, schaut dem anderen zu.
+   Danach wählst du "Continue", dein Mitspieler "Save & Continue".
 10. Mit T öffnest du den Chat (Taste änderbar unter MULTIPLAYER,
     SETTINGS). Zum Tauschen den anderen ansehen und anklicken, wenn der
     Host das Tauschen erlaubt hat.

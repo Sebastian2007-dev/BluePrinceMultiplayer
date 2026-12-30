@@ -19,7 +19,14 @@ internal static class Inventory
 
     private static readonly Dictionary<string, PlayMakerArrayListProxy> Lists = new();
 
-    public static void Forget() => Lists.Clear();
+    /// <summary>Namen der Dinge, die heute zum Mitspieler gewandert sind.</summary>
+    public static readonly HashSet<string> WithPeer = new();
+
+    public static void Forget()
+    {
+        Lists.Clear();
+        WithPeer.Clear();
+    }
 
     private static Il2CppSystem.Collections.ArrayList List(string name)
     {
@@ -71,6 +78,7 @@ internal static class Inventory
         if (IconOf(name) is { } icon) List(Icons).Remove(icon);
         // Er ist weiter im Haus, nur bei jemand anderem: So legt das Spiel keinen zweiten hin.
         if (List(InHouse) is { } house && !house.Contains(item)) house.Add(item);
+        WithPeer.Add(name);
         Refresh();
         return true;
     }
@@ -81,6 +89,7 @@ internal static class Inventory
         if (item == null || Has(name)) return false;
         List(InHouse)?.Remove(item);
         List(NotSpawned)?.Remove(item);
+        WithPeer.Remove(name);
         List(Owned).Add(item);
         if (IconOf(name) is { } icon) List(Icons).Add(icon);
         Refresh();

@@ -21,5 +21,30 @@ internal static class Fsms
         return fsm;
     }
 
+    /// <summary>Führt einen Übergang woanders hin. Liefert false, wenn es ihn nicht gibt.</summary>
+    public static bool Redirect(PlayMakerFSM fsm, string from, string signal, string to)
+    {
+        var target = fsm.Fsm.GetState(to);
+        var state = fsm.Fsm.GetState(from);
+        if (target == null || state?.Transitions == null) return false;
+        var done = false;
+        foreach (var transition in state.Transitions)
+        {
+            if (transition.EventName != signal) continue;
+            transition.ToState = to;
+            transition.ToFsmState = target;
+            done = true;
+        }
+        return done;
+    }
+
+    /// <summary>Wohin ein Übergang führt, null ohne ihn.</summary>
+    public static string Target(PlayMakerFSM fsm, string from, string signal)
+    {
+        foreach (var transition in fsm.Fsm.GetState(from)?.Transitions ?? new(0))
+            if (transition.EventName == signal) return transition.ToState;
+        return null;
+    }
+
     public static void Forget() => Found.Clear();
 }

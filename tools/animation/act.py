@@ -69,11 +69,14 @@ def karte(rig,p):
     for sd,s in(('L',1),('R',-1)): r.append(hand(rig,Q,pos,sd,at(A,a,-s*.185,-.06),A@V(s*.8,.6,0),A@V(-s*.6,.8,0),reach=.085,depth=.026,curl=3,hint=(.45,.2,-1),thumb=25))
     return Q,pos,o,r,('Blueprint Unrolled A','L',A,a)
 def draften(rig,p):
-    w=2*pi*p; br=np.sin(2*w); pos=V(.01*np.sin(w),.006,-.007+.0015*br); x=curve([(0,-.11),(.22,-.11),(.33,0),(.55,0),(.66,.11),(.88,.11)],p)
-    tap=max(0,np.sin(3*w-.4))**2; Q,o=body(rig,pos,2,9+.5*br,look=33,headturn=-x*55); A,a=sheet(V(.02,-.29,.985),20+np.sin(w)); r=[]
-    r.append(hand(rig,Q,pos,'L',at(A,a,-.12,-.05),A@V(.75,.66,0),A@V(-.66,.75,0),reach=.085,depth=.030,curl=3,hint=(.5,.2,-1),thumb=-8))
-    d=V(.35,-.62,-.72); r.append(hand(rig,Q,pos,'R',at(A,a,x,.03,.012+.035*(1-tap)),d,V(.75,.1,.5),reach=.125,depth=.012,fingers=(6,62,70,72),thumb=38,hint=(.9,.3,-.9)))
-    return Q,pos,o,r,('Blueprint Unrolled A','L',A,a)
+    """Ueberlegen: rechte Hand am Kinn, der linke Arm stuetzt den Ellbogen, der Blick wandert"""
+    w=2*pi*p; br=np.sin(2*w); pos=V(.012*np.sin(w),.008,-.006+.0015*br)
+    look=curve([(0,13),(.30,14),(.42,-3),(.62,-4),(.74,12)],p); tilt=curve([(0,-3),(.30,-4),(.42,5),(.62,5),(.74,-3)],p); wander=curve([(0,5),(.30,-6),(.42,9),(.62,11),(.74,5)],p)
+    Q,o=body(rig,pos,1,3+.5*br,turn=2,look=look,side=tilt*.5,headturn=wander,feet=((.12,-.05,14),(-.115,.05,-12))); r=[]
+    tap=max(0,np.sin(5*w))*(1-curve([(0,0),(.30,0),(.40,1),(.64,1),(.74,0)],p)); chin=V(-.01+.0010*wander,-.118-.0010*look,1.312-.0012*look)
+    r.append(hand(rig,Q,pos,'R',chin,V(.42,.12,.90),V(-.80,-.25,.45),fingers=(38+14*tap,58,66,72),thumb=12,reach=.085,depth=.030,hint=(.12,-.35,-1)))
+    r.append(hand(rig,Q,pos,'L',V(-.125,-.180,1.005),V(-1,-.05,.12),V(.05,-.55,.83),curl=30,reach=.075,depth=.030,hint=(.55,.25,-1),thumb=18))
+    return Q,pos,o,r,None
 def greifen(rig,p):
     k=smooth([(0,0),(.40,1),(.52,1),(1,0)],p)[0]; pos=V(0,.012*k,-.008-.035*k); Q,o=body(rig,pos,2+6*k,3+15*k,turn=11*k,look=4+18*k)
     arm(rig,Q,'L',Q['DEF-spine.003'],2-10*k,9,18,twist=6,curl=32,pron=14)
@@ -113,7 +116,21 @@ def graben(rig,p):
     pos=V(.01,.05*k,-.06-.10*k); Q,o=body(rig,pos,8+10*k,20+24*k,turn=tu,look=24+8*k,feet=((.14,-.15,8),(-.13,.09,-25)),hipturn=tu*.3)
     y=norm(d); A=frame(y,V(-1,0,0))@Ry(ro); r=[hand(rig,Q,pos,'R',g,A[:,2]*.35+y,-A[:,0],hint=(.25,1,.1),reach=.075)]
     r.append(hand(rig,Q,pos,'L',at(A,g,0,.31),frame(y,V(-1,0,0))@V(1,.25,.1),y,hint=(.9,-.1,-1),clav=8)); return Q,pos,o,r,('SHOVEL','R',A,g)
+def terminal(rig,p):
+    """Tippen im Stehen, zwischendurch ein Blick auf den Bildschirm"""
+    w=2*pi*p; pos=V(.004*np.sin(w),.022,-.022); look=curve([(0,24),(.50,24),(.62,9),(.86,9)],p); on=1-curve([(0,0),(.52,0),(.62,.85),(.84,.85),(.94,0)],p)
+    Q,o=body(rig,pos,5,15+.6*np.sin(w),look=look,feet=((.12,-.04,8),(-.12,.04,-10))); r=[]
+    for sd,s,n,ph in(('L',1,5,.0),('R',-1,6,2.1)):
+        b=np.sin(2*pi*n*p+ph); k=max(0,b)*on; f=[20+16*on*max(0,np.sin(2*pi*n*p+ph+j*1.7)) for j in range(4)]
+        r.append(hand(rig,Q,pos,sd,V(s*.10+.022*on*np.sin(2*w+ph),-.385+.012*on*np.sin(3*w+ph),.885+.014*k),V(-s*.18,-1,-.12),V(-s,-.18,.12),fingers=f,thumb=18,reach=.10,depth=.02,hint=(.55,.35,-1)))
+    return Q,pos,o,r,None
+def teleskop(rig,p):
+    """Vorgebeugt durch das Okular schauen, links das Rohr halten, rechts scharf stellen"""
+    w=2*pi*p; tw=22*np.sin(2*w); pos=V(.008*np.sin(w),.03,-.05); Q,o=body(rig,pos,8,19+.7*np.sin(w),turn=-7,look=-9+1.5*np.sin(w+1),side=-3,feet=((.12,-.13,8),(-.13,.11,-26)),hipturn=-5,headturn=5); r=[]
+    r.append(hand(rig,Q,pos,'L',V(.075,-.40,1.32),V(-.55,-.45,.70),V(.1,-.75,-.4)*-1,curl=44,hint=(.7,.2,-1),clav=8))
+    d=Ry(tw)@V(.30,-.72,.62); r.append(hand(rig,Q,pos,'R',V(-.085,-.31,1.29),d,V(.75,.15,-.1)+.5*V(0,.6,.7),fingers=(38,44,50,56),thumb=30,reach=.10,depth=.02,hint=(.9,.25,-1)))
+    return Q,pos,o,r,None
 # Name: (Funktion, Dauer in Sekunden, Bilder, wiederholen). Reihenfolge wie Motions.Act im Mod
-ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0)}
+ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0),'Terminal':(terminal,4.,96,1),'Teleskop':(teleskop,6.,60,1)}
 def action(rig,name,p):
     Q,pos,o,r,prop=ACTS[name][0](rig,p); Q['DEF-bag_main']=Q['DEF-spine.003']; return Q,pos,o,r,prop

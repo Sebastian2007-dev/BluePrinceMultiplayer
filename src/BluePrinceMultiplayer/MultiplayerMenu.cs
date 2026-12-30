@@ -43,7 +43,7 @@ internal sealed class MultiplayerMenu
     private ControllerSelector _selector;
     private TextMeshPro _frame, _status;
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _leave, _return;
-    private MenuItem _settings, _rules, _name, _streamer, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
+    private MenuItem _settings, _rules, _name, _streamer, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
     private MenuItem _invites, _byId;
     private readonly MenuItem[] _from = new MenuItem[SteamInvites.Shown];
     private MenuItem[] _all;
@@ -155,6 +155,7 @@ internal sealed class MultiplayerMenu
         _rules = Own("Lobby Settings Click", "LOBBY SETTINGS");
         _name = Own("Name Click", "NAME");
         _streamer = Own("Streamer Click", "STREAMER MODE");
+        _nameTags = Own("Name Tags Click", "FLOATING NAMES");
         _chatKey = Own("Chat Key Click", "CHAT KEY");
         _steps = Own("Steps Click", "STEPS");
         _collision = Own("Collision Click", "PLAYER COLLISION");
@@ -166,7 +167,7 @@ internal sealed class MultiplayerMenu
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
+        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -378,6 +379,7 @@ internal sealed class MultiplayerMenu
         else if (_name.WasClicked()) _typed = ModSettings.Name;
         else if (_chatKey.WasClicked()) { _askKey = true; _keyTaken = false; }
         else if (_streamer.WasClicked()) ModSettings.StreamerMode = !ModSettings.StreamerMode;
+        else if (_nameTags.WasClicked()) ModSettings.NameTags = ModSettings.NameTags switch { NameTags.Always => NameTags.InSight, NameTags.InSight => NameTags.Off, _ => NameTags.Always };
         else if (_steps.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedSteps = !ModSettings.Rules.SharedSteps };
         else if (_collision.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Collision = !ModSettings.Rules.Collision };
         else if (_trading.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Trading = ModSettings.Rules.Trading == TradeRule.Both ? TradeRule.Off : ModSettings.Rules.Trading + 1 };
@@ -500,7 +502,9 @@ internal sealed class MultiplayerMenu
             _streamer.SetLabel($"STREAMER MODE: {(ModSettings.StreamerMode ? "ON" : "OFF")}");
             items.Add(_name);
             _chatKey.SetLabel(_askKey ? "CHAT KEY: PRESS A KEY" : $"CHAT KEY: {ModSettings.ChatKeyName}");
+            _nameTags.SetLabel($"FLOATING NAMES: {ModSettings.NameTags switch { NameTags.Off => "OFF", NameTags.InSight => "IN SIGHT", _ => "ALWAYS" }}");
             items.Add(_streamer);
+            items.Add(_nameTags);
             items.Add(_chatKey);
             items.Add(_return);
             status = _askKey ? _keyTaken ? "This key cannot be used, the game needs it. Press another one, or Escape to cancel." : "Press the key that should open the chat, or Escape to cancel."
@@ -620,13 +624,19 @@ internal sealed class MultiplayerMenu
         if (item == _new) return "Start a new game in the chosen profile. Everyone in the lobby comes along.";
         if (item == _invite) return "Pick a friend in Steam. With their game running, they find your invite under Join, Invites.";
         if (item == _copyId) return "Copy the number of this lobby. Your friend can join with it, too.";
-        if (item == _settings) return "Your name, streamer mode and the chat key.";
+        if (item == _settings) return "Your name, streamer mode, floating names and the chat key.";
         if (item == _rules) return "What the players share, item trading, collision and who can join.";
         if (item == _leave) return _session.IsHost ? "Close the lobby for everyone." : "Leave the lobby.";
         if (item == _name) return "The name other players see. Without one it is your Steam name.";
         if (item == _streamer) return ModSettings.StreamerMode
             ? "On: Your Steam name and picture are hidden from everyone. Other players still appear with theirs."
             : "Off: Others see your Steam picture, and your Steam name unless you chose another.";
+        if (item == _nameTags) return ModSettings.NameTags switch
+        {
+            NameTags.Off => "Off: No names float above other players.",
+            NameTags.InSight => "In sight: Names float above other players, but not through walls.",
+            _ => "Always: Names float above other players, even through walls.",
+        };
         if (item == _chatKey) return "Opens the chat while you play. Click to choose another key.";
         if (item == _steps) return rules.SharedSteps
             ? "Shared: The steps of each day are split between the players."
@@ -658,6 +668,7 @@ internal sealed class MultiplayerMenu
     private void Show(List<MenuItem> items, string status)
     {
         foreach (var item in _all) item.CopyColor(_profilesSource);
+        _continue.CopyText(_main.transform.Find("Continue Click"), "Day Text"); // sonst stünde dort der Tag des normalen Profils
         var same = items.Count == _shown.Length;
         for (var i = 0; same && i < items.Count; i++) same = items[i] == _shown[i];
         if (!same)

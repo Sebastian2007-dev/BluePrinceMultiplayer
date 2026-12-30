@@ -1,0 +1,41 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using Il2CppHutongGames.PlayMaker;
+using Il2CppHutongGames.PlayMaker.Actions;
+using MelonLoader;
+
+namespace BluePrinceMultiplayer;
+
+/// <summary>Kleine Fehler des Spiels selbst, die sonst als rote Meldungen in der Konsole landen.</summary>
+internal static class GameFixes
+{
+    public static void Apply(HarmonyLib.Harmony harmony, MelonLogger.Instance log)
+    {
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(GetSubstring), nameof(GetSubstring.OnEnter)),
+                prefix: new HarmonyMethod(typeof(GameFixes).GetMethod(nameof(OnSubstring), BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+        catch (Exception e) { log.Unusual($"Korrektur nicht möglich: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// Nach der letzten Dartscheibe schneidet das Spiel ein Stück aus einem leeren Text und bricht mit einer Ausnahme ab.
+    /// Mit dem Stück, das es gibt, erkennt es selbst, dass keine Scheibe mehr kommt.
+    /// </summary>
+    private static bool OnSubstring(GetSubstring __instance)
+    {
+        try
+        {
+            var text = __instance.stringVariable?.Value ?? "";
+            int start = __instance.startIndex?.Value ?? 0, length = __instance.length?.Value ?? 0;
+            if (start >= 0 && length >= 0 && start + length <= text.Length || __instance.storeResult == null) return true;
+            start = Math.Clamp(start, 0, text.Length);
+            __instance.storeResult.Value = text.Substring(start, Math.Clamp(length, 0, text.Length - start));
+            __instance.Finish();
+            return false;
+        }
+        catch (Exception) { return true; }
+    }
+}

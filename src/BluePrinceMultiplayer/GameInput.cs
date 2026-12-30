@@ -18,11 +18,12 @@ internal static class GameInput
         catch (Exception) { return false; } // die Belegung kennt die Aktion nicht
     }
 
-    /// <summary>Solange getippt wird, hört das Spiel nicht auf die Tastatur.</summary>
-    public static void BlockKeyboard(bool block)
+    /// <summary>Solange getippt wird, hört das Spiel weder auf die Tastatur noch auf die Maus.</summary>
+    public static void Block(bool block)
     {
         if (_blocked == block || !ReInput.isReady) return;
         _blocked = block;
         ReInput.controllers.Keyboard.enabled = !block;
+        ReInput.controllers.Mouse.enabled = !block;
     }
 }

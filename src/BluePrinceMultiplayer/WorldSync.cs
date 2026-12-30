@@ -34,16 +34,27 @@ internal sealed class WorldSync
         @"(^| )(doc|pic|frame)$|^Door Code$|^Standalone Door Code|EXITCLICK|Exit|EXIT|MEMO|Tent Blue|First Collider|STAIRS SKIP|End Game|Boat|Pet trigger|View$|clickright|^Click .*Collider$|Showroom" +
         @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - |Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
         RegexOptions.IgnoreCase);
+    // Dasselbe für alles, was unter einem solchen Objekt hängt: Kartenleser an Türen, Klingel und Zettel, Trophäen.
+    private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
+    private const string Board = "Dartboard System/"; // die Scheibe selbst gleicht RoomPuzzles ab
+    private const string Stars = "TotalStars";
     private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global |MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
     private static readonly Regex DigItems = new(@"^(Dig Trigger|DIRT PILE)");
 
     // Wer oder was nur den Klickenden betrifft.
     private static readonly Regex PersonalObjects = new(
         @"FPS|Prince|TEXT POP|UI OVERLAY|Inventory|PickedUp|Gem Manager|^Gems$|^GOLD$|^Gold$|^Keys$|^STEPS$|Steps$|Camera|\bCAM\b|MENU|Menu|DARE|Door Code|DRAFT|PLAN MANAGEMENT|MASTER PICKER|StatsLogger|Persistent|Persitent|Coat ?check" +
-        @"|Locked |Popup| Target$|Fruit Counter|Trunk Counter|Coin Purse|Dig Engine|Detector Panel|Packing Slip|^LAB|UI Documents|You Found|Upgrade Disks|Page Turn|Sanctum Keys",
+        @"|Locked |Popup| Target$|Fruit Counter|Trunk Counter|Coin Purse|Dig Engine|Detector Panel|Packing Slip|^LAB|UI Documents|You Found|Upgrade Disks|Page Turn|Sanctum Keys|Computer ?System|^Utility$", // Stromkreise und Schalter der Computer gleicht ProgressSync ab
         RegexOptions.IgnoreCase);
     private static readonly Regex PersonalActions = new(
         @"Camera|MouseCursor|MousePick|Rewired|GetKey|GetButton|GetMouse|LoadScene|LoadLevel|ActionPrompt|SaveAll|SaveFury|Achievement|Vibrat");
+
+    // Abgespielte Töne kennt das Spiel nur aus der Nähe: Es rechnet damit, dass man selbst davorsteht.
+    private static readonly Regex Sounds = new("^(PlaySound|PlayRandomSound|AudioPlay|AudioFadeIn)$");
+    private const float HearDistance = 14f;
+    private const float SoundSeconds = 10f;
+    private const string Terminal = "ComputerSystem"; // Variable aller Computer; was dort passiert, steht nur auf dem eigenen Bildschirm
+    private const string SystemRoot = "__SYSTEM";
 
     private enum Place : byte { World = 0, Tile = 1, Item = 2 }
 
@@ -79,8 +90,16 @@ internal sealed class WorldSync
     private readonly List<Chain> _pending = new(); // fremde mit offenen Zuständen
     private readonly System.Random _random = new();
     private readonly List<(Transform Object, bool Peer, float At)> _operated = new(); // zuletzt bedient, neueste am Ende
+    private readonly List<(AudioSource Source, float Blend, float Near, float Far, AudioRolloffMode Rolloff)> _localized = new();
+    private float _localizedUntil;
     private bool _inEstate;
     private float _nextRetry;
+
+    /// <summary>Kamera des eigenen Spielers, null solange es keine gibt.</summary>
+    public Func<Camera> Ear { private get; set; }
+
+    /// <summary>Stellt das Spiel gerade einen Raum des Mitspielers auf?</summary>
+    public Func<bool> PlacesPeersRoom { private get; set; }
 
     private const float OperateSeconds = 4f;
     private readonly Dictionary<IntPtr, float> _clicked = new(); // selbst angeklickt, bis wann beobachtet
@@ -113,25 +132,34 @@ internal sealed class WorldSync
         _pending.Clear();
         _operated.Clear();
         _clicked.Clear();
+        _localized.Clear(); // mit der Szene verschwunden
+        Watched.Clear();
     }
 
     /// <summary>
     /// Tresore und Schließfächer legen ihren Inhalt über andere Objekte hin, oft erst nach einer Animation.
-    /// Es zählt, wer zuletzt das im Aufbau nächstgelegene Objekt bedient hat.
+    /// Es zählt, wer zuletzt das im Aufbau nächstgelegene Objekt bedient hat. Die Suche endet am eigenen Raum:
+    /// Alle Räume hängen an demselben Objekt, sonst blieben neue Räume leer, während der andere irgendwo etwas bedient.
     /// </summary>
-    private bool IsPeersContent(Transform spawner)
+    public bool IsPeersContent(Transform spawner)
     {
         var now = Time.realtimeSinceStartup;
         _operated.RemoveAll(entry => entry.Object == null || now - entry.At > ContentSeconds);
-        for (var parent = spawner; parent != null; parent = parent.parent)
+        if (_operated.Count == 0) return false;
+        for (var parent = spawner; parent != null && parent.name != SystemRoot; parent = parent.parent)
+        {
             for (var i = _operated.Count - 1; i >= 0; i--)
                 if (_operated[i].Object.IsChildOf(parent)) return _operated[i].Peer;
+            if (parent.GetComponent<Room>() != null) return false;
+        }
         return false;
     }
 
-    private void Operated(Chain chain, bool peer)
+    private void Operated(Chain chain, bool peer) => Operated(chain.Fsm.transform, peer);
+
+    /// <summary>Merkt sich, wer dieses Objekt zuletzt bedient hat.</summary>
+    public void Operated(Transform target, bool peer)
     {
-        var target = chain.Fsm.transform;
         _operated.RemoveAll(entry => entry.Object == null || entry.Object.Pointer == target.Pointer);
         _operated.Add((target, peer, Time.realtimeSinceStartup));
     }
@@ -152,6 +180,7 @@ internal sealed class WorldSync
     private void Entered(Fsm fsm, FsmState state)
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
+        if (PlacesPeersRoom?.Invoke() == true) KeepStars(fsm, state);
         if (Watched.Count > 0 && Watched.TryGetValue(fsm.Pointer, out var watcher)) watcher(state.Name);
         if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
         {
@@ -175,6 +204,21 @@ internal sealed class WorldSync
         Record(chain, state);
     }
 
+    /// <summary>Manche Räume bringen beim Aufstellen einen Stern. Der zählt nur bei dem, der sie gezogen hat, und kommt als Fortschritt an.</summary>
+    private static void KeepStars(Fsm fsm, FsmState state)
+    {
+        foreach (var action in state.Actions)
+            if (action?.TryCast<SetFsmInt>() is { } number && number.variableName?.Value == Stars && fsm.GameObject?.GetComponent<Room>() != null) action.Enabled = false;
+    }
+
+    private static bool IsSkipped(string path)
+    {
+        var names = path.Split('/');
+        for (var i = 0; i < names.Length - 1; i++)
+            if (SkippedParents.IsMatch(names[i])) return true;
+        return false;
+    }
+
     private void Record(Chain chain, FsmState state)
     {
         chain.States.Add(state.Name);
@@ -193,7 +237,7 @@ internal sealed class WorldSync
         var component = fsm.FsmComponent;
         if (component == null) return null;
         var target = component.transform;
-        if (SkippedNames.IsMatch(target.name)) return null;
+        if (SkippedNames.IsMatch(target.name) || component.FsmVariables.FindFsmGameObject(Terminal) != null) return null;
         var chain = new Chain { Id = _random.Next(), Fsm = component };
         var parts = component.GetComponents<PlayMakerFSM>();
         for (var i = 0; i < parts.Length; i++)
@@ -216,10 +260,10 @@ internal sealed class WorldSync
             chain.Place = Place.Tile;
             chain.Number = tile;
             chain.Path = PathBetween(parent, target);
-            return chain;
+            return IsSkipped(chain.Path) ? null : chain;
         }
         chain.Path = PathBetween(null, target);
-        return SkippedRoots.IsMatch(chain.Path) ? null : chain;
+        return SkippedRoots.IsMatch(chain.Path) || IsSkipped(chain.Path) ? null : chain;
     }
 
     /// <summary>Gleichnamige Geschwister bekommen ihre Nummer: "Hebel#2".</summary>
@@ -308,7 +352,7 @@ internal sealed class WorldSync
             int from = reader.ReadUInt16(), count = reader.ReadUInt16();
             if (place > Place.Item || path.Length > MaxText || from + count > MaxStates) return;
             var last = path[(path.LastIndexOf('/') + 1)..];
-            if (SkippedNames.IsMatch(last) || place == Place.World && SkippedRoots.IsMatch(path)) return;
+            if (SkippedNames.IsMatch(last) || IsSkipped(path) || place == Place.World && SkippedRoots.IsMatch(path)) return;
             if (!_chains.TryGetValue(id, out var chain))
             {
                 chain = new Chain { Id = id, Place = place, Number = number, Path = path, Component = component };
@@ -343,6 +387,7 @@ internal sealed class WorldSync
             _unsent.Clear();
         }
         var now = Time.realtimeSinceStartup;
+        if (_localized.Count > 0 && now > _localizedUntil) RestoreSounds();
         if (_pending.Count == 0 || now < _nextRetry) return;
         _nextRetry = now + RetryInterval;
         foreach (var chain in _pending.ToArray()) Play(chain);
@@ -376,6 +421,7 @@ internal sealed class WorldSync
         }
 
         if (chain.Transitions == null && chain.Sent < chain.States.Count) Hold(chain, pointer);
+        if (chain.Sent < chain.States.Count) LocalizeSounds(chain.Fsm.transform);
         while (chain.Sent < chain.States.Count)
         {
             var name = chain.States[chain.Sent++];
@@ -461,7 +507,52 @@ internal sealed class WorldSync
         _pending.RemoveAll(chain => !chain.Ended);
     }
 
-    private static void Mute(Chain chain, FsmState state)
+    /// <summary>
+    /// Viele Töne des Spiels haben keinen Ort und wären im ganzen Haus gleich laut. Was der Mitspieler bedient, bekommt
+    /// deshalb für kurze Zeit einen: Alle kurzen Töne ringsum kommen von dort, wo ihre Quelle steht.
+    /// </summary>
+    public void LocalizeSounds(Transform target)
+    {
+        _localizedUntil = Time.realtimeSinceStartup + SoundSeconds;
+        var top = target;
+        for (var parent = target; parent != null && parent.name != SystemRoot; parent = parent.parent)
+        {
+            top = parent;
+            if (parent.GetComponent<Room>() != null) break;
+            if (parent.parent != null && parent.parent.parent == null) break; // draußen: nicht das ganze Gelände
+        }
+        foreach (var source in top.GetComponentsInChildren<AudioSource>(true))
+        {
+            if (source.loop || source.spatialBlend >= 1f && source.maxDistance <= HearDistance) continue;
+            _localized.Add((source, source.spatialBlend, source.minDistance, source.maxDistance, source.rolloffMode));
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = 2f;
+            source.maxDistance = HearDistance;
+        }
+    }
+
+    private void RestoreSounds()
+    {
+        foreach (var (source, blend, near, far, rolloff) in _localized)
+        {
+            if (source == null) continue;
+            source.spatialBlend = blend;
+            source.rolloffMode = rolloff;
+            source.minDistance = near;
+            source.maxDistance = far;
+        }
+        _localized.Clear();
+    }
+
+    /// <summary>Ist es zu weit weg, um dort etwas zu hören?</summary>
+    public bool IsOutOfEarshot(Vector3 position)
+    {
+        var ear = Ear?.Invoke();
+        return ear != null && Vector3.Distance(ear.transform.position, position) > HearDistance;
+    }
+
+    private void Mute(Chain chain, FsmState state)
     {
         var last = false;
         foreach (var transition in chain.Transitions ?? new())
@@ -469,9 +560,12 @@ internal sealed class WorldSync
                 foreach (var way in transition.Transitions) last |= way.EventName is ClickEvent or "hov";
         Resolve(state);
         if (last) return; // Wartezustand: Hier gehört die Maus wieder dem eigenen Spieler
+        var far = IsOutOfEarshot(chain.Fsm.transform.position);
+        var board = chain.Path.Contains(Board);
         foreach (var action in state.Actions)
         {
-            if (action == null || !action.Enabled || !IsPersonal(action, state.Fsm)) continue;
+            if (action == null || !action.Enabled) continue;
+            if (!(board && IsSignal(action)) && !(far && Sounds.IsMatch(action.GetIl2CppType().Name)) && !IsPersonal(action, state.Fsm)) continue;
             action.Enabled = false;
             chain.Muted.Add(action);
         }
@@ -494,6 +588,10 @@ internal sealed class WorldSync
             }
         }
     }
+
+    /// <summary>Teilt anderen Objekten etwas mit. Eine nachgespielte Zahl darf die Dartscheibe nicht selbst noch einmal prüfen.</summary>
+    private static bool IsSignal(FsmStateAction action) =>
+        action.TryCast<SendEvent>() != null || action.TryCast<SendEventByName>() != null || action.GetIl2CppType().Name.StartsWith("SetFsm");
 
     private static bool IsPersonal(FsmStateAction action, Fsm fsm)
     {
@@ -554,7 +652,7 @@ internal sealed class WorldSync
     public void LogChains()
     {
         foreach (var chain in _chains.Values) _log.Detail($"Interaktion {chain.Place} {chain.Number} {chain.Path}#{chain.Component}: {string.Join(" > ", chain.States)}, fertig {chain.Ended}, offen {_pending.Contains(chain)}");
-        _log.Detail($"Interaktionen: {_chains.Count}, läuft {_recording.Count}/{_playing.Count}");
+        _log.Detail($"Interaktionen: {_chains.Count}, läuft {_recording.Count}/{_playing.Count}, Töne mit Ort {_localized.Count}");
     }
 #endif
 }

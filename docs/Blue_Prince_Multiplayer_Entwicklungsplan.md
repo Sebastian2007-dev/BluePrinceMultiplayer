@@ -213,6 +213,35 @@ Anzeigen für den Endnutzer, geprüft mit 0.9.0 (30.12.2026) auf einem Rechner m
 | Chat | Nachricht 100. Während des Tippens ist die Tastatur in Rewired abgeschaltet, sonst liefe die Figur mit |
 | Tauschen | Die Figur ist anklickbar wie ein Gegenstand (`NewCursor` 5). `TradeTicket` ist eine Kopie des Zettels der Garderobe ohne deren FSMs |
 
+Test zu zweit mit 0.9.0 (30.12.2026, drei Tage). Die Funde daraus, behoben und geprüft mit 0.10.0 auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Leere Closets | `IsPeersContent` suchte über den eigenen Raum hinaus. Da alle Räume an `Room Spawn Pools` hängen, galt jeder neue Raum als Inhalt des Mitspielers, wenn dieser in den Sekunden davor irgendetwas bedient hatte. Die Suche endet jetzt am Raum. Gegenstände, deren Vorlage dem eigenen Spiel noch fehlt, findet `ItemSync` nun ebenfalls |
+| Fliegende Figur | Am Tagesende fährt das Spiel Kamera und Spieler nach oben. Übertragen wird jetzt die letzte Stelle im laufenden Tag |
+| Call it a Day | `DayEnd` hält `CALL IT A DAY TEXT` in `Slept in Bedroom` und `ZERO STEP ENDING` in `Shelter Check` an, solange der andere spielt, und zeigt ihn über die eigene Kamera von hinten. Sind beide fertig, läuft `ZERO STEP ENDING` mit `Go` weiter |
+| Dartscheibe, Parlor | Jedes Spiel würfelt sein eigenes Rätsel. `RoomPuzzles` überträgt das des Ziehenden und jeden gelösten Schritt. Nur der Lösende zählt das Ergebnis |
+| Raum beim eigenen Draften | wartet weiter, bis die Auswahl vorbei ist, liegt aber schon auf der Karte |
+| Töne | Viele Quellen des Spiels haben keinen Ort. `WorldSync` gibt ihnen für zehn Sekunden einen (bis 14 m) und spielt weiter Entferntes gar nicht ab |
+| Computer | Alles mit der Variable `ComputerSystem` betrifft nur den, der davorsitzt |
+| `GetSubstring` in der Konsole | Fehler des Spiels: `DartPuzzles` liest nach der letzten Scheibe aus einer leeren Liste. Harmlos; der Ablauf enthält nichts vom Mod, ohne ihn nachgestellt wurde es nicht |
+
+Nachtrag 0.10.1: Beim Fortsetzen eines Profils blieb der Gast im Menü. Nach dem Auslösen von `Continue Click` öffnete sich die eigene Menüseite wieder und schaltete `MAINMENU LAYOUT` samt Continue ab. Nachgestellt und behoben (`DaySync.IsStarting` gilt jetzt, bis das Anwesen lädt). Continue zeigt außerdem den Tag des Multiplayer-Profils.
+
+Test zu zweit mit 0.10.1 (30.12.2026). Die Funde daraus, behoben mit 0.11.0 und geprüft auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Türschlösser | Türen in Räumen des Mitspielers würfelten beim ersten Anfassen selbst. `LockSync` überspringt das und überträgt zusätzlich, ob eine Tür eine Sicherheitstür ist |
+| Strom, Schlüsselkarten, Reihe 8 | `ProgressSync` gleicht jetzt auch `__SYSTEM/Utility`, die Schalter der Sicherheitszentrale am `Global Manager` und `rank8reached` ab. Das Essen steht für beide bereit, gegessen wird einzeln |
+| Fremde Bildschirme | Coat Check, Dartscheibe und Kartenleser wurden beim anderen nachgespielt. `WorldSync` lässt diese Teile aus |
+| Estate Inventory | Die Seite liest fünf Zähler und die Liste `EstateItems`. `HouseState` setzt die Zähler vor dem Anzeigen auf das, was in beiden Häusern liegt, und streicht, was der andere bei sich trägt |
+| Sternbilder, Drafting Studio, Vestibule | `HouseState`: Sternbilder und die Wahl im Studio gelten einmal für beide; das Vestibule verschließt nichts, solange jemand darin steht |
+| `GetSubstring` in der Konsole | `GameFixes` kürzt den Ausschnitt auf den vorhandenen Text |
+| Zuschauen | Schritte des anderen, Karte, kein Mauszeiger |
+
+`Physics.SphereCastAll` gibt es im Spiel nicht mehr (beim Bauen entfernt), `RaycastAll` schon.
+
 Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
 Folgerungen:
@@ -676,7 +705,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Version 0.7.0 mit zwei Spielern testen (lief; Hänger mit offener Karte gefunden).
 - [x] Hänger mit offener Karte beheben, Raum unter dem Zeiger auf Karte und Plan, Einladungen im Spiel, Figuren in Sequenzen ausblenden (auf einem Rechner geprüft).
 - [x] Texte und Anzeigen für Endnutzer im Stil des Spiels, Chat, Tauschen per Klick auf die Figur (auf einem Rechner geprüft).
-- [ ] Version 0.9.0 mit zwei Spielern testen (enthält alles aus 0.8.0).
+- [x] Version 0.9.0 mit zwei Spielern testen (drei Tage; zehn Punkte gefunden).
+- [x] Zuschauen nach Call it a Day, gemeinsame Dartscheibe und Parlor, volle Closets, Töne mit Ort (auf einem Rechner geprüft).
+- [x] Version 0.10.1 mit zwei Spielern testen.
+- [ ] Version 0.11.0 mit zwei Spielern testen.
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
 - [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.

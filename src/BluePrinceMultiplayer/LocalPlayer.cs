@@ -17,6 +17,7 @@ internal sealed class LocalPlayer
     };
 
     private GameObject _player;
+    private Il2Cpp.PlayMakerFSM _control;
     private float _nextSearch;
 
     public Camera Camera { get; private set; }
@@ -36,9 +37,23 @@ internal sealed class LocalPlayer
         get
         {
             if (_player == null) return true;
+            return Control?.FsmVariables.FindFsmBool("currently frozen") is { Value: true };
+        }
+    }
+
+    /// <summary>Das Spiel hat die Kamera vor ein Rätsel oder Gerät gefahren.</summary>
+    public bool IsAtPuzzle => Control?.ActiveStateName is "Target Set" or "Target Set 2" or "State 3" or "State 4" or "State 5" or "State 15";
+
+    /// <summary>Die Steuerung des Spiels für Einfrieren und Kamerafahrten.</summary>
+    public Il2Cpp.PlayMakerFSM Control
+    {
+        get
+        {
+            if (_player == null) return null;
+            if (_control != null) return _control;
             foreach (var fsm in _player.GetComponents<Il2Cpp.PlayMakerFSM>())
-                if (fsm.FsmVariables.FindFsmBool("currently frozen") is { Value: true }) return true;
-            return false;
+                if (fsm.FsmVariables.FindFsmBool("currently frozen") != null) return _control = fsm;
+            return null;
         }
     }
 
@@ -84,6 +99,7 @@ internal sealed class LocalPlayer
     {
         _nextSearch = Time.realtimeSinceStartup + SearchInterval;
         _player = null;
+        _control = null;
         Camera = null;
         foreach (var path in Controllers)
         {

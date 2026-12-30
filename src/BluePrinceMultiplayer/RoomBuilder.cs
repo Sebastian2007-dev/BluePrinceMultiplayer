@@ -159,20 +159,33 @@ internal static class RoomBuilder
             slot.FsmVariables.GetFsmString("ROOM NAME").Value = title;
             if (engine != null) slot.FsmVariables.GetFsmGameObject("Room Engine").Value = engine;
         }
+        if (engine != null) ShowOuter(engine.GetComponent<PlayMakerFSM>());
         door.Fsm.SetState("State 10");
         return null;
     }
 
+    private const string OuterMap = "UI OVERLAY CAM/MENU", OuterSign = "OUTER SIGN", OuterKnown = "?Outer Room";
+
+    /// <summary>Bild und Schild des Raums auf dem Hausplan. Das macht das Spiel sonst schon bei der Auswahl.</summary>
+    private static void ShowOuter(PlayMakerFSM engine)
+    {
+        if (Fsms.Find("Global Persitent Manager")?.FsmVariables.FindFsmBool(OuterKnown) is { } known) known.Value = true;
+        var menu = GameObject.Find(OuterMap);
+        var picture = engine.FsmVariables.FindFsmTexture("NORTH")?.Value;
+        if (menu == null) return;
+        foreach (var part in menu.GetComponentsInChildren<Transform>(true))
+        {
+            if (part.name == OuterSign) part.gameObject.SetActive(true);
+            else if (part.name == OuterSlotObject && picture != null && part.GetComponent<MeshRenderer>() is { } renderer)
+            {
+                renderer.material.mainTexture = picture;
+                renderer.enabled = true;
+            }
+        }
+    }
+
     /// <summary>Die Tür draußen, null solange das Gelände nicht geladen ist.</summary>
     public static PlayMakerFSM OuterDoor => Find(OuterDoorObject);
-
-    /// <summary>Bild einer Karte. Beide Spiele haben dieselben Bilder, deshalb genügt der Name.</summary>
-    public static Texture FindPicture(DraftCard card)
-    {
-        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
-        var engine = helper == null ? null : FindEngine(helper, card.Room);
-        return engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Picture);
-    }
 
     /// <summary>Der Raum einer Karte, wie er auf dem Hausplan läge. Null, wenn es das Bild hier nicht gibt.</summary>
     public static Texture FindMap(DraftCard card)
@@ -182,6 +195,9 @@ internal static class RoomBuilder
         var map = engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Map);
         return map != null && map.name == card.Map ? map : null;
     }
+
+    /// <summary>Das Bild eines Raums auf dem Hausplan, passend gedreht. Null, wenn es fehlt.</summary>
+    public static Texture FindMap(RoomPlacement room) => FindMap(new DraftCard(room.Room, "", room.MapTexture, "", 0));
 
     /// <summary>Tür, durch die der zuletzt gezogene Raum gewählt wurde (x und z).</summary>
     public static Vector2? CurrentDoor
@@ -319,6 +335,43 @@ internal static class RoomBuilder
             }
         }
         return lists;
+    }
+
+    private const string PoolObject = "__SYSTEM/THE DRAFT/PLAN PICKER";
+
+    /// <summary>
+    /// Nimmt einen im Drafting Studio gewählten Raum noch heute in den Vorrat auf. Das Spiel hat dafür je Raum einen Schritt
+    /// "Dormitory Add" in einer langen Kette. Die ganze Kette zählt aber auch Tage weiter, deshalb nur die Listen dieses Schritts.
+    /// </summary>
+    public static int AddToPool(string room)
+    {
+        var picker = Fsms.Find(PoolObject);
+        if (picker == null) return 0;
+        var count = 0;
+        foreach (var state in picker.FsmStates)
+        {
+            if (!state.Name.Equals(room + " Add", StringComparison.OrdinalIgnoreCase)) continue;
+            if (picker.FsmVariables.FindFsmBool(state.Name + "ed") is { } added)
+            {
+                if (added.Value) return 0; // war schon im Vorrat
+                added.Value = true;
+            }
+            foreach (var action in state.Actions)
+            {
+                var add = action?.TryCast<Il2CppHutongGames.PlayMaker.Actions.ArrayListAdd>();
+                var holder = add == null ? null : picker.Fsm.GetOwnerDefaultTarget(add.gameObject);
+                if (holder == null) continue;
+                var reference = add.reference?.Value ?? "";
+                foreach (var proxy in holder.GetComponents<PlayMakerArrayListProxy>())
+                {
+                    if (reference.Length > 0 && proxy.referenceName != reference || proxy.arrayList == null) continue;
+                    proxy.arrayList.Add((Il2CppSystem.String)room);
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
     }
 
     public static GameObject FindEngine(RoomDraftHelper helper, string name)

@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.9.0";
+    public const string Version = "0.11.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -47,6 +47,9 @@ public sealed class Mod : MelonMod
     private InventoryShare _share;
     private ResourceShare _resources;
     private ShopSync _shops;
+    private RoomPuzzles _puzzles;
+    private DayEnd _dayEnd;
+    private HouseState _house;
 #if DEV
     private DevCommands _commands;
     private AvatarDemo _demo;
@@ -63,6 +66,7 @@ public sealed class Mod : MelonMod
     {
         LoggerInstance.Detail(ConsoleFix.Apply() ? "Markieren im Konsolenfenster abgeschaltet." : "Konsolenfenster nicht angepasst.");
         ModSettings.Load();
+        GameFixes.Apply(HarmonyInstance, LoggerInstance);
         _session = new SteamSession(LoggerInstance);
         _lobby = new LobbySync(_session, LoggerInstance); // zuerst: kennt die Namen
         _sync = new PlayerSync(_session, LoggerInstance) { Lobby = _lobby };
@@ -82,7 +86,12 @@ public sealed class Mod : MelonMod
         _share = new InventoryShare(_session, _rooms, _day, _lobby, LoggerInstance);
         _resources = new ResourceShare(_session, _rooms, _day, _lobby, LoggerInstance);
         _shops = new ShopSync(_session, _rooms, _day, LoggerInstance);
-        _sync.Drafts = _drafts;
+        _puzzles = new RoomPuzzles(_session, _rooms, _day, _world, LoggerInstance);
+        _sync.DayEnd = _dayEnd = new DayEnd(_session, _rooms, _day, _sync, _map, _chat, LoggerInstance);
+        _house = new HouseState(_session, _rooms, _day, _items, _sync, HarmonyInstance, LoggerInstance);
+        _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
+        _drafts.IsWatching = () => _dayEnd.IsResting;
+        _world.Ear = () => _sync.Local.Camera;
         _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance);
 #if DEV
         _demo = new AvatarDemo(LoggerInstance) { OwnName = () => _lobby.OwnName };
@@ -119,6 +128,9 @@ public sealed class Mod : MelonMod
         _share.SceneLoaded(sceneName == EstateScene);
         _resources.SceneLoaded(sceneName == EstateScene);
         _shops.SceneLoaded(sceneName == EstateScene);
+        _puzzles.SceneLoaded(sceneName == EstateScene);
+        _dayEnd.SceneLoaded(sceneName == EstateScene);
+        _house.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
@@ -140,7 +152,7 @@ public sealed class Mod : MelonMod
         }
 
         var typing = _chat.IsTyping;
-        _chat.Update(!_inMainMenu && !_trade.IsOpen && !RoomBuilder.IsDraftOpen && !_intro.IsHolding && (!_sync.IsFrozen || _map.IsOpen || _day.IsWaiting));
+        _chat.Update(!_inMainMenu && !_trade.IsOpen && !RoomBuilder.IsDraftOpen && !_intro.IsHolding && (!_sync.IsFrozen || _map.IsOpen || _day.IsWaiting || _dayEnd.IsResting));
         if (!typing) HandleKeys();
         _session.Update();
         _day.Update();
@@ -149,10 +161,13 @@ public sealed class Mod : MelonMod
         _locks.Update();
         _drafts.Update();
         _intro.Update();
-        _trade.Update(typing || _chat.IsTyping || _day.IsWaiting);
+        _trade.Update(typing || _chat.IsTyping || _day.IsWaiting || _dayEnd.IsResting);
         _share.Update();
         _resources.Update();
         _shops.Update();
+        _puzzles.Update();
+        _dayEnd.Update();
+        _house.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
@@ -213,6 +228,7 @@ public sealed class Mod : MelonMod
             case "halte": _rooms.TestHold(args); return true;
             case "vorrat": _rooms.LogPool(); return true;
             case "interaktionen": _world.LogChains(); return true;
+            case "mitspieler" when args.Length == 3: _sync.TestPeer(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])); return true;
             case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
             case "befreien": Unstick(); return true;
@@ -231,6 +247,13 @@ public sealed class Mod : MelonMod
             case "nimm": LoggerInstance.Detail($"Inventar: {args[0]} {(Inventory.Remove(args[0]) ? "weg" : "nicht möglich")}"); return true;
             case "chat": _chat.Say(string.Join("|", args)); return true;
             case "chatauf": _chat.Open(); if (args.Length > 0) _chat.Type(args[0]); return true;
+            case "raetsel": _puzzles.LogState(); return true;
+            case "haus": if (args.Length == 2) _house.TestStar(args[0], args[1]); _house.LogState(); return true;
+            case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
+            case "tagesende": _dayEnd.LogState(); return true;
+            case "schriftbogen": Hud.TestFonts = args.Length == 0 || args[0] == "1"; return true;
+            case "schrift": Hud.UseFonts(args[0], args[1]); return true;
+            case "deckel": _testCover = args.Length > 0 ? args[0] : null; return true;
             case "zeige2": _trade.Point(int.Parse(args[0])); return true;
             case "tausch": if (args.Length > 0) _trade.Press(int.Parse(args[0])); _trade.LogState(); return true;
             case "figur": if (args.Length > 0) _sync.LogSequence(); else _sync.LogAvatar(); return true;
@@ -251,6 +274,7 @@ public sealed class Mod : MelonMod
         _demo.LateUpdate();
 #endif
         _sync.LateUpdate();
+        _dayEnd.LateUpdate();
         _map.Update();
         _menu.Update(); // nach dem Spiel, damit nichts vom normalen Menü aufblitzt
         Draw();
@@ -274,13 +298,20 @@ public sealed class Mod : MelonMod
         }
     }
 
+#if DEV
+    private string _testCover;
+#endif
+
     private void DrawEstate()
     {
 #if DEV
+        if (_testCover != null) { Cover.Draw(_testCover); return; }
+        if (Hud.TestFonts) Hud.DrawFonts();
         _demo.Draw();
 #endif
         if (_day.IsWaiting) DrawWaiting(_day.Notice);
         _chat.Follow(_day.IsWaiting ? "" : _day.Notice, _rooms.Notice.Length > 0 ? _rooms.Notice : _intro.Notice);
+        _dayEnd.Draw();
         if (!_trade.IsOpen && !_map.IsOpen && !_day.IsWaiting)
         {
             _sync.Draw(_trade.Note);

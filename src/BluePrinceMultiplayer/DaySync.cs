@@ -25,6 +25,7 @@ internal sealed class DaySync
     private const int MaxPacked = 8 * 1024 * 1024;
     private const float TransferTimeout = 30f;
     private const float CoverTimeout = 45f; // danach lieber das Menü zeigen als ein schwarzes Bild
+    private const float LaunchTimeout = 15f; // so lange darf es dauern, bis das Menü nach Continue sein Ladebild zeigt
     private const string MenuLoading = "LOADING"; // im Menü nur aktiv, während das Anwesen lädt
 
     private enum Kind : byte { State = 10, Request = 11, Info = 12, Chunk = 13 }
@@ -37,7 +38,7 @@ internal sealed class DaySync
     private Phase _phase, _peerPhase;
     private int _peerDay;
     private bool _inMenu, _inEstate, _released, _startWhenReady;
-    private float _nextCheck, _coverUntil;
+    private float _nextCheck, _coverUntil, _launchUntil;
 
     // Übertragung: Host sendet stückweise, Gast sammelt.
     private byte[] _outgoing;
@@ -55,8 +56,10 @@ internal sealed class DaySync
     public string Notice { get; private set; } = "";
     /// <summary>Der eigene Tag ist vorbei, der des Mitspielers noch nicht.</summary>
     public bool IsWaiting => _inEstate && _session.IsLinked && _phase == Phase.Finished && !_released && Notice.Length > 0;
+    /// <summary>Der Mitspieler ist noch im selben Tag unterwegs.</summary>
+    public bool PeerIsPlaying => _inEstate && Day != 0 && _session.IsLinked && _peerPhase == Phase.Playing && _peerDay == Day;
     /// <summary>Das Spiel des Gasts startet gleich über das Hauptmenü.</summary>
-    public bool IsStarting => _startWhenReady;
+    public bool IsStarting => _startWhenReady || _launchUntil != 0f;
     /// <summary>Der Gast steht noch im Hauptmenü und kommt gleich nach.</summary>
     public bool PeerIsComing => _session.IsLinked && _peerPhase == Phase.Menu;
 
@@ -75,6 +78,7 @@ internal sealed class DaySync
         _inMenu = inMenu;
         _inEstate = inEstate;
         if (inEstate) _coverUntil = 0f;
+        _launchUntil = 0f;
         _released = false;
         Notice = "";
         Day = 0;
@@ -107,7 +111,7 @@ internal sealed class DaySync
             _ready = null;
             _readyDay = 0;
             _startWhenReady = false;
-            _coverUntil = 0f;
+            _coverUntil = _launchUntil = 0f;
             if (_inMenu && GuestSave.Active) LeaveCopy();
             return;
         }
@@ -239,7 +243,21 @@ internal sealed class DaySync
             var button = Fsms.Find(MenuContinue, MenuContinueChild);
             if (button == null || !button.gameObject.activeInHierarchy || button.ActiveStateName != MenuReadyState) return;
             _startWhenReady = false;
+            // Bis das Anwesen lädt, muss die eigene Menüseite wegbleiben: Sie schaltet das Hauptmenü samt Continue ab.
+            _launchUntil = now + LaunchTimeout;
             button.SendEvent("activate");
+            return;
+        }
+
+        if (_launchUntil != 0f)
+        {
+            if (GameObject.Find(MenuLoading) != null) _launchUntil = now + LaunchTimeout;
+            if (now < _launchUntil) return;
+            _log.Unusual("Das Spiel ist nicht gestartet, neuer Versuch.");
+            _launchUntil = 0f;
+            _startWhenReady = true;
+            _coverUntil = now + CoverTimeout;
+            SceneManager.LoadScene(MainMenuScene);
             return;
         }
 

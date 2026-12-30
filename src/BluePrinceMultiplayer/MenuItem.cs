@@ -82,6 +82,14 @@ internal sealed class MenuItem
         _object.GetComponentInChildren<TextMeshPro>(true).color = color;
     }
 
+    /// <summary>Übernimmt einen Text, den das Spiel nur beim Vorbild einträgt.</summary>
+    public void CopyText(Transform source, string child)
+    {
+        var original = source.Find(child)?.GetComponent<TextMeshPro>();
+        var own = _object.transform.Find(child)?.GetComponent<TextMeshPro>();
+        if (original != null && own != null && own.text != original.text) own.text = original.text;
+    }
+
     /// <summary>Jedes Bild aufrufen. Meldet jeden Klick genau einmal.</summary>
     public bool WasClicked()
     {

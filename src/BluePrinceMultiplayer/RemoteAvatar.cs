@@ -264,9 +264,6 @@ internal sealed class RemoteAvatar
         _fade = 0f;
     }
 
-    /// <summary>Bild auf dem Plan in der Hand beim Draften, null: der Plan des Spiels.</summary>
-    public Texture PlanPicture { private get; set; }
-
     private void AdvanceAct(float deltaTime)
     {
         _fade = Mathf.Min(1f, _fade + deltaTime / FadeSeconds);
@@ -279,7 +276,6 @@ internal sealed class RemoteAvatar
             return;
         }
         var size = _act == Motions.Act.Grab ? (_actTime > GrabFrom && _actTime < GrabUntil ? 1f : 0f) : _fade;
-        if (_act == Motions.Act.Draft) _prop?.ShowPicture(PlanPicture);
         _prop?.Show(size * (1f - _clear), _hidden);
     }
 
@@ -525,7 +521,7 @@ internal sealed class RemoteAvatar
     }
 
     /// <summary>Name über dem Kopf, darunter in Blau eine kurze Notiz.</summary>
-    public void DrawName(Camera camera, string note = null)
+    public void DrawName(Camera camera, string note, bool showName, Color color)
     {
         if (!IsAlive || _hidden && !Invisible) return;
         var head = _root.transform.position + Vector3.up * (_height * _size * 1.08f);
@@ -539,7 +535,7 @@ internal sealed class RemoteAvatar
             y -= height;
             Hud.Text(new Rect(point.x - unit * 40f, y, unit * 80f, height), Hud.Plain(note), 2f, Hud.Blue, Il2CppTMPro.TextAlignmentOptions.Top);
         }
-        Hud.Text(new Rect(point.x - unit * 40f, y - unit * 4f, unit * 80f, unit * 4f), Hud.Plain(_name), 2.5f, Hud.White, Il2CppTMPro.TextAlignmentOptions.Bottom);
+        if (showName) Hud.Text(new Rect(point.x - unit * 40f, y - unit * 4f, unit * 80f, unit * 4f), Hud.Plain(_name), 2.5f, color, Il2CppTMPro.TextAlignmentOptions.Bottom);
     }
 
     /// <summary>Lässt den eigenen Spieler an der Figur anstoßen. Stecken beide ineinander, kommen sie frei auseinander.</summary>

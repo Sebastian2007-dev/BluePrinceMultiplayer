@@ -18,10 +18,14 @@ internal static class Hud
 {
     public static readonly Color White = new(0.96f, 0.97f, 1f, 1f);
     public static readonly Color Blue = new(0.42f, 0.74f, 1f, 1f); // Farbe des Ladebildschirms, heller
-    private static readonly Color Paper = new(0.05f, 0.17f, 0.33f, 0.88f), Line = new(0.75f, 0.87f, 1f, 0.55f);
+    public static readonly Color Soft = new(0.84f, 0.86f, 0.88f, 1f); // Nebensachen
+    private static readonly Color HostColor = new(0.96f, 0.83f, 0.55f, 1f), GuestColor = new(0.5f, 0.87f, 0.82f, 1f); // Messing wie die Schilder im Haus, Türkis
+    /// <summary>Farbe eines Spielers im Chat, über seinem Kopf und auf der Karte.</summary>
+    public static Color Player(bool host) => host ? HostColor : GuestColor;
+    private static readonly Color Shade = new(0.02f, 0.025f, 0.035f, 0.5f), Line = new(0.93f, 0.95f, 0.97f, 0.6f);
 
     private const int Order = 30000;
-    private static readonly string[] FontNames = { "1820modern SDF", "Margo Serif SDF" };
+    private static string[] FontNames = { "angltrr SDF", "angltrr SDF" };
     private const string Accents = "TypeNeat SDF"; // Umlaute und Akzente
     private const string World = "NotoSans"; // Namen in anderen Schriftsystemen
 
@@ -46,6 +50,9 @@ internal static class Hud
 
     /// <summary>Ein Hundertstel der Bildhöhe.</summary>
     public static float Unit => Screen.height / 100f;
+
+    /// <summary>Breite einer feinen Linie.</summary>
+    public static float Thin => Mathf.Max(1f, Mathf.Round(Unit * 0.12f));
 
     public static void Begin()
     {
@@ -72,13 +79,50 @@ internal static class Hud
 
     public static void Box(Rect area, Color color) => Picture(area, null, color);
 
-    /// <summary>Feld in der Art eines Bauplans: blaues Papier mit feiner heller Linie.</summary>
+#if DEV
+    public static bool TestFonts;
+    private static readonly List<TextMeshProUGUI> Samples = new();
+
+    public static void UseFonts(string text, string title)
+    {
+        FontNames = new[] { text, title };
+        Fonts[0] = Fonts[1] = null;
+        SceneLoaded();
+    }
+
+    /// <summary>Alle Schriften des Spiels mit demselben Satz.</summary>
+    public static void DrawFonts()
+    {
+        Box(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.8f));
+        if (Samples.Count > 0) return;
+        var known = new HashSet<string>();
+        foreach (var font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
+        {
+            if (!known.Add(font.name)) continue;
+            var label = NewLabel("Probe");
+            label.font = font;
+            label.fontSize = Unit * 2.4f;
+            label.text = $"{font.name}: StampiGames is starting the game. Hi, wo bist du? 0123";
+            label.rectTransform.anchoredPosition = new Vector2(Unit * 2f + Samples.Count % 2 * Screen.width * 0.5f, -Unit * (1f + Samples.Count / 2 * 4.6f));
+            label.rectTransform.sizeDelta = new Vector2(Screen.width * 0.47f, Unit * 4f);
+            label.gameObject.SetActive(true);
+            Samples.Add(label);
+        }
+    }
+#endif
+
+    /// <summary>Feld in der Art der Fenster des Spiels: dunkel durchscheinend, mit feinen doppelten Linien.</summary>
     public static void Panel(Rect area, float alpha = 1f)
     {
-        Box(area, Fade(Paper, alpha));
-        float inset = Mathf.Round(Unit * 0.4f), thin = Mathf.Max(1f, Mathf.Round(Unit * 0.12f));
+        Box(area, Fade(Shade, alpha));
+        Frame(area, 0f, Fade(Line, alpha * 0.4f));
+        Frame(area, Mathf.Round(Unit * 0.5f), Fade(Line, alpha));
+    }
+
+    private static void Frame(Rect area, float inset, Color line)
+    {
+        var thin = Thin;
         var inner = new Rect(area.x + inset, area.y + inset, area.width - inset * 2f, area.height - inset * 2f);
-        var line = Fade(Line, alpha);
         Box(new Rect(inner.x, inner.y, inner.width, thin), line);
         Box(new Rect(inner.x, inner.yMax - thin, inner.width, thin), line);
         Box(new Rect(inner.x, inner.y + thin, thin, inner.height - thin * 2f), line);
