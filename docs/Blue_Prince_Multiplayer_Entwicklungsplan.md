@@ -84,9 +84,12 @@ Spielerfigur (29.12.2026, Spieldateien gelesen, Vorschau im Anwesen geprüft):
 
 Die Figur wird zur Laufzeit aus der Installation des Spielers kopiert, der Mod liefert sie nicht mit. **Wahl für den Prototyp: Variante 2.** Stand der Figur:
 
-- Der Clip enthält nur etwa 3 s Gehen (zwei langsame Schritte, dabei wird Simon langsamer). Danach bleibt er stehen und stellt den Koffer ab. Die daraus berechnete Geh-Schleife wirkt deshalb kraftlos. Bessere Animationen kommen später.
-- Die Steh-Pose stammt aus dem Teil des Clips, in dem Simon steht und geradeaus schaut.
-- Bodenkontakt und Größe werden an Zehen- und Augenknochen gemessen. Die Grenzen der Meshes reichen unter die Sohlen, damit schwebte die Figur. Die Augen liegen auf Höhe der Spielkamera (1,68 m), damit alle Spieler gleich groß sind.
+- **Seit 0.1.1 eigene Bewegungen statt des Intro-Clips** (Stehen, Gehen, Rückwärts, seitlich links und rechts, Rennen), erzeugt mit `tools/animation`, ausgelegt auf 2,3 und 3,5 m/s aus den Spieldaten. In Blender geprüft: Die aufgesetzten Füße rutschen höchstens 0,03 m/s. Im Spiel noch ungeprüft.
+- Das Modell hat ein Rigify-Skelett mit sauberen Gewichten. Einziger Mangel: Rucksack und Hut hängen an der Wurzel; der Mod hängt sie an den Rücken. Bewegt werden 52 der 509 Knochen.
+- Variante 1 hat ein Mixamo-Skelett, der Koffer ist dort aber Teil des Körpers.
+- Bis 0.1.0: Der Clip enthält nur etwa 3 s Gehen (zwei langsame Schritte, dabei wird Simon langsamer). Danach bleibt er stehen und stellt den Koffer ab. Die daraus berechnete Geh-Schleife wirkt deshalb kraftlos. Bessere Animationen kommen später.
+- Bis 0.1.0: Die Steh-Pose stammt aus dem Teil des Clips, in dem Simon steht und geradeaus schaut.
+- Bodenkontakt und Größe ergeben sich aus Sohle und Augenknochen in der Ruhelage. Die Grenzen der Meshes reichen unter die Sohlen, damit schwebte die Figur. Die Augen liegen auf Höhe der Spielkamera (1,68 m), damit alle Spieler gleich groß sind.
 - Der Shader hat keine Einstellung für Culling. Damit man die Innenseiten nicht sieht, wird die Figur ausgeblendet, sobald die Kamera in ihr steckt.
 - Eine Figur kostete im Freien etwa 2 bis 3 von 43 Bildern/s. Offen ist die Leistung mit bis zu sieben Figuren.
 
@@ -584,7 +587,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Geh-Schleife und Steh-Pose aus dem Intro-Clip berechnen (außerhalb des Spiels mit künstlichen Daten geprüft).
 - [x] Figur mit Namen als feststehende Vorführung einbauen (F7 im Anwesen startet und beendet, F6 nächster Schritt, Bild auf/ab Größe).
 - [x] Vorführung im Spiel prüfen: Gehen, Stehen, Drehen, Größe, Leistung einer Figur.
-- [ ] Bessere Geh- und Steh-Animationen erstellen.
+- [x] Bessere Geh- und Steh-Animationen erstellen (in Blender geprüft).
+- [ ] Neue Animationen im Spiel prüfen.
 - [x] Remote-Figur über die Steam-Verbindung steuern (solo als verzögertes Echo der eigenen Bewegung geprüft).
 - [x] Anzeige des Mitspielers mit zweitem Spieler testen (Host-Seite per Log und Bild, Gast-Seite vom Tester bestätigt).
 - [x] Installationspaket für Mitspieler bauen (MelonLoader und Mod).

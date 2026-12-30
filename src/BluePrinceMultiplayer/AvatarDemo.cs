@@ -18,12 +18,12 @@ internal sealed class AvatarDemo
     private const float SizeStep = 0.05f;
     private const float MinEyeHeight = 0.5f; // während der Kamerafahrt am Tagesanfang fehlt der Boden
 
-    private enum Step { Stand, Walk, Fast, Backwards, Turn, Circle, Clip, Hidden }
+    private enum Step { Stand, Walk, Run, Backwards, Left, Right, Turn, Circle, Hidden }
 
     private static readonly string[] Titles =
     {
-        "Stehen", "Gehen auf der Stelle", "Schnell auf der Stelle", "Rückwärts auf der Stelle",
-        "Drehen im Stand", "Im Kreis gehen", "Original aus dem Intro", "Unsichtbar (Leistungsvergleich)",
+        "Stehen", "Gehen auf der Stelle", "Rennen auf der Stelle", "Rückwärts auf der Stelle",
+        "Seitlich nach links", "Seitlich nach rechts", "Drehen im Stand", "Im Kreis gehen", "Unsichtbar (Leistungsvergleich)",
     };
 
     private readonly MelonLogger.Instance _log;
@@ -99,14 +99,15 @@ internal sealed class AvatarDemo
         _frames = 0;
         _nextSend = 0f;
         _angle = 0f;
-        _avatar.PlayClip = step == Step.Clip;
         _avatar.Invisible = step == Step.Hidden;
-        _avatar.TreadmillSpeed = step switch
+        _avatar.Treadmill = step switch
         {
-            Step.Walk => _avatar.WalkSpeed,
-            Step.Fast => _avatar.WalkSpeed * 2f,
-            Step.Backwards => -_avatar.WalkSpeed,
-            _ => 0f,
+            Step.Walk => Vector3.forward * _avatar.WalkSpeed,
+            Step.Run => Vector3.forward * _avatar.RunSpeed,
+            Step.Backwards => Vector3.back * _avatar.WalkSpeed,
+            Step.Left => Vector3.left * _avatar.WalkSpeed,
+            Step.Right => Vector3.right * _avatar.WalkSpeed,
+            _ => Vector3.zero,
         };
     }
 

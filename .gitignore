@@ -1,4 +1,7 @@
 dist/
+# Modell aus dem Spiel, nur lokal
+modell/
+__pycache__/
 bin/
 obj/
 .vs/

@@ -1,0 +1,15 @@
+# Bewegungen der Spielerfigur
+
+Diese Skripte berechnen `src/BluePrinceMultiplayer/Motions.bin`. Darin stehen nur unsere eigenen Bewegungen als Drehungen gegenüber der Ruhelage. Modell, Skelett und Texturen kommen aus der eigenen Spielinstallation und bleiben auf dem eigenen Rechner (`modell/` ist von Git ausgenommen).
+
+Benötigt werden Blender 4.3 und [UnityPy](https://github.com/K0lb3/UnityPy), installiert mit dem Python von Blender: `python -m pip install --target ../pylibs UnityPy`. Die Pfade zu Spiel und Blender stehen in `uni.py`. Alles in einem Arbeitsordner außerhalb des Projekts ausführen.
+
+| Schritt | Aufruf | Ergebnis |
+|---|---|---|
+| 1 | `python export.py`, `python tex.py` | Meshes, Skelett und Texturen aus den Spieldateien |
+| 2 | `blender -b -P build.py -- v2` | `v2.blend` in Ruhelage |
+| 3 | `blender -b -P check.py` | misst Überstrecken, Bodenkontakt und Rutschen |
+| 4 | `blender -b -P final.py -- <Ordner>` | `Simon.blend` mit allen Bewegungen und `motions.bin` |
+| 5 | `blender -b -P film.py -- <Ordner>` | `Vorschau.mp4` |
+
+Die Bewegungen selbst stehen in `gait.py`, dort lassen sich zum Beispiel Schrittlänge, Armschwung und Neigung ändern. Danach Schritt 3 und 4 wiederholen und `motions.bin` nach `src/BluePrinceMultiplayer/Motions.bin` kopieren.

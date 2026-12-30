@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using Il2Cpp;
 using MelonLoader;
 using UnityEngine;
+using NQ = System.Numerics.Quaternion;
+using NV = System.Numerics.Vector3;
 
 namespace BluePrinceMultiplayer;
 
@@ -13,39 +15,35 @@ namespace BluePrinceMultiplayer;
 internal sealed class RemoteAvatar
 {
     private const string TemplateName = "Simon Carrying luggage_Shot_01_Simon_v02";
-    private const string OtherController = "Simon Carrying luggage_Shot_02 Simon Animator Controller";
-    private const string EyesMesh = "Simon eyes";
-    private const string HairMesh = "Simon hair 1";
+    private const string BodyMesh = "Simon body"; // hängt an allen Knochen der Figur
+    private const string Back = "DEF-spine.003", Bag = "DEF-bag_main", Hat = "DEF-hat_main", Eye = "DEF-eye.L";
+    private const string MotionData = "Motions.bin";
     private const float InterpolationDelay = 0.15f;
     private const float TeleportDistance = 6f;
-    private const float MeasureDelay = 0.3f;
-    private const float FallbackWalkSpeed = 2.5f;
     private const float EyeLevel = 1.68f; // Augenhöhe in Metern wie die Kamera des Spiels, damit alle Spieler gleich groß sind
-    private static readonly string[] EyeBones = { "DEF-eye.L", "DEF-eye.R" };
-    private static readonly string[] ToeBones = { "DEF-toe.L_end", "DEF-toe.R_end" };
+    private const float Sole = -0.000083f; // Unterkante der Schuhe im Raum des Meshes
     private const float HideRadius = 0.6f;
     private const float NameDistance = 40f;
 
     private struct Snapshot { public float Time; public Vector3 Position; public float Yaw; }
 
-    private static WalkCycle _cycle; // für alle Figuren gleich
+    private static Motions _motions; // für alle Figuren gleich, wird vor jedem Gebrauch neu gemischt
 
     private readonly MelonLogger.Instance _log;
     private readonly string _name;
     private readonly List<Snapshot> _snapshots = new();
 
     private GameObject _root;
-    private Transform _facing, _center;
-    private Transform[] _bones;
+    private Transform _facing;
+    private Transform[] _moving; // Reihenfolge wie Motions.Bones
+    private Transform _pelvis;
     private SkinnedMeshRenderer[] _renderers;
-    private float _measureAt;
-    private float _height = 1.7f;
-    private float _walkSpeed = FallbackWalkSpeed;
-    private float _phase, _walk, _speed;
-    private float _baseScale = 1f, _sole, _size = 1f;
-    private bool _hidden, _playClip;
-    private Animator _animator;
-    private int _clipState;
+    private float _height = 1.7f, _baseScale = 1f, _size = 1f;
+    private readonly float[] _weights = new float[6];
+    private Vector3 _velocity; // gegenüber der Blickrichtung: x rechts, z vorn
+    private float _step, _stand, _walk, _yaw, _turning;
+    private float _soleHeight;
+    private bool _hidden;
     private GUIStyle _style;
 
     public RemoteAvatar(string name, MelonLogger.Instance log)
@@ -65,21 +63,12 @@ internal sealed class RemoteAvatar
     /// <summary>Zusätzliche Verzögerung in Sekunden, für das Echo im Solo-Test.</summary>
     public float ExtraDelay { get; set; }
     /// <summary>Gehtempo, bei dem die Füße nicht rutschen.</summary>
-    public float WalkSpeed => _walkSpeed * _size;
-    /// <summary>Test: gehen ohne Ortswechsel, negativ = rückwärts.</summary>
-    public float TreadmillSpeed { get; set; }
+    public float WalkSpeed => _motions.Speed(Motions.Move.Walk) * _baseScale * _size;
+    public float RunSpeed => _motions.Speed(Motions.Move.Run) * _baseScale * _size;
+    /// <summary>Test: bewegen ohne Ortswechsel, x rechts, z vorn.</summary>
+    public Vector3 Treadmill { get; set; }
     /// <summary>Test: Figur nicht zeichnen.</summary>
     public bool Invisible { get; set; }
-
-    /// <summary>Test: den unveränderten Clip aus dem Intro abspielen.</summary>
-    public bool PlayClip
-    {
-        set
-        {
-            _playClip = value;
-            if (!value) _animator.enabled = false;
-        }
-    }
 
     public float Size
     {
@@ -99,13 +88,11 @@ internal sealed class RemoteAvatar
         _root.SetActive(false);
         _facing = new GameObject("Ausrichtung").transform;
         _facing.SetParent(_root.transform, false);
-        _center = new GameObject("Mitte").transform;
-        _center.SetParent(_facing, false);
 
-        var copy = UnityEngine.Object.Instantiate(template.gameObject, _center);
+        var copy = UnityEngine.Object.Instantiate(template.gameObject, _facing);
         Strip(copy);
         copy.transform.localPosition = Vector3.zero;
-        copy.transform.localRotation = template.transform.localRotation;
+        copy.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f); // im Mesh ist z oben und -y vorn
         copy.transform.localScale = template.transform.lossyScale;
         copy.SetActive(true);
 
@@ -118,21 +105,75 @@ internal sealed class RemoteAvatar
             renderer.gameObject.SetActive(true);
         }
 
-        var animator = copy.GetComponent<Animator>();
-        animator.applyRootMotion = false;
-        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-        animator.enabled = true;
+        UnityEngine.Object.DestroyImmediate(copy.GetComponent<Animator>());
+        Rig(copy.transform.localScale.z);
+        _stand = UnityEngine.Random.value; // mehrere Figuren sollen nicht im Gleichtakt atmen
         _root.SetActive(true);
-
-        _animator = animator;
-        _cycle ??= BakeBest(copy, animator);
-        animator.Update(0f);
-        _clipState = animator.GetCurrentAnimatorStateInfo(0).fullPathHash;
-        animator.enabled = false;
-
-        _bones = copy.GetComponentsInChildren<Transform>(true);
         Pose();
-        _measureAt = Time.realtimeSinceStartup + MeasureDelay;
+    }
+
+    /// <summary>
+    /// Bringt die Figur in die Ruhelage ihres Meshes und verbindet sie mit den Bewegungen.
+    /// Rucksack und Hut hängen im Spiel an der Wurzel und werden vom Intro einzeln bewegt; hier folgen sie dem Rücken.
+    /// </summary>
+    private void Rig(float scale)
+    {
+        var body = Array.Find(_renderers, renderer => renderer.name == BodyMesh) ?? throw new InvalidOperationException("Mesh fehlt: " + BodyMesh);
+        var bones = body.bones;
+        var bindPoses = body.sharedMesh.bindposes;
+        if (bones.Length != bindPoses.Length) throw new InvalidOperationException("Skelett der Figur passt nicht zum Mesh.");
+
+        var names = new string[bones.Length];
+        var index = new Dictionary<int, int>();
+        for (var i = 0; i < bones.Length; i++)
+        {
+            names[i] = bones[i].name;
+            index[bones[i].GetInstanceID()] = i;
+        }
+        int Bone(string name) => Array.IndexOf(names, name) is var i and >= 0 ? i : throw new InvalidOperationException("Knochen fehlt: " + name);
+        bones[Bone(Bag)].SetParent(bones[Bone(Back)], false);
+        bones[Bone(Hat)].SetParent(bones[Bone(Bag)], false);
+
+        var parents = new int[bones.Length];
+        var rotations = new NQ[bones.Length];
+        var positions = new NV[bones.Length];
+        for (var i = 0; i < bones.Length; i++)
+        {
+            parents[i] = bones[i].parent != null && index.TryGetValue(bones[i].parent.GetInstanceID(), out var parent) ? parent : -1;
+            var rest = bindPoses[i].inverse;
+            var forward = rest.GetColumn(2);
+            var up = rest.GetColumn(1);
+            var rotation = Quaternion.LookRotation(new Vector3(forward.x, forward.y, forward.z), new Vector3(up.x, up.y, up.z));
+            rotations[i] = new NQ(rotation.x, rotation.y, rotation.z, rotation.w);
+            positions[i] = new NV(rest.m03, rest.m13, rest.m23);
+        }
+        for (var i = 0; i < bones.Length; i++)
+        {
+            var rotation = rotations[i];
+            var position = positions[i];
+            if (parents[i] >= 0)
+            {
+                var inverse = NQ.Conjugate(rotations[parents[i]]);
+                rotation = inverse * rotation;
+                position = NV.Transform(position - positions[parents[i]], inverse);
+            }
+            bones[i].SetLocalPositionAndRotation(new Vector3(position.X, position.Y, position.Z), new Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W));
+        }
+
+        if (_motions == null)
+        {
+            using var stream = typeof(RemoteAvatar).Assembly.GetManifestResourceStream(MotionData) ?? throw new InvalidOperationException(MotionData + " fehlt im Mod.");
+            _motions = new Motions(stream, names, parents, rotations, positions);
+        }
+        _moving = Array.ConvertAll(_motions.Bones, i => bones[i]);
+        _pelvis = bones[_motions.PelvisBone];
+
+        var eyes = (positions[Bone(Eye)].Z - Sole) * scale;
+        _baseScale = Mathf.Clamp(EyeLevel / eyes, 0.3f, 3f);
+        _height = EyeLevel * 1.1f;
+        _soleHeight = Sole * scale;
+        ApplyScale();
+        _log.Msg($"Figur: {bones.Length} Knochen, {_moving.Length} bewegt, Augen {eyes:0.00}, Maßstab {_baseScale:0.00}, Gehen {WalkSpeed:0.00}, Rennen {RunSpeed:0.00} m/s");
     }
 
     private static Animator FindTemplate()
@@ -149,37 +190,6 @@ internal sealed class RemoteAvatar
         foreach (var collider in copy.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.DestroyImmediate(collider);
         // Nicht zum Körper gehörende Teile wie der Koffer sind einfache Meshes.
         foreach (var renderer in copy.GetComponentsInChildren<MeshRenderer>(true)) renderer.enabled = false;
-    }
-
-    /// <summary>Das Intro hat zwei Geh-Clips für dasselbe Skelett; der mit der saubereren Schleife gewinnt.</summary>
-    private WalkCycle BakeBest(GameObject copy, Animator animator)
-    {
-        var best = TryBake(copy, animator);
-        var original = animator.runtimeAnimatorController;
-        foreach (var controller in Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>())
-        {
-            if (controller.name != OtherController) continue;
-            animator.runtimeAnimatorController = controller;
-            var other = TryBake(copy, animator);
-            animator.runtimeAnimatorController = original;
-            if (best == null || other != null && other.Score < best.Score) best = other;
-            break;
-        }
-        return best ?? throw new InvalidOperationException("Keine Geh-Schleife gefunden.");
-    }
-
-    private WalkCycle TryBake(GameObject copy, Animator animator)
-    {
-        try
-        {
-            var samples = ClipSamples.Take(copy, animator);
-            return WalkCycle.Bake(samples, _log);
-        }
-        catch (Exception e)
-        {
-            _log.Warning($"Geh-Clip nicht verwendbar: {e.Message}");
-            return null;
-        }
     }
 
     /// <summary>Neuer bekannter Zustand. Position ist der Boden unter dem Spieler, yaw die Blickrichtung in Grad.</summary>
@@ -200,42 +210,69 @@ internal sealed class RemoteAvatar
         var rotation = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(position, rotation);
 
-        if (_measureAt > 0f && Time.realtimeSinceStartup >= _measureAt) Measure();
-
-        if (deltaTime > 0f && moved.magnitude < TeleportDistance)
-        {
-            // Rückwärtsgehen spielt den Zyklus rückwärts ab.
-            var direction = Vector3.Dot(moved, rotation * Vector3.forward) < -0.1f * moved.magnitude ? -1f : 1f;
-            var speed = moved.magnitude / deltaTime;
-            if (TreadmillSpeed != 0f)
-            {
-                speed = Mathf.Abs(TreadmillSpeed);
-                direction = Mathf.Sign(TreadmillSpeed);
-            }
-            _speed = Mathf.Lerp(_speed, speed, 1f - Mathf.Exp(-12f * deltaTime));
-            _walk = Mathf.MoveTowards(_walk, Mathf.Clamp01(_speed / (WalkSpeed * 0.35f)), deltaTime * 6f);
-            _phase = Mathf.Repeat(_phase + direction * Mathf.Clamp(_speed / WalkSpeed, 0f, 2.5f) * deltaTime / _cycle.Duration, 1f);
-        }
-
+        if (deltaTime > 0f && moved.magnitude < TeleportDistance) Advance(Quaternion.Inverse(rotation) * moved / deltaTime, yaw, deltaTime);
         HideAround(camera, position);
-        if (_playClip) UpdateClip();
-        else if (!_hidden) Pose();
+        if (!_hidden) Pose();
+    }
+
+    /// <summary>Wählt die Bewegungen passend zu Tempo und Richtung. velocity gilt gegenüber der Blickrichtung.</summary>
+    private void Advance(Vector3 velocity, float yaw, float deltaTime)
+    {
+        if (Treadmill != Vector3.zero) velocity = Treadmill;
+        var smooth = 1f - Mathf.Exp(-12f * deltaTime);
+        _velocity = Vector3.Lerp(_velocity, velocity, smooth);
+        _turning = Mathf.Lerp(_turning, Mathf.Abs(Mathf.DeltaAngle(_yaw, yaw)) / deltaTime, smooth);
+        _yaw = yaw;
+
+        var speed = _velocity.magnitude;
+        _walk = Mathf.MoveTowards(_walk, Mathf.Clamp01(speed / (WalkSpeed * 0.35f)), deltaTime * 6f);
+        float ahead = 1f, side = 0f;
+        if (speed > 0.05f)
+        {
+            var sum = Mathf.Abs(_velocity.x) + Mathf.Abs(_velocity.z);
+            ahead = _velocity.z / sum;
+            side = _velocity.x / sum;
+        }
+        var run = Mathf.Clamp01((speed - WalkSpeed) / (RunSpeed - WalkSpeed));
+        // Beim Umsehen im Stand kleine Schritte machen, statt sich wie auf einem Drehteller zu drehen.
+        var shuffle = 0.3f * Mathf.Clamp01((_turning - 40f) / 100f) * (1f - _walk);
+
+        _weights[(int)Motions.Move.Walk] = _walk * Mathf.Max(0f, ahead) * (1f - run) + shuffle;
+        _weights[(int)Motions.Move.Run] = _walk * Mathf.Max(0f, ahead) * run;
+        _weights[(int)Motions.Move.Back] = _walk * Mathf.Max(0f, -ahead);
+        _weights[(int)Motions.Move.Right] = _walk * Mathf.Max(0f, side);
+        _weights[(int)Motions.Move.Left] = _walk * Mathf.Max(0f, -side);
+        _weights[(int)Motions.Move.Stand] = 1f - _walk - shuffle;
+
+        float moving = 0f, rate = 0f, natural = 0f;
+        for (var i = 1; i < _weights.Length; i++)
+        {
+            moving += _weights[i];
+            rate += _weights[i] / _motions.Duration((Motions.Move)i);
+            natural += _weights[i] * _motions.Speed((Motions.Move)i) * _baseScale * _size;
+        }
+        if (moving > 0.001f)
+        {
+            var pace = Mathf.Max(Mathf.Clamp(speed * moving / natural, 0f, 2f), shuffle > 0.01f ? 0.8f : 0f);
+            _step = Mathf.Repeat(_step + rate / moving * pace * deltaTime, 1f);
+        }
+        _stand = Mathf.Repeat(_stand + deltaTime / _motions.Duration(Motions.Move.Stand), 1f);
     }
 
     private void Pose()
     {
-        _center.localPosition = -_cycle.Center(_walk);
-        _cycle.Apply(_bones, _phase, _walk);
-    }
-
-    private void UpdateClip()
-    {
-        // Der Clip hat keine Schleife, daher von Hand neu starten.
-        if (!_animator.enabled || _animator.GetCurrentAnimatorStateInfo(0).normalizedTime >= 1f)
+        if (_weights[0] == 0f && _walk == 0f) _weights[0] = 1f; // vor der ersten Bewegung
+        _motions.Blend(_weights, _stand, _step);
+        var rotations = _motions.Rotations;
+        Quaternion rotation;
+        for (var i = 0; i < _moving.Length; i++)
         {
-            _animator.enabled = true;
-            _animator.Play(_clipState, 0, 0f);
+            var q = rotations[i];
+            rotation.x = q.X; rotation.y = q.Y; rotation.z = q.Z; rotation.w = q.W;
+            _moving[i].localRotation = rotation;
         }
+        var p = _motions.PelvisPosition;
+        _pelvis.localPosition = new Vector3(p.X, p.Y, p.Z);
     }
 
     private void Interpolate(float time, out Vector3 position, out float yaw)
@@ -266,51 +303,11 @@ internal sealed class RemoteAvatar
         foreach (var renderer in _renderers) renderer.forceRenderingOff = hide;
     }
 
-    /// <summary>Blickrichtung und Größe lassen sich erst messen, wenn die Figur einmal gezeichnet wurde.</summary>
-    private void Measure()
-    {
-        _measureAt = 0f;
-        Vector3 eyes = default, hair = default;
-        foreach (var renderer in _renderers)
-        {
-            var bounds = renderer.bounds;
-            if (renderer.name == EyesMesh) eyes = bounds.center;
-            if (renderer.name == HairMesh) hair = bounds.center;
-        }
-
-        var look = Quaternion.Inverse(_root.transform.rotation) * (eyes - hair);
-        var lookYaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg;
-        // Die Laufrichtung ist genauer; der Kopf kann im Clip zur Seite schauen.
-        var useHeading = _cycle.Speed > 0.3f;
-        _facing.localRotation = Quaternion.Euler(0f, -(useHeading ? _cycle.Heading : lookYaw), 0f);
-
-        // Knochen statt Grenzen der Meshes: Die Grenzen reichen unter die Sohlen, die Figur würde schweben.
-        _sole = LowestBone(ToeBones);
-        var eyeLevel = LowestBone(EyeBones) - _sole;
-        var scale = Mathf.Clamp(EyeLevel / eyeLevel, 0.3f, 1.5f);
-        _baseScale = scale;
-        _height = eyeLevel * scale * 1.1f;
-        ApplyScale();
-        _walkSpeed = useHeading ? _cycle.Speed * scale : FallbackWalkSpeed;
-
-        _log.Msg($"Figur: Augen {eyeLevel:0.00}, Sohle {_sole:0.000}, " +
-                 $"Maßstab {scale:0.00}, Blick {lookYaw:0} Grad, Laufrichtung {_cycle.Heading:0} Grad, Gehtempo {_walkSpeed:0.00}");
-    }
-
-    /// <summary>Höhe über dem Modellursprung in Modell-Einheiten, unabhängig von der eingestellten Größe.</summary>
-    private float LowestBone(string[] names)
-    {
-        var lowest = float.MaxValue;
-        foreach (var bone in _bones)
-            if (Array.IndexOf(names, bone.name) >= 0) lowest = Mathf.Min(lowest, _facing.InverseTransformPoint(bone.position).y);
-        return lowest < float.MaxValue ? lowest : throw new InvalidOperationException("Knochen fehlt: " + names[0]);
-    }
-
     private void ApplyScale()
     {
         var scale = _baseScale * _size;
         _facing.localScale = Vector3.one * scale;
-        _facing.localPosition = new Vector3(0f, -_sole * scale, 0f);
+        _facing.localPosition = new Vector3(0f, -_soleHeight * scale, 0f);
     }
 
     /// <summary>In OnGUI aufrufen.</summary>
