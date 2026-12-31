@@ -16,7 +16,7 @@ namespace BluePrinceMultiplayer;
 internal sealed class Commands
 {
     private const byte Kind = 79;
-    private enum Part : byte { Request = 1, Effect = 2, Reply = 3, Allowed = 4 }
+    private enum Part : byte { Request = 1, Effect = 2, Reply = 3, Allowed = 4, Flying = 5 }
 
     private const int MaxText = 600, MaxListed = 40, MaxAmount = 9999;
     private const float ReplySeconds = 14f, CountTimeout = 8f, MapLimit = 2000f;
@@ -58,7 +58,7 @@ internal sealed class Commands
     private readonly FreeCam _freeCam;
     private readonly Action _unstick;
     private readonly List<(int Counter, int Change, float Until)> _counting = new();
-    private bool _inEstate;
+    private bool _inEstate, _toldFlying;
     private bool _peerAllowed; // Host: der Gast darf Befehle geben
     private bool _allowed; // Gast: der Host hat es erlaubt
 
@@ -75,7 +75,7 @@ internal sealed class Commands
         _unstick = unstick;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _peerAllowed = _allowed = false;
+        _session.LinkChanged += () => _peerAllowed = _allowed = _toldFlying = _players.PeerFlies = false;
         _chat.Command = Enter;
         _freeCam.NoGround = () => Say("There is no ground there. You are back where you were.");
         _chat.Suggest = Suggest;
@@ -89,6 +89,13 @@ internal sealed class Commands
 
     public void Update()
     {
+        // Der andere soll sehen, dass die Figur schwebt und nicht in der Luft läuft.
+        var flies = _freeCam.IsOn && _day.PeerIsPlaying;
+        if (flies != _toldFlying)
+        {
+            _toldFlying = flies;
+            Send(Part.Flying, flies ? "1" : "0");
+        }
         for (var i = 0; i < _counting.Count; i++)
         {
             var (counter, change, until) = _counting[i];
@@ -153,13 +160,13 @@ internal sealed class Commands
             _log.Fault($"Befehl \"{line}\": {e}");
             answer = "That did not work.";
         }
-        _log.Detail($"Befehl{(byGuest ? " des Gasts" : "")}: /{line} -> {answer ?? "ausgeführt"}");
+        _log.Detail($"Befehl{(byGuest ? " des Gasts" : "")}: /{line} -> {(string.IsNullOrEmpty(answer) ? "an den Gast" : answer)}");
         if (string.IsNullOrEmpty(answer)) return;
         if (byGuest) Send(Part.Reply, answer);
         else Say(answer);
     }
 
-    /// <summary>Liefert die Antwort an den, der den Befehl gab, oder null.</summary>
+    /// <summary>Liefert die Antwort an den, der den Befehl gab. Leer, wenn sie noch kommt.</summary>
     private string Run(string line, bool byGuest)
     {
         var (name, rest) = Split(line);
@@ -338,7 +345,7 @@ internal sealed class Commands
         {
             if (!_session.IsLinked || !_day.PeerIsPlaying) return $"{NameOf(true)} is not in the house right now.";
             Send(Part.Effect, effect);
-            return null;
+            return ""; // die Antwort kommt vom Gast
         }
         var done = Apply(effect);
         if (byGuest) Say($"{_session.PeerName}: {done}");
@@ -386,7 +393,7 @@ internal sealed class Commands
     private static bool Count(int index, int change)
     {
         var (_, path, value, amount) = Counters[index];
-        if (Fsms.Find(path) is not { } counter || counter.ActiveStateName is not ("Start Game" or "State 1")) return false;
+        if (Fsms.Find(path) is not { } counter || counter.ActiveStateName is not ("Start Game" or "State 1" or "State 5")) return false;
         if (counter.FsmVariables.FindFsmInt(value) is not { } number || counter.FsmVariables.FindFsmInt(amount) is not { } adjust) return false;
         adjust.Value = Math.Max(change, -number.Value);
         if (adjust.Value != 0) counter.SendEvent("Update");
@@ -563,6 +570,7 @@ internal sealed class Commands
                 Send(Part.Reply, $"{_lobby.OwnName}: {done}");
                 break;
             case Part.Reply: Say(text); break;
+            case Part.Flying: _players.PeerFlies = text == "1"; break;
             case Part.Allowed when IsGuest:
                 _allowed = text == "1";
                 Say(_allowed ? "The host allows you to use commands. Type /help." : "You can no longer use commands.");

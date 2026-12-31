@@ -597,10 +597,18 @@ internal sealed class RemoteAvatar
         if (!_hidden) Pose();
     }
 
+    /// <summary>Schwebt durch Wände, die Beine stehen still.</summary>
+    public bool Flying { get; set; }
+
     /// <summary>Wählt die Bewegungen passend zu Tempo und Richtung. velocity gilt gegenüber der Blickrichtung.</summary>
     private void Advance(Vector3 velocity, float yaw, float deltaTime)
     {
         if (Treadmill != Vector3.zero) velocity = Treadmill;
+        if (Flying)
+        {
+            velocity = Vector3.zero;
+            _yaw = yaw;
+        }
         var smooth = 1f - Mathf.Exp(-12f * deltaTime);
         _velocity = Vector3.Lerp(_velocity, velocity, smooth);
         _turning = Mathf.Lerp(_turning, Mathf.Abs(Mathf.DeltaAngle(_yaw, yaw)) / deltaTime, smooth);

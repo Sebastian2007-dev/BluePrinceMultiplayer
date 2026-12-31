@@ -125,7 +125,7 @@ Im Chat, mit **T** oder gleich mit **/**. Das geht auch allein, ohne MULTIPLAYER
 | Befehl | Wirkung |
 |---|---|
 | `/help` | zeigt alle Befehle |
-| `/freecam [Spieler]` | durch Wände fliegen, an und aus: Leertaste hoch, Strg runter, Umschalt schneller |
+| `/freecam [Spieler]` | durch Wände fliegen, an und aus: Leertaste hoch, Strg runter, Umschalt schneller. Kostet keine Schritte. Außerhalb der Räume sieht man das ganze Haus und das Gelände. Der andere sieht die Figur schweben |
 | `/tp <Spieler> <Spieler>` | bringt den ersten zum zweiten. `/tp <Spieler>` bringt einen selbst hin; statt eines Ziels geht auch ein Raum im Haus oder `x y z` |
 | `/give <Spieler> <Gegenstand> [Anzahl]` | gibt einen Gegenstand oder `keys`, `gems`, `gold`, `steps`, `dice` |
 | `/take <Spieler> <Gegenstand> [Anzahl]` | nimmt ihn wieder weg |

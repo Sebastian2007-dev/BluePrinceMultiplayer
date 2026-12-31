@@ -751,7 +751,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] Noch nicht im Spiel ausgelöst: Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren, Cloister-Verbesserungen.
 - [ ] Version 0.16.0 mit zwei Spielern testen.
 - [x] Befehle im Chat zum Testen, auch im Einzelspieler: freecam, tp, give, take, room, op (0.17.0, auf einem Rechner geprüft).
-- [ ] Version 0.17.0 mit zwei Spielern testen.
+- [x] Freecam ruhiger, ohne Schritte und mit voller Sicht auf Haus und Gelände; der andere sieht das Schweben (0.17.1, auf einem Rechner geprüft).
+- [ ] Version 0.17.1 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

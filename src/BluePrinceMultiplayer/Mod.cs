@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.17.0";
+    public const string Version = "0.17.1";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -318,6 +318,7 @@ public sealed class Mod : MelonMod
                 if (args.Length > 4) counter.SendEvent(args[4]);
                 return true;
             case "nimm": LoggerInstance.Detail($"Inventar: {args[0]} {(Inventory.Remove(args[0]) ? "weg" : "nicht möglich")}"); return true;
+            case "flug": _freeCam.Drive(new Vector3(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])), DevCommands.Number(args[3])); return true; // vorwärts, rechts, hoch, Sekunden
             case "chat": _chat.Say(string.Join("|", args)); return true;
             case "chatauf": _chat.Open(); if (args.Length > 0) _chat.Type(args[0]); return true;
             case "raetsel": _puzzles.LogState(); return true;

@@ -73,6 +73,7 @@ internal sealed class PlayerSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
+        PeerFlies = false;
         _placed = false;
         RemoveAvatar();
     }
@@ -104,6 +105,8 @@ internal sealed class PlayerSync
 
     /// <summary>Das Spiel hält die Figur an: Fenster, Rätsel, Dokumente.</summary>
     public bool IsFrozen => _player.IsFrozen;
+    /// <summary>Der Mitspieler fliegt mit /freecam durch die Gegend.</summary>
+    public bool PeerFlies { get; set; }
 
     public LocalPlayer Local => _player;
     /// <summary>Füße und Kopfhöhe der Figur des Mitspielers, null solange keine zu sehen ist.</summary>
@@ -185,7 +188,8 @@ internal sealed class PlayerSync
             var watching = DayEnd?.IsResting == true;
             var atPuzzle = !watching && _player.IsAtPuzzle; // dort versperrt eine Figur die Sicht
             _avatar.Invisible = _inSequence || PeerIsGone || atPuzzle && _player.Camera != null && Vector3.Distance(_player.Camera.transform.position, _avatar.Position + Vector3.up) < PuzzleView;
-            var collision = Lobby?.Rules.Collision == true && !_session.IsSolo && !_inSequence && !atPuzzle && !watching && !PeerIsGone;
+            _avatar.Flying = PeerFlies;
+            var collision = !PeerFlies && !_player.IsFlying && Lobby?.Rules.Collision == true && !_session.IsSolo && !_inSequence && !atPuzzle && !watching && !PeerIsGone;
             if (_player.Camera != null) _avatar.Update(now - _clockOffset, Time.unscaledDeltaTime, _player.Camera.transform.position, collision || watching);
             _avatar.Block(collision, _player.Feet, _player.Radius);
         }
