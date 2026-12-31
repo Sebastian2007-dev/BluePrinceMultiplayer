@@ -10,7 +10,7 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Läden haben für beide dasselbe Angebot, und was einer kauft, fehlt auch beim anderen. Das Angebot würfelt das Spiel
+/// Läden haben für beide dasselbe Angebot, und was einer kauft, fehlt auch beim anderen. Nur in der Küche isst jeder für sich. Das Angebot würfelt das Spiel
 /// beim Bauen des Raums; es gilt das Ergebnis dessen, dem der Raum gehört. Einmalige Gegenstände laufen über die Liste
 /// der noch nicht verteilten Dinge, nach der alle Läden und Fundstellen des Spiels gehen.
 /// </summary>
@@ -502,6 +502,7 @@ internal sealed class ShopSync
         var sold = ReadNames(reader);
 
         shop.PeerOffer = offer;
+        if (index == Kitchen) return; // dieselben Gerichte, aber jeder kauft seine eigenen
         for (var i = 0; i < numbers.Length; i++)
         {
             var counter = shop.Counters[i];

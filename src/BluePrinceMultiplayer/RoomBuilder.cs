@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Il2Cpp;
 using Il2CppHutongGames.PlayMaker;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MelonLoader;
 using UnityEngine;
 
@@ -85,6 +86,36 @@ internal static class RoomBuilder
     /// Die drei Karten der offenen Auswahl, sonst null. Sie stehen schon fest, bevor sie auf dem Tisch liegen. So erfährt
     /// der Mitspieler früh, welche Räume er gerade nicht bekommen kann.
     /// </summary>
+    private static readonly List<(FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> Locked = new();
+    private static readonly HashSet<int> LockedCards = new();
+
+    /// <summary>Macht eine Karte der offenen Auswahl unwählbar. Liefert ihre Nummer, 0 wenn sie es schon ist oder der Raum nicht dabei ist.</summary>
+    public static int LockCard(string room)
+    {
+        if (!IsDraftSettled || Find(PlanObject) is not { } plan) return 0;
+        for (var i = 1; i <= DraftOffer.Count; i++)
+        {
+            if (LockedCards.Contains(i) || plan.FsmVariables.FindFsmGameObject($"PLAN{i} - ENGINE")?.Value is not { } engine || engine.name != room || Find("DRAFT PLAN " + i) is not { } card) continue;
+            foreach (var name in new[] { "Wait", "Hover" })
+            {
+                if (card.Fsm.GetState(name) is not { Transitions: { } ways } state) continue;
+                Locked.Add((state, ways));
+                state.Transitions = new Il2CppReferenceArray<FsmTransition>(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(ways, way => way.EventName != "click")));
+            }
+            LockedCards.Add(i);
+            return i;
+        }
+        return 0;
+    }
+
+    /// <summary>Nach der Auswahl, oder wenn neue Karten kommen.</summary>
+    public static void UnlockCards()
+    {
+        foreach (var (state, ways) in Locked) state.Transitions = ways;
+        Locked.Clear();
+        LockedCards.Clear();
+    }
+
     public static DraftOffer ReadOffer()
     {
         var plan = Find(PlanObject);

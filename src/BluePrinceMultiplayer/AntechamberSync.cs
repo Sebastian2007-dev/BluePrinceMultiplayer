@@ -31,12 +31,6 @@ internal sealed class AntechamberSync
         ("SOUTH DOOR", "S_Wall_Slider", " S Lever", "south"), ("WEST DOOR", "O_Wall_Slider", " W Lever", "west"),
     };
 
-    // Umwege, solange die Nordwand trotz Hebel zu bleibt: ohne die Kamerafahrt, die sie beim Öffnen zeigt.
-    private static readonly (string From, string Signal, string Normal, string Held)[] Detours =
-    {
-        ("State 18", "1", "North Flip 2", "North Flip"), ("North Flip", "FINISHED", "Stall out for Lever Animation", "State 2"),
-    };
-
     private const float Interval = 0.1f;
     private const float Inner = 3.5f; // von der Mitte bis vor die Schiebewände
     private const float NicheWidth = 1.2f, NicheEnd = 6.5f; // vor der Tür zu Raum 46
@@ -57,7 +51,10 @@ internal sealed class AntechamberSync
     private bool _inEstate, _ready, _first, _held, _ending, _ownInside, _peerInside, _wasInside;
     private Phase _phase;
     private float _next, _aloneSince, _togetherSince, _newsUntil, _hintUntil, _endingUntil;
-    private Vector3 _center;
+    private Vector3 _center, _northShut;
+    private readonly float[] _scenes = new float[Sides.Length]; // Kamerafahrten, die der Hebel des Mitspielers auslöst: so lange wird auf eine Gelegenheit gewartet
+    private float _quietUntil;
+    private const float SceneWait = 25f;
 
     public AntechamberSync(SteamSession session, RoomSync rooms, DaySync day, PlayerSync players, DayEnd dayEnd, Chat chat, MelonLogger.Instance log)
     {
@@ -79,6 +76,8 @@ internal sealed class AntechamberSync
         _phase = Phase.Closed;
         _aloneSince = _togetherSince = _newsUntil = _hintUntil = _endingUntil = 0f;
         Array.Clear(_known, 0, _known.Length);
+        Array.Clear(_scenes, 0, _scenes.Length);
+        _quietUntil = 0f;
     }
 
     private static PlayMakerFSM Doors => Fsms.Find(Room, Sliding);
@@ -103,6 +102,7 @@ internal sealed class AntechamberSync
             _ready = true;
             _first = !Saved(Reached);
             _center = doors.transform.position;
+            if (Wall(North) is { } north) _northShut = north.transform.localPosition;
         }
         WatchLastDoor();
 
@@ -117,10 +117,13 @@ internal sealed class AntechamberSync
             _chat.Add("You are on your own now, so the door to Room 46 opens.", 14f);
         }
 
+        PlayScenes(doors, now);
+        var scene = doors.ActiveStateName != Idle || now < _quietUntil; // die Kamera zeigt gerade die Schiebewände
         var changed = 0;
         for (var i = 0; i < Sides.Length; i++)
         {
             if (_phase == Phase.Sealed) break;
+            if (_scenes[i] != 0f || now < _quietUntil) continue;
             var open = doors.FsmVariables.GetFsmBool(Sides[i].Variable).Value;
             if (open == _known[i]) continue;
             _known[i] = open;
@@ -130,15 +133,20 @@ internal sealed class AntechamberSync
         }
         if (changed != 0) SendDoors(changed);
 
-        for (var i = 0; i < Sides.Length; i++) Move(i, _phase == Phase.Sealed ? i == North : _known[i] && !(i == North && _held));
-        if (_held && LastDoorObject is { activeSelf: true } hidden) hidden.SetActive(false); // ließe sich sonst durch die Wand anklicken
+        for (var i = 0; i < Sides.Length; i++)
+        {
+            if (_scenes[i] != 0f || scene && _phase != Phase.Sealed) continue;
+            if (i == North && _held) ShutNorth();
+            else Move(i, _phase == Phase.Sealed ? i == North : _known[i]);
+        }
+        if (_held && !scene && LastDoorObject is { activeSelf: true } hidden) hidden.SetActive(false); // ließe sich sonst durch die Wand anklicken
 
         _ownInside = !_dayEnd.IsResting && !_dayEnd.IsClosing && _players.Player is { } own && IsInside(own.position);
         _peerInside = PeerPlays && _players.PeerPose is { } pose && IsInside(pose.Position);
         if (_ownInside && !_wasInside) _hintUntil = now + HintSeconds;
         _wasInside = _ownInside;
 
-        var together = IsUnlocked && _day.PeerIsPlaying && (_ownInside || _dayEnd.IsResting) && (_peerInside || !PeerPlays) && (_ownInside || _peerInside)
+        var together = IsUnlocked && !scene && _scenes[North] == 0f && _day.PeerIsPlaying && (_ownInside || _dayEnd.IsResting) && (_peerInside || !PeerPlays) && (_ownInside || _peerInside)
                        && !RoomBuilder.IsDraftOpen && _rooms.PeerDraftTile == 0;
         if (!together) _togetherSince = 0f;
         else if (_togetherSince == 0f) _togetherSince = now;
@@ -163,11 +171,49 @@ internal sealed class AntechamberSync
 
     private void Hold(PlayMakerFSM doors, bool hold)
     {
-        if (hold == _held || Wall(North) is not { } wall) return;
+        if (hold == _held || Wall(North) == null) return;
         _held = hold;
-        Fsms.Redirect(wall, WallShut, "enable", hold ? WallShut : "Delay on Open");
-        foreach (var (from, signal, normal, held) in Detours) Fsms.Redirect(doors, from, signal, hold ? held : normal);
     }
+
+    private const string Idle = "State 1";
+
+    /// <summary>
+    /// Beim ersten Mal zeigt die Kamerafahrt, wie sich der Weg zu Raum 46 öffnet. Danach ist die Wand wieder zu, bis alle da sind.
+    /// </summary>
+    private void ShutNorth()
+    {
+        if (Wall(North) is not { } wall || wall.ActiveStateName is WallShut or null or "") return;
+        Il2CppDG.Tweening.DOTween.Kill(wall.transform);
+        wall.Fsm.SetState(WallShut);
+        wall.transform.localPosition = _northShut;
+        _log.Detail("Nordwand nach der Kamerafahrt wieder geschlossen.");
+    }
+
+    /// <summary>Legt der andere einen Hebel um, sehen beide, welche Wand sich öffnet. Mitten in einer Auswahl oder einem Rätsel wartet die Szene.</summary>
+    private void PlayScenes(PlayMakerFSM doors, float now)
+    {
+        for (var i = 0; i < Sides.Length; i++)
+        {
+            if (_scenes[i] == 0f) continue;
+            var flag = doors.FsmVariables.GetFsmBool(Sides[i].Variable);
+            if (flag.Value || now > _scenes[i] || _phase == Phase.Sealed || _dayEnd.IsResting)
+            {
+                flag.Value = _known[i];
+                Levers(doors, i, _known[i]);
+                _scenes[i] = 0f;
+                continue;
+            }
+            if (doors.ActiveStateName != Idle || !CanWatch()) continue;
+            _scenes[i] = 0f;
+            _quietUntil = now + 1f;
+            doors.SendEvent("FACE " + Sides[i].Name.ToUpperInvariant());
+            _log.Detail($"Kamerafahrt zur Antechamber ({Sides[i].Name}).");
+            return;
+        }
+    }
+
+    private bool CanWatch() => !_players.IsFrozen && !_players.Local.IsAtPuzzle && !_players.IsBeingCarried && !RoomBuilder.IsDraftOpen && RoomBuilder.IsPlanIdle
+        && !_dayEnd.IsClosing && _players.Local.Camera is { isActiveAndEnabled: true };
 
     private void OpenWay(PlayMakerFSM doors, Phase phase)
     {
@@ -302,8 +348,14 @@ internal sealed class AntechamberSync
                 {
                     var open = (data[7] & 1 << i) != 0;
                     if ((data[6] & 1 << i) == 0 || _known[i] == open || _phase == Phase.Sealed) continue;
-                    _known[i] = doors.FsmVariables.GetFsmBool(Sides[i].Variable).Value = open;
-                    Levers(doors, i, open);
+                    _known[i] = open;
+                    if (open && !_dayEnd.IsResting) _scenes[i] = Time.realtimeSinceStartup + SceneWait;
+                    else
+                    {
+                        _scenes[i] = 0f;
+                        doors.FsmVariables.GetFsmBool(Sides[i].Variable).Value = open;
+                        Levers(doors, i, open);
+                    }
                     if (i == North && _held) AnnounceUnlock(open);
                     else _chat.Add($"{_session.PeerName} {(open ? "opened" : "closed")} the {Sides[i].Name} door of the Antechamber.", 10f);
                 }

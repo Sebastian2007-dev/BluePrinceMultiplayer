@@ -66,7 +66,7 @@ internal sealed class RoomSync
 
     /// <summary>Hinweis für den Spieler, wenn die Häuser nicht mehr übereinstimmen.</summary>
     /// <summary>Kurzer Hinweis, etwa nach einer abgebrochenen Raumauswahl.</summary>
-    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster. Your draft was closed." : "";
+    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} was faster. Your draft was closed." : Time.realtimeSinceStartup < _takenUntil ? _taken : "";
     /// <summary>Der Mitspieler wählt gerade einen Raum aus.</summary>
     public bool PeerIsDrafting => _peerDraft != 0;
     /// <summary>Feld, für das der Mitspieler gerade wählt, sonst 0.</summary>
@@ -200,6 +200,30 @@ internal sealed class RoomSync
 
     /// <summary>Karten, die der Mitspieler vor sich hat, zieht hier niemand.</summary>
     public void SetPeerOffer(DraftOffer offer) => _peerOffer = offer;
+
+    private string _lockedFor = "";
+    private float _takenUntil;
+    private string _taken = "";
+
+    /// <summary>Hat der Mitspieler inzwischen einen Raum genommen, den es nur einmal gibt, lässt sich die eigene Karte davon nicht mehr wählen.</summary>
+    private void LockTakenCards(float now)
+    {
+        var offer = RoomBuilder.IsDraftOpen && _queue.Count > 0 ? RoomBuilder.ReadOffer() : null;
+        var cards = offer == null ? "" : string.Join("|", System.Linq.Enumerable.Select(offer.Cards, card => card.Room));
+        if (cards != _lockedFor)
+        {
+            RoomBuilder.UnlockCards(); // zu, oder neu gezogen
+            _lockedFor = cards;
+        }
+        if (offer == null) return;
+        foreach (var (room, _) in _queue)
+        {
+            if (Array.FindIndex(offer.Cards, card => card.Room == room.Room) < 0 || !_pool.IsUnique(room.Room) || RoomBuilder.LockCard(room.Room) == 0) continue;
+            _taken = $"{_session.PeerName} just built the {room.Room}. Pick another card.";
+            _takenUntil = now + NoticeSeconds;
+            _log.Detail($"Karte gesperrt: {room.Room} hat der Mitspieler eben gebaut.");
+        }
+    }
 
     private void HoldPeerCards()
     {
@@ -389,6 +413,7 @@ internal sealed class RoomSync
         FreeOrphanedDoor(now);
         SweepDoors(now);
         HoldPeerCards();
+        LockTakenCards(now);
         UpdateOuter();
         if (_building != null && now > _buildDeadline)
         {
@@ -564,7 +589,11 @@ internal sealed class RoomSync
     /// <summary>Schickt einen Raum, als hätte ihn der Mitspieler gezogen. Im Solo-Modus kommt er hier wieder an.</summary>
     public void SendTest(RoomPlacement room) => SendRoom(room);
 
-    public void LogPool() => _log.Detail($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
+    public void LogPool(int draws)
+    {
+        _pool.CountDown(draws);
+        _log.Detail($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
+    }
 
     /// <summary>Tut so, als würde der Mitspieler gerade für dieses Feld auswählen.</summary>
     public void TestPeerDraft(int tile)

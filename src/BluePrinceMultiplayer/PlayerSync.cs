@@ -52,6 +52,10 @@ internal sealed class PlayerSync
     /// <summary>Tagesende der Spieler.</summary>
     public DayEnd DayEnd { private get; set; }
 
+    /// <summary>Sitzt der Spieler im Boot oder schiebt er die Lore? Dann bewegt er sich, obwohl das Spiel ihn festhält.</summary>
+    public Func<bool> IsCarried { private get; set; }
+    public bool IsBeingCarried => IsCarried?.Invoke() == true;
+
     private bool PeerIsGone => DayEnd?.PeerIsDone == true;
 
     /// <summary>Was der Mitspieler gerade tut.</summary>
@@ -139,7 +143,7 @@ internal sealed class PlayerSync
         {
             // Am Tagesende fährt das Spiel die Kamera durch die Gegend und als Zuschauer hängt sie am Mitspieler. Die Figur bleibt stehen.
             // Vor Computern, Rätseln und dem Teleskop schwebt die Kamera über dem Tisch, der Spieler steht noch davor.
-            var away = _placed && (_player.IsAtPuzzle || _player.IsFrozen && Vector3.Distance(_player.Feet, _ownFeet) < FrozenRange);
+            var away = _placed && !IsBeingCarried && (_player.IsAtPuzzle || _player.IsFrozen && Vector3.Distance(_player.Feet, _ownFeet) < FrozenRange);
             if (RoomBuilder.IsDayRunning && DayEnd?.IsResting != true && !away)
             {
                 _ownFeet = _player.Feet;

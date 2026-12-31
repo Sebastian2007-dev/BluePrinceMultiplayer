@@ -30,7 +30,9 @@ internal sealed class Pool
 
     public void Hold(HashSet<string> rooms)
     {
-        if (_held.SetEquals(rooms) || Helper == null) return;
+        if (Helper == null) return;
+        Renew();
+        if (_held.SetEquals(rooms)) return;
         foreach (var name in new List<string>(_held))
         {
             if (rooms.Contains(name)) continue;
@@ -43,8 +45,25 @@ internal sealed class Pool
             if (_held.Contains(name)) continue;
             var engine = RoomBuilder.FindEngine(_helper, name);
             if (engine == null) continue;
-            _helper.IgnoreRoom(engine);
+            _helper.IgnoreRoomFor(engine, Rounds);
             _held.Add(name);
+        }
+    }
+
+    private const int Rounds = 1000;
+
+    /// <summary>Das Spiel zählt die Sperre mit jeder eigenen Ziehung herunter. Wählt der andere lange, liefe sie ab und der Raum käme doppelt.</summary>
+    private void Renew()
+    {
+        if (_held.Count == 0 || _helper._ignoredRooms is not { } ignored) return;
+        foreach (var name in _held)
+        {
+            var engine = RoomBuilder.FindEngine(_helper, name);
+            if (engine == null) continue;
+            var there = false;
+            for (var i = 0; i < ignored.Count && !there; i++)
+                there = ignored[i] is { } entry && entry.TargetRoom != null && entry.TargetRoom.Pointer == engine.Pointer && entry.IgnoreRounds > 1;
+            if (!there) _helper.IgnoreRoomFor(engine, Rounds);
         }
     }
 
@@ -73,6 +92,12 @@ internal sealed class Pool
         var all = new HashSet<string>();
         foreach (var fsm in Helper.RoomSources.GetComponentsInChildren<PlayMakerFSM>(true)) all.Add(fsm.name);
         return all;
+    }
+
+    /// <summary>Zählt die Sperren herunter wie das Spiel nach so vielen Ziehungen.</summary>
+    public void CountDown(int draws)
+    {
+        while (draws-- > 0) Helper.StepIgnoreCount();
     }
 
     public string Describe()

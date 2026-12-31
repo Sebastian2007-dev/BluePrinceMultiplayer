@@ -95,8 +95,19 @@ internal sealed class LocalPlayer
             best = hit.distance;
             ground = hit.point;
             GroundName = hit.transform.name;
+            if (GroundName == SunkenFloor && VisibleFloor(hit.transform) is { } visible) ground.y = Mathf.Max(ground.y, visible);
         }
         return best < float.MaxValue;
+    }
+
+    private const string SunkenFloor = "Sanctum Collider", SunkenFloorMesh = "_STATIC/LAYER 7/Floor";
+    private Renderer _sunkenFloor;
+
+    /// <summary>Im Inner Sanctum läuft man im Spiel gut 25 cm unter dem sichtbaren Boden. Allein fällt das nicht auf, eine Figur stünde bis über die Knöchel darin.</summary>
+    private float? VisibleFloor(Transform collider)
+    {
+        if (_sunkenFloor == null) _sunkenFloor = collider.parent?.parent?.Find(SunkenFloorMesh)?.GetComponent<Renderer>();
+        return _sunkenFloor == null ? null : _sunkenFloor.bounds.max.y;
     }
 
     private bool Search()

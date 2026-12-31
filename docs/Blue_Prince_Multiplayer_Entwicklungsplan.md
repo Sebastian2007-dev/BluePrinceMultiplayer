@@ -153,7 +153,7 @@ Raumvorrat, Fortschritt und Interaktionen, geprüft mit 0.4.0 (30.12.2026) auf e
 
 | Thema | Befund |
 |---|---|
-| Raumvorrat | `RoomDraftHelper.IgnoreRoom` hält die Karten des anderen zurück. Mit 160 gesperrten Räumen kamen nur die übrigen. Die erste Auswahl an Tag 1 ist fest vorgegeben und ignoriert das. Gebaute Räume nimmt das Spiel in beiden Häusern selbst heraus |
+| Raumvorrat | `RoomDraftHelper.IgnoreRoomFor` hält die Karten des anderen zurück. Das Spiel zählt die Sperre mit jeder Ziehung herunter (`StepIgnoreCount`), deshalb wird sie laufend erneuert. Mit 160 gesperrten Räumen kamen nur die übrigen. Die erste Auswahl an Tag 1 ist fest vorgegeben und ignoriert das. Gebaute Räume nimmt das Spiel in beiden Häusern selbst heraus |
 | Zusage | Der Gast fragt beim Host für jedes Feld an und kann währenddessen schon wählen. Bei einer Absage schließt die Auswahl, ebenso wenn eine einmalige Karte inzwischen verbaut ist |
 | Außenraum | Zustand `State 10` der FSM `Standalone Door Code` stellt ihn auf. Der Raumname muss genau stimmen, auch in der Schreibweise |
 | Fortschritt | 543 Variablen von `Global Persitent Manager`, alle 0,5 s verglichen. Ein Fund des Gasts war nach Speichern und Tageswechsel beim Host noch da. Bei gleichzeitigen Änderungen zählt der Host Zahlen zusammen |
@@ -744,7 +744,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Antechamber und Schluss gemeinsam (0.14.0): alle vier Seiten abgeglichen, Raum 46 beim ersten Mal nur zusammen, Schlussfilm für beide.
 - [x] Version 0.14.0 mit zwei Spielern testen.
 - [x] Fehler aus dem Test behoben (0.14.1): geschlossene Türen, abgebrochene Raumauswahl, doppeltes Allowance Token, Essen ab Reihe 8, Aufzug der Foundation, Zettel zum Experiment, Vorschau auf den Außenraum, Karte am Tagesende, Streicheln am Gatter.
-- [ ] Version 0.14.1 mit zwei Spielern testen.
+- [x] Version 0.14.1 mit zwei Spielern testen.
+- [x] Boot zu zweit, Lore, Schiebeblöcke, Zahnradbrücke, Aufzüge, Casino und Alarm abgleichen; einmalige Räume nicht mehr doppelt; Kitchen für jeden einzeln; Kamerafahrt zur Antechamber für beide; Füße im Inner Sanctum (0.15.0, auf einem Rechner geprüft).
+- [ ] Version 0.15.0 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
@@ -756,7 +758,7 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Gegenstände, Truhen und Türschlösser abgleichen (auf einem Rechner geprüft).
 - [ ] Gemeinsamen Tag mit zwei Spielern testen (Anleitung: `Verbindungstest.md`).
 - [x] Fortschritt des Gasts zum Host übertragen, Rätsel und Interaktionen abgleichen (auf einem Rechner geprüft).
-- [ ] Trading Post, Werkbank, Spielautomaten und Listen im Spielstand abgleichen.
+- [ ] Listen im Spielstand abgleichen. Trading Post und Werkbank bleiben persönlich, sie hängen am eigenen Inventar.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.
 - [ ] Anschließend Protokoll- und State-Modell ausarbeiten, bevor Gameplay-Code großflächig erweitert wird.
 

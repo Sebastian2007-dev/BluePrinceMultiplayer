@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.14.1";
+    public const string Version = "0.15.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -57,6 +57,10 @@ public sealed class Mod : MelonMod
     private RaritySync _rarity;
     private ScreenShare _screens;
     private AntechamberSync _antechamber;
+    private Movers _movers;
+    private BoatSync _boats;
+    private CasinoSync _casino;
+    private Elevators _elevators;
 #if DEV
     private DevCommands _commands;
     private AvatarDemo _demo;
@@ -101,6 +105,12 @@ public sealed class Mod : MelonMod
         _fortune = new FortuneSync(_session, _rooms, _day, _sync, LoggerInstance);
         _rarity = new RaritySync(_session, _rooms, _day, LoggerInstance);
         _cats = new CatSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
+        _movers = new Movers(_session, _rooms, _day, _sync, LoggerInstance);
+        _boats = new BoatSync(_session, _day, _sync, _dayEnd, LoggerInstance);
+        _casino = new CasinoSync(_session, _rooms, _day, LoggerInstance);
+        _elevators = new Elevators(_session, _rooms, _day, _sync, LoggerInstance);
+        _world.StandsOn = place => _sync.Player != null && Movers.Stands(_sync.OwnPosition, place);
+        _sync.IsCarried = () => _boats.IsRiding || _movers.IsMoving;
         _antechamber = new AntechamberSync(_session, _rooms, _day, _sync, _dayEnd, _chat, LoggerInstance);
         _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
@@ -153,6 +163,10 @@ public sealed class Mod : MelonMod
         _rarity.SceneLoaded(sceneName == EstateScene);
         _cats.SceneLoaded(sceneName == EstateScene);
         _antechamber.SceneLoaded(sceneName == EstateScene);
+        _movers.SceneLoaded(sceneName == EstateScene);
+        _boats.SceneLoaded(sceneName == EstateScene);
+        _casino.SceneLoaded(sceneName == EstateScene);
+        _elevators.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
@@ -195,6 +209,10 @@ public sealed class Mod : MelonMod
         _rarity.Update();
         _cats.Update();
         _antechamber.Update();
+        _movers.Update();
+        _boats.Update();
+        _casino.Update();
+        _elevators.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
@@ -254,7 +272,7 @@ public sealed class Mod : MelonMod
             case "auswahlpeer": _drafts.LogOffer(); return true;
             case "verfolge": WorldSync.Trace = args.Length == 0 ? null : new(string.Join("|", args)); return true;
             case "halte": _rooms.TestHold(args); return true;
-            case "vorrat": _rooms.LogPool(); return true;
+            case "vorrat": _rooms.LogPool(args.Length > 0 ? int.Parse(args[0]) : 0); return true;
             case "interaktionen": _world.LogChains(); return true;
             case "mitspieler" when args.Length == 3: _sync.TestPeer(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])); return true;
             case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
@@ -295,6 +313,10 @@ public sealed class Mod : MelonMod
             case "wasser": _water.LogState(args); return true;
             case "position": _sync.LogPosition(); return true;
             case "selten": _rarity.LogState(args); return true;
+            case "boot": if (args.Length == 3) BoatSync.SecondSeat = new Vector3(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])); _boats.LogState(); return true;
+            case "casino": _casino.LogState(); return true;
+            case "aufzug": _elevators.LogState(); return true;
+            case "schieber": _movers.LogState(); return true;
             case "katze": _cats.LogState(); return true;
             case "vorzimmer": _antechamber.LogState(args.Length > 0); return true;
             case "experiment": _experiments.LogState(); return true;
@@ -322,6 +344,7 @@ public sealed class Mod : MelonMod
 #if DEV
         _demo.LateUpdate();
 #endif
+        _boats.LateUpdate();
         _sync.LateUpdate();
         _dayEnd.LateUpdate();
         _map.Update();
@@ -352,6 +375,13 @@ public sealed class Mod : MelonMod
     private GameObject _view;
 #endif
 
+    private string FirstNotice()
+    {
+        foreach (var notice in new[] { _rooms.Notice, _boats.Notice, _movers.Notice, _casino.Notice })
+            if (notice.Length > 0) return notice;
+        return _intro.Notice;
+    }
+
     private void DrawEstate()
     {
 #if DEV
@@ -360,7 +390,7 @@ public sealed class Mod : MelonMod
         _demo.Draw();
 #endif
         if (_day.IsWaiting) DrawWaiting(_day.Notice);
-        _chat.Follow(_day.IsWaiting ? "" : _day.Notice, _rooms.Notice.Length > 0 ? _rooms.Notice : _intro.Notice);
+        _chat.Follow(_day.IsWaiting ? "" : _day.Notice, FirstNotice());
         _dayEnd.Draw();
         if (!_trade.IsOpen && !_map.IsOpen && !_day.IsWaiting)
         {

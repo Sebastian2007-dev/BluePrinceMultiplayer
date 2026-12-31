@@ -64,7 +64,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Tauschen | nur wenn eingestellt: Beide stehen höchstens 4 m auseinander, gegebenenfalls im richtigen Raum. Den anderen ansehen, bis der Zeiger zur Hand wird und „Trade“ unter dem Namen steht, dann anklicken: Es öffnet sich ein Zettel wie an der Garderobe. Dort wählt man den Gegenstand; der andere klickt seinerseits auf die Figur und nimmt an oder lehnt ab. Escape oder das Exit-Schild schließt den Zettel. Ein Angebot gilt eine Minute. Der Gegenstand ist danach nur beim anderen |
 | Gemeinsames Inventar | nur wenn eingestellt: Was einer aufhebt, haben beide; was einer verbraucht, ist bei beiden weg. Getrennt bleiben Sanctum Keys, Key 46, Upgrade Disks, Microchips, Stoppuhr und Cursed Effigy |
 | Gemeinsame Schlüssel, Edelsteine und Gold | nur wenn eingestellt: Oben rechts stehen bei beiden dieselben Zahlen. Findet, kauft oder verbraucht einer etwas, ändert sich die Zahl gleich darauf auch beim anderen, genau einmal |
-| Läden | Commissary, Kitchen, Showroom, Armory und Locksmith bieten beiden dasselbe an. Was einer kauft, ist auch beim anderen ausverkauft, sogar wenn er gerade im selben Laden steht. Dort steht dann teils „Owned“, obwohl es der andere hat |
+| Läden | Commissary, Kitchen, Showroom, Armory und Locksmith bieten beiden dasselbe an. In der Kitchen kauft jeder für sich, in den anderen Läden gilt: Was einer kauft, ist auch beim anderen ausverkauft, sogar wenn er gerade im selben Laden steht. Dort steht dann teils „Owned“, obwohl es der andere hat |
 | Chat | Host und Mitspieler haben verschiedene Farben, auch über den Figuren. Nachrichten kommen beim anderen an, auch bei offener Karte und beim Draften. Beim Tippen bewegen sich weder die eigene Figur noch der Blick |
 | Handlungen | die Figur überlegt beim Draften mit der Hand am Kinn, hält beim Öffnen der Karte einen Bauplan, läuft an Computer und Teleskop heran, tippt dort oder schaut hindurch, streichelt Tiere, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer genau an der Grabstelle, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, sieht ihn schon auf der Karte und bekommt ihn danach |
@@ -92,12 +92,19 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Observatory | jedes Sternbild wirkt nur einmal am Tag, gleich wer es anklickt |
 | Drafting Studio | hat einer einen Raum gewählt, kann der andere nicht mehr wählen; der Raum kommt bei beiden in den Vorrat |
 | Dining Room | erreicht einer Reihe 8, steht das Essen für beide bereit, und jeder kann es essen |
-| Foundation | lässt einer den Aufzug herunter, steht er bei beiden unten |
+| Foundation | lässt einer den Aufzug herunter, steht er bei beiden unten. Stehen beide darin, fahren beide mit. Sonst folgt der Aufzug beim anderen, sobald der weit genug weg ist |
+| Boiler Room | der Aufzug fährt bei beiden, und wer darin steht, fährt mit |
+| Lore und Schiebeblöcke | schiebt einer die Lore oder einen Block im Basement, bewegt er sich beim anderen mit. Solange er schiebt, kann der andere ihn nicht greifen |
+| Gear Room | die Brücke steht bei beiden gleich. Steht jemand darauf, lässt sie sich nicht drehen („… is standing on the bridge“) |
+| Boot | steigt einer ein, während der andere in der Nähe ist, wartet das Boot bis zu 20 Sekunden auf ihn. Danach fahren beide zusammen. Fährt einer allein, sieht der andere das Boot fahren. Wer am leeren Steg etwa 6 Sekunden wartet, bekommt es zurück |
+| Casino | an jedem Automaten und am Roulette spielt immer nur einer, der andere sieht Hebel, Walzen und Rad. Die Drehungen am Roulette zählen zusammen, gewonnen wird nur beim Spielenden |
+| Closed Exhibit | löst einer den Alarm aus, fällt das Gitter bei beiden |
+| Einmalige Räume | hat der andere die Karte vor sich, wird sie einem nicht angeboten. Baut er einen Raum, der gerade auch vor einem liegt, lässt sich diese Karte nicht mehr wählen („… just built the …“) |
 | Experiment | der grüne Zettel hängt bei beiden am Hausplan, gleich wer es startet |
 | Außenraum | zieht einer den Raum draußen, liegt die Karte, auf die er zeigt, beim anderen im gestrichelten Feld auf dem Hausplan |
 | Beide draften | wird einer fertig, bleibt die Raumauswahl des anderen offen, auch wenn beide denselben Raum vor sich haben. Der Raum des Schnelleren erscheint, sobald der andere gewählt hat |
 | Vestibule | solange jemand darin steht, schließen die Türen nicht neu |
-| Antechamber | jeder Hebel öffnet oder schließt seine Seite für beide, im Chat steht, welche |
+| Antechamber | jeder Hebel öffnet oder schließt seine Seite für beide, im Chat steht, welche. Öffnet sich eine Seite, sehen beide die Kamerafahrt; wer gerade einen Raum auswählt oder an einem Rätsel sitzt, sieht sie danach |
 | Raum 46, erstes Mal | der Hebel (Throne Room oder Inner Sanctum) schaltet die Tür nur frei. Sie öffnet sich erst, wenn beide in der Antechamber stehen. Dabei schließen sich die anderen Türen, und wer doch hinausgerät, steht gleich wieder im Raum. Dass sie freigeschaltet ist, steht im Chat. Wartet einer schon dort, steht das bei beiden oben in der Mitte |
 | Raum 46 und Zuschauen | wer für heute fertig ist und zuschaut, muss nicht in der Antechamber sein: Dann genügt es, wenn der andere dort steht |
 | Schluss | öffnet einer die Tür mit der 46, sehen beide den Schlussfilm, auch wer nur zuschaut. Jeder kann ihn für sich überspringen. Danach endet der Tag bei beiden wie gewohnt |
@@ -115,8 +122,9 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
-- In der Foundation fährt jeder für sich mit dem Aufzug.
-- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten und Boot.
+- Steht einer in der Foundation, aber nicht im Aufzug, folgt der Aufzug bei ihm erst, wenn er sich entfernt.
+- Ziehen beide im selben Augenblick denselben einmaligen Raum und wählen ihn auch gleichzeitig, kann er doppelt gebaut werden.
+- Tauschangebote im Trading Post und die Werkbank richten sich nach dem eigenen Inventar, jeder nutzt sie für sich.
 - Bricht die Verbindung ab, nachdem der Hebel zu Raum 46 gezogen wurde, öffnet sich die Tür nach 10 Sekunden für jeden allein.
 - Im Dare Mode schließen sich die anderen Türen der Antechamber nicht, weil die Tür zu Raum 46 dort verschlossen bleiben kann.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.

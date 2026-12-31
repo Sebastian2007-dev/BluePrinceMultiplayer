@@ -23,6 +23,7 @@ internal sealed class WorldSync
 {
     private const byte Kind = 61;
     private const string ClickEvent = "click";
+    private const string PunchingBag = "Punching Bag", LiftButtons = "Buttons Code"; // die Knöpfe im Aufzug des Boiler Rooms schaltet das Spiel erst ein, wenn jemand darin steht
     private const string TreasureSpot = "Dig Trigger";
     private const float RetryInterval = 0.5f;
     private const float ContentSeconds = 8f;
@@ -32,8 +33,8 @@ internal sealed class WorldSync
 
     // Eigene Abgleiche (Türen, Gegenstände), reine Ansichten, Läden und alles, was nur eine Person tun kann.
     private static readonly Regex SkippedNames = new(
-        @"(^| )(doc|pic|frame)$|^Door Code$|^Standalone Door Code|EXITCLICK|Exit|EXIT|MEMO|Tent Blue|First Collider|STAIRS SKIP|End Game|Boat|Pet trigger|View$|clickright|^Click .*Collider$|Showroom" +
-        @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - |Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
+        @"(^| )(doc|pic|frame)$|^Door Code$|^Standalone Door Code|EXITCLICK|Exit|EXIT|MEMO|Tent Blue|First Collider|STAIRS SKIP|End Game|Boat|Pet trigger|View$|clickright|^Click .+ Collider$|Showroom" +
+        @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - .*(Dish|Lights)|Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
         RegexOptions.IgnoreCase);
     // Dasselbe für alles, was unter einem solchen Objekt hängt: Kartenleser an Türen, Klingel und Zettel, Trophäen.
     private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
@@ -75,6 +76,9 @@ internal sealed class WorldSync
         public PlayMakerFSM Fsm;
         public List<(FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> Transitions; // während des Abspielens abgehängt
         public List<FsmStateAction> Muted;
+        public float Since = Time.realtimeSinceStartup;
+        public bool Late; // das Objekt war ausgeblendet, als der andere es bediente
+        public List<(FsmFloat Duration, float Value)> Hurried;
     }
 
     private static WorldSync _active;
@@ -107,6 +111,9 @@ internal sealed class WorldSync
     /// <summary>Läuft bei jedem Zustand, den eine Tür beginnt.</summary>
     public Action<Fsm, FsmState> DoorRolls { private get; set; }
 
+    private const float LateAfter = 2f, CatchUpGap = 0.12f;
+    private readonly Dictionary<IntPtr, float> _caughtUp = new();
+    private bool _catching;
     private const float OperateSeconds = 4f;
     private readonly Dictionary<IntPtr, float> _clicked = new(); // selbst angeklickt, bis wann beobachtet
 
@@ -140,6 +147,7 @@ internal sealed class WorldSync
         _clicked.Clear();
         _localized.Clear(); // mit der Szene verschwunden
         _driven.Clear();
+        _caughtUp.Clear();
         Watched.Clear();
     }
 
@@ -202,7 +210,7 @@ internal sealed class WorldSync
         }
         if (_replaying || _driven.Count > 0) Drive(fsm, state);
         var transition = fsm.LastTransition;
-        if (transition == null || transition.EventName != ClickEvent || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
+        if (transition == null || transition.EventName != ClickEvent && !(transition.EventName == "Press A" && fsm.GameObject?.name.Contains(PunchingBag) == true) || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
         if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
         _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;
@@ -447,8 +455,9 @@ internal sealed class WorldSync
         var now = Time.realtimeSinceStartup;
         if (_localized.Count > 0 && now > _localizedUntil) RestoreSounds();
         if (_pending.Count == 0 || now < _nextRetry) return;
-        _nextRetry = now + RetryInterval;
+        _catching = false;
         foreach (var chain in _pending.ToArray()) Play(chain);
+        _nextRetry = now + (_catching ? CatchUpGap : RetryInterval);
     }
 
     // ---- Abspielen
@@ -470,6 +479,7 @@ internal sealed class WorldSync
         }
         // Die Stelle der Schatzkarte erscheint nur bei dem, der die Karte hat.
         if (chain.Fsm.gameObject.name == TreasureSpot && !chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
+        if (chain.Fsm.gameObject.name == LiftButtons && !chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
         if (!chain.Fsm.gameObject.activeInHierarchy || !chain.Fsm.enabled || string.IsNullOrEmpty(chain.Fsm.ActiveStateName)) return;
         var pointer = chain.Fsm.Fsm.Pointer;
         if (_recording.ContainsKey(pointer))
@@ -478,7 +488,15 @@ internal sealed class WorldSync
             return;
         }
 
-        if (chain.Transitions == null && chain.Sent < chain.States.Count) Hold(chain, pointer);
+        if (chain.Transitions == null && chain.Sent < chain.States.Count)
+        {
+            var now = Time.realtimeSinceStartup;
+            chain.Late = now - chain.Since > LateAfter;
+            // Nachgeholte Drehungen bauen aufeinander auf: eine nach der anderen, nicht alle im selben Moment.
+            if (chain.Late && _caughtUp.TryGetValue(pointer, out var before) && now - before < CatchUpGap) { _catching = true; return; }
+            if (chain.Late) _caughtUp[pointer] = now;
+            Hold(chain, pointer);
+        }
         if (chain.Sent < chain.States.Count) LocalizeSounds(chain.Fsm.transform);
         while (chain.Sent < chain.States.Count)
         {
@@ -553,6 +571,9 @@ internal sealed class WorldSync
         if (chain.Muted != null && chain.Fsm != null)
             foreach (var action in chain.Muted) action.Enabled = true;
         chain.Muted = null;
+        if (chain.Hurried != null)
+            foreach (var (duration, value) in chain.Hurried) duration.Value = value;
+        chain.Hurried = null;
     }
 
     /// <summary>Verbindung beendet: Kein Objekt darf gesperrt zurückbleiben.</summary>
@@ -634,16 +655,42 @@ internal sealed class WorldSync
                 foreach (var way in transition.Transitions) last |= way.EventName is ClickEvent or "hov";
         Resolve(state);
         if (last) return; // Wartezustand: Hier gehört die Maus wieder dem eigenen Spieler
-        var far = IsOutOfEarshot(chain.Fsm.transform.position);
+        if (chain.Late) Hurry(chain, state);
+        var far = chain.Late || IsOutOfEarshot(chain.Fsm.transform.position);
         var board = chain.Path.Contains(Board);
         foreach (var action in state.Actions)
         {
             if (action == null || !action.Enabled) continue;
-            if (!(board && IsSignal(action)) && !IsPumping(action, state.Fsm) && !(far && Sounds.IsMatch(action.GetIl2CppType().Name)) && !IsPersonal(action, state.Fsm)) continue;
+            if (!(board && IsSignal(action)) && !IsPumping(action, state.Fsm) && !(chain.Late && IsForBridge(action, state.Fsm)) && !(far && Sounds.IsMatch(action.GetIl2CppType().Name)) && (!IsPersonal(action, state.Fsm) || RidesAlong(chain, action))) continue;
             action.Enabled = false;
             chain.Muted.Add(action);
         }
     }
+
+    /// <summary>Steht der eigene Spieler auf einer Plattform an diesem Objekt?</summary>
+    public Func<Transform, bool> StandsOn { private get; set; }
+
+    /// <summary>Der Aufzug im Boiler Room hebt auch den Spieler. Das gilt für jeden, der darin steht.</summary>
+    private bool RidesAlong(Chain chain, FsmStateAction action) =>
+        chain.Fsm.gameObject.name == LiftButtons && action.TryCast<DotweenMoveTransformTo>() != null && StandsOn?.Invoke(chain.Fsm.transform.parent) == true;
+
+    /// <summary>Was längst geschehen ist, soll nicht noch einmal langsam ablaufen.</summary>
+    private static void Hurry(Chain chain, FsmState state)
+    {
+        foreach (var action in state.Actions)
+        {
+            var duration = action?.TryCast<DotweenRotateTransformTo>()?.duration ?? action?.TryCast<DotweenMoveTransformTo>()?.duration;
+            if (duration == null || duration.UseVariable || duration.Value <= HurrySeconds) continue;
+            (chain.Hurried ??= new()).Add((duration, duration.Value));
+            duration.Value = HurrySeconds;
+        }
+    }
+
+    private const float HurrySeconds = 0.03f;
+
+    /// <summary>Die Brücke im Gear Room steht beim Einblenden schon richtig, ihre Stellung gleicht Movers ab.</summary>
+    private static bool IsForBridge(FsmStateAction action, Fsm fsm) =>
+        action.TryCast<SendEvent>()?.eventTarget?.gameObject is { } target && fsm.GetOwnerDefaultTarget(target) is { } go && go != null && go.name == "GEARS";
 
     /// <summary>Viele Zustände holen ihr Ziel erst selbst in eine Variable. Vorab, damit die Prüfung es schon kennt.</summary>
     private static void Resolve(FsmState state)
@@ -682,6 +729,7 @@ internal sealed class WorldSync
             case nameof(setTextmeshProText): return IsPersonal(action.Cast<setTextmeshProText>().gameObject, fsm);
             case nameof(PmtSpawn): return action.Cast<PmtSpawn>().poolName?.Value == "Pickup"; // kommt über ItemSync
             case nameof(ActivateGameObject): return IsPersonal(action.Cast<ActivateGameObject>().gameObject, fsm);
+            case nameof(DotweenMoveTransformTo): return IsPersonal(action.Cast<DotweenMoveTransformTo>().gameObject, fsm);
             case nameof(ArrayListAdd): return IsPersonal(action.Cast<ArrayListAdd>().gameObject, fsm);
             case nameof(ArrayListRemove): return IsPersonal(action.Cast<ArrayListRemove>().gameObject, fsm);
             case nameof(SetProperty):
