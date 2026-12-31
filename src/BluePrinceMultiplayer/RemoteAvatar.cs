@@ -82,14 +82,14 @@ internal sealed class RemoteAvatar
     private const int BodyLayer = 0; // die Spielfigur stößt nicht an jede Ebene; Klicks prüft das Spiel nur auf Ebene 10
     private const float SqueezeDistance = 0.85f; // näher als dieser Anteil heißt ineinander, dann nicht festhalten
 
-    private const string EyeBone = Eye, Palm = "DEF-f_middle.01.R", LeftHand = "DEF-hand.L";
+    private const string EyeBone = Eye, Palm = "DEF-f_middle.01.R", Waist = "DEF-spine.001", LeftHand = "DEF-hand.L";
     private const float MaxStationDistance = 4.5f, Near = 0.45f, Hurry = 1.4f, TurnSpeed = 420f, LiftSpeed = 1.4f;
     private const float LowHead = 0.58f; // darunter geht die Figur beim Streicheln in die Hocke
     private const string Box = "Crate B";
 #if DEV
-    public static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f };
+    public static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f };
 #else
-    private static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f };
+    private static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f };
 #endif
     private const float BoxFrom = 0.12f, BoxWidth = 0.8f, MaxLift = 0.9f;
 #if DEV
@@ -110,6 +110,7 @@ internal sealed class RemoteAvatar
         public Motions.Act Act;
         public Vector3 Position;
         public float Yaw, Lift;
+        public float Lean; // so weit beugt sich der Oberkörper vor, in Grad
         public Vector3 Left, Right; // so weit müssen die Hände gegenüber der Bewegung verschoben werden
         public bool Begun, Leaves;
     }
@@ -242,7 +243,7 @@ internal sealed class RemoteAvatar
         _fadeFrom = new NQ[_moving.Length];
         foreach (var side in new[] { "DEF-hand.L", GrabHand }) _hands[side] = bones[Bone(side)];
         _hands[GrabHand + "/Mitte"] = bones[Bone(Palm)];
-        foreach (var name in new[] { Palm, "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone }) _hands[name] = bones[Bone(name)];
+        foreach (var name in new[] { Palm, "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone, Waist }) _hands[name] = bones[Bone(name)];
 
         var eyes = (positions[Bone(Eye)].Z - Sole) * scale;
         _baseScale = Mathf.Clamp(EyeLevel / eyes, 0.3f, 3f);
@@ -356,23 +357,37 @@ internal sealed class RemoteAvatar
         {
             // Vor dem Gatter im Kennel stehen bleiben und den Arm darüber strecken
             var back = KeepClear(station.Position, turn * Vector3.forward);
+            if (back > 0.05f)
+            {
+                if (act == Motions.Act.PetLow)
+                {
+                    // Hinter einer Wand hockt niemand, er greift von oben hinein
+                    station.Act = act = Motions.Act.Pet;
+                    reach = Sample(act, 0.5f, Palm);
+                    station.Right = Vector3.up * (height + 0.06f - reach.y);
+                    reach.y = 0f;
+                    station.Position = new Vector3(spot.Point.x, _real.y, spot.Point.z) - turn * reach;
+                    back = KeepClear(station.Position, turn * Vector3.forward);
+                }
+                station.Lean = Hold[6];
+            }
             station.Position -= turn * Vector3.forward * back;
             station.Right += turn * Vector3.forward * back;
         }
         return way.magnitude > MaxStationDistance ? null : station;
     }
 
-    private const float Belly = 0.32f, PetSearch = 1.2f;
+    private const float PetSearch = 1.2f;
 
     /// <summary>Wie weit die Figur zurücktreten muss, damit sie nicht in einem Zaun oder Möbel steht. Das Tier selbst zählt nicht.</summary>
     private float KeepClear(Vector3 place, Vector3 forward)
     {
         var back = 0f;
         foreach (var height in new[] { 0.35f, 0.6f })
-            foreach (var hit in Physics.RaycastAll(place - forward * PetSearch + Vector3.up * height, forward, PetSearch + Belly, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            foreach (var hit in Physics.RaycastAll(place - forward * PetSearch + Vector3.up * height, forward, PetSearch + Hold[7], Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 if (IsBody(hit.transform) || hit.transform.GetComponentInParent<CharacterController>() != null || Animals.IsMatch(PathOf(hit.transform))) continue;
-                back = Mathf.Max(back, PetSearch + Belly - hit.distance);
+                back = Mathf.Max(back, PetSearch + Hold[7] - hit.distance);
 #if DEV
                 _log.Detail($"Beim Streicheln im Weg: {PathOf(hit.transform)} in {hit.distance:0.00}");
 #endif
@@ -484,7 +499,14 @@ internal sealed class RemoteAvatar
         var weight = Mathf.SmoothStep(0f, 1f, _fade);
         if (_act is Motions.Act.Pet or Motions.Act.PetLow) weight = Mathf.SmoothStep(0f, 1f, Mathf.Min(_actTime, 1f - _actTime) / 0.13f);
         if (_station.Left != Vector3.zero) Reach("L", _station.Left * weight);
-        if (_station.Right != Vector3.zero) Reach("R", _station.Right * weight);
+        var shift = _station.Right * weight;
+        if (_station.Lean > 0f)
+        {
+            var goal = _hands[GrabHand].position + shift;
+            _hands[Waist].rotation = Quaternion.AngleAxis(_station.Lean * weight, _root.transform.right) * _hands[Waist].rotation;
+            shift = goal - _hands[GrabHand].position;
+        }
+        if (shift != Vector3.zero) Reach("R", shift);
     }
 
     private void Perform(Motions.Act act, Prop item = null)

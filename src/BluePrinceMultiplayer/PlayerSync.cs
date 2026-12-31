@@ -112,6 +112,7 @@ internal sealed class PlayerSync
 
 #if DEV
     public void LogAvatar() => _avatar?.LogMaterials();
+    public void LogPosition() => _log.Detail($"Position: {_player.Feet.ToString("0.00")} Boden {_player.GroundName} eingefroren {_player.IsFrozen}");
     public void LogSequence() => _log.Detail($"Figur vorhanden {_avatar != null}, Sequenz {_inSequence}, unsichtbar {_avatar?.Invisible}");
     public void TestGhost(string[] args) => _avatar?.TestGhost(args);
 

@@ -139,9 +139,15 @@ internal sealed class WaterSync
     }
 
 #if DEV
-    public void LogState()
+    public void LogState(string[] args)
     {
         if (Fsms.Find(Pump) is not { } pump || Fsms.Find(Persistent) is not { } saved) return;
+        if (args.Length == 2)
+        {
+            var (global, inRoom, inSave) = Places[int.Parse(args[0])];
+            var number = Placed(pump)?.FsmVariables.FindFsmInt(inRoom) ?? pump.FsmVariables.FindFsmInt(global) ?? saved.FsmVariables.FindFsmInt(inSave);
+            number.Value = int.Parse(args[1]);
+        }
         _log.Detail($"Wasser: {string.Join(" ", Read(pump, saved) ?? Array.Empty<int>())}, bekannt {string.Join(" ", _known ?? Array.Empty<int>())}, Verteiler {pump.ActiveStateName}, Pump Room {Placed(pump)?.ActiveStateName}");
         foreach (var name in new List<string>(Receivers) { "The Well", "Reservoir" })
             if (pump.FsmVariables.FindFsmGameObject(name)?.Value is { } go && go != null && go.GetComponent<PlayMakerFSM>() is { } fsm)

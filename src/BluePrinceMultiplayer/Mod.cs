@@ -284,7 +284,8 @@ public sealed class Mod : MelonMod
             case "chatauf": _chat.Open(); if (args.Length > 0) _chat.Type(args[0]); return true;
             case "raetsel": _puzzles.LogState(); return true;
             case "haus": if (args.Length == 2) _house.TestStar(args[0], args[1]); _house.LogState(); return true;
-            case "wasser": _water.LogState(); return true;
+            case "wasser": _water.LogState(args); return true;
+            case "position": _sync.LogPosition(); return true;
             case "katze": _cats.LogState(); return true;
             case "experiment": _experiments.LogState(); return true;
             case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
