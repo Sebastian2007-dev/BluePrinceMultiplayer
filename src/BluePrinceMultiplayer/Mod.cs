@@ -54,6 +54,7 @@ public sealed class Mod : MelonMod
     private WaterSync _water;
     private FortuneSync _fortune;
     private CatSync _cats;
+    private RaritySync _rarity;
     private ScreenShare _screens;
 #if DEV
     private DevCommands _commands;
@@ -97,6 +98,7 @@ public sealed class Mod : MelonMod
         _experiments = new ExperimentSync(_session, _rooms, _day, _chat, LoggerInstance);
         _water = new WaterSync(_session, _rooms, _day, _world, LoggerInstance);
         _fortune = new FortuneSync(_session, _rooms, _day, _sync, LoggerInstance);
+        _rarity = new RaritySync(_session, _rooms, _day, LoggerInstance);
         _cats = new CatSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
@@ -146,6 +148,7 @@ public sealed class Mod : MelonMod
         _experiments.SceneLoaded(sceneName == EstateScene);
         _water.SceneLoaded(sceneName == EstateScene);
         _fortune.SceneLoaded(sceneName == EstateScene);
+        _rarity.SceneLoaded(sceneName == EstateScene);
         _cats.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
@@ -186,6 +189,7 @@ public sealed class Mod : MelonMod
         _house.Update();
         _experiments.Update();
         _water.Update();
+        _rarity.Update();
         _cats.Update();
         _progress.Update();
         _world.Update();
@@ -286,6 +290,7 @@ public sealed class Mod : MelonMod
             case "haus": if (args.Length == 2) _house.TestStar(args[0], args[1]); _house.LogState(); return true;
             case "wasser": _water.LogState(args); return true;
             case "position": _sync.LogPosition(); return true;
+            case "selten": _rarity.LogState(args); return true;
             case "katze": _cats.LogState(); return true;
             case "experiment": _experiments.LogState(); return true;
             case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
