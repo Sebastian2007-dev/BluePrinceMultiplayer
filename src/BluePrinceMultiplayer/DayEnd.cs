@@ -97,7 +97,8 @@ internal sealed class DayEnd
         if (!_inEstate || _day.Day == 0) return;
         if (_held != null) StartResting();
         var now = Time.realtimeSinceStartup;
-        if (_goAt != 0f && now >= _goAt) GoToSleep();
+        if (_finishing && _own != Stage.Over) CloseMap(now);
+        if (_goAt != 0f && now >= _goAt && (!IsMapOpen || now > _goAt + CloseSeconds)) GoToSleep();
         if (IsResting && !_finishing) UpdateMap();
         if (now < _nextCheck) return;
         _nextCheck = now + CheckInterval;
@@ -211,6 +212,18 @@ internal sealed class DayEnd
         if (!_chat.IsTyping && now > _mapOpenUntil && GameInput.Down(MapButton)) Fsms.Find(MapMenu)?.SendEvent(MapOpens);
     }
 
+    private const string MapCloses = "disable";
+    private const float CloseSeconds = 3f;
+    private float _nextClose;
+
+    /// <summary>Hat ein Zuschauer beim Tagesende noch die Karte offen, liegt sie über der Frage, ob es weitergeht, und er kann nichts anklicken.</summary>
+    private void CloseMap(float now)
+    {
+        if (now < _nextClose || !IsMapOpen) return;
+        _nextClose = now + CheckInterval;
+        Fsms.Find(MapMenu)?.SendEvent(MapCloses);
+    }
+
     /// <summary>Der Gast speichert nicht, sein Spielstand ist eine Kopie. Die Frage am Ende des Tages sagt das auch.</summary>
     private void LabelForGuest()
     {
@@ -288,6 +301,14 @@ internal sealed class DayEnd
     {
         var found = Fsms.Find("Global Manager")?.FsmVariables.FindFsmGameObject(Dare)?.Value;
         return found == null ? null : found.GetComponent<PlayMakerFSM>();
+    }
+
+    /// <summary>Der Schluss des Spiels beginnt, auch für Zuschauer. Er beendet den Tag selbst.</summary>
+    public void StartEnding()
+    {
+        _finishing = true;
+        _goAt = 0f;
+        StopWatching();
     }
 
     // ---- Zuschauen
@@ -416,7 +437,7 @@ internal sealed class DayEnd
         var stage = (Stage)data[5];
         _peerSteps = Math.Max(0, BitConverter.ToInt32(data, 6));
         if (stage == _peer) return;
-        if (_peer == Stage.Awake && _own == Stage.Awake) _chat.Add($"{_session.PeerName} has called it a day{(stage == Stage.Resting ? " and is watching you" : "")}.", 10f);
+        if (_peer == Stage.Awake && _own == Stage.Awake && !_finishing) _chat.Add($"{_session.PeerName} has called it a day{(stage == Stage.Resting ? " and is watching you" : "")}.", 10f);
         _peer = stage;
         _log.Detail($"Tagesende des Mitspielers: {stage}");
     }

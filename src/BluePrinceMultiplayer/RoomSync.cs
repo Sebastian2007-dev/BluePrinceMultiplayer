@@ -41,6 +41,7 @@ internal sealed class RoomSync
     private Vector2? _buildingDoor;
     private float _buildDeadline, _nextBuild, _nextDoors, _nextSweep, _stuckSince, _noticeUntil;
     private bool _allBlocked;
+    private int _repairs;
     private float _settledAt; // bis dahin richtet sich der letzte Raum des Mitspielers noch ein
     private const float SettleSeconds = 6f;
     private int _granted, _denied; // Antwort des Hosts auf die eigene Auswahl (nur Gast)
@@ -75,6 +76,10 @@ internal sealed class RoomSync
     {
         get { foreach (var (room, _) in _queue) if (!_rooms.ContainsKey(room.Tile)) yield return room; }
     }
+
+    /// <summary>Raum-Objekt des Außenraums, den der Mitspieler gewählt hat und der hier noch nicht steht. Sonst null.</summary>
+    public string PendingOuter => _outer?.Engine;
+    public bool PeerDraftsOuter => _peerDraft == RoomBuilder.OuterTile;
 
     public RoomSync(SteamSession session, DaySync daySync, MelonLogger.Instance log)
     {
@@ -394,7 +399,7 @@ internal sealed class RoomSync
         _nextBuild = now + QueueInterval;
 
         // Während der eigenen Raumauswahl warten die Räume des Mitspielers.
-        if (!RoomBuilder.IsReady || _doors.IsClickPending()) return;
+        if (!RoomBuilder.IsReady || _doors.IsClickPending() || _doors.IsAnyWaiting()) return;
         var (room, door) = _queue.Dequeue();
         if (_rooms.TryGetValue(room.Tile, out var own))
         {
@@ -405,6 +410,8 @@ internal sealed class RoomSync
         _building = room;
         _buildingDoor = door;
         _buildDeadline = now + BuildTimeout;
+        _doors.Block(room.Tile, true); // sofort: Ein Klick im selben Moment ginge verloren
+        _allBlocked = true;
         string error;
         try { error = RoomBuilder.Build(room); }
         catch (Exception e) { error = e.ToString(); }
@@ -448,13 +455,8 @@ internal sealed class RoomSync
         // Der Gast verliert auf Antwort des Hosts, der Host nur ein Feld, das er im selben Moment schon vergeben hat.
         var lost = tile != 0 && _session.IsLinked && (_session.IsRunningAsGuest ? _denied == tile : _peerDraft == tile);
         lost |= tile == RoomBuilder.OuterTile && _outer != null;
-        var offer = _queue.Count == 0 ? null : RoomBuilder.ReadOffer();
-        foreach (var (room, _) in _queue)
-        {
-            lost |= room.Tile == tile;
-            if (offer == null) continue;
-            foreach (var card in offer.Cards) lost |= card.Room == room.Room && _pool.IsUnique(room.Room); // diese Karte ist jetzt weg
-        }
+        // Hat er sich denselben Raum für ein anderes Feld geholt, bleibt die Auswahl offen: Wer schon wählt, wählt zu Ende.
+        foreach (var (room, _) in _queue) lost |= room.Tile == tile;
         if (!lost)
         {
             // Auswahl offen, aber das Spiel wartet auf keine Wahl mehr oder das Feld ist längst bebaut.
@@ -532,7 +534,7 @@ internal sealed class RoomSync
             _outer = null;
             return;
         }
-        if (_outer == null || !RoomBuilder.IsReady || _doors.IsClickPending()) return;
+        if (_outer == null || !RoomBuilder.IsReady || _doors.IsClickPending() || _doors.IsAnyWaiting()) return;
         var (title, engine) = _outer.Value;
         _outer = null;
         _outerDone = true;
@@ -548,6 +550,9 @@ internal sealed class RoomSync
         var idle = RoomBuilder.IsPlanIdle && !RoomBuilder.IsDraftOpen;
         foreach (var tile in _rooms.Keys)
             if (!_builtAt.TryGetValue(tile, out var at) || now - at > SweepDelay) _doors.OpenMissed(tile, idle);
+        if (_doors.Repairs == _repairs) return;
+        _repairs = _doors.Repairs;
+        _log.Detail($"Tür nachträglich geöffnet (Nr. {_repairs}).");
     }
 
     private void Conflict(string text)

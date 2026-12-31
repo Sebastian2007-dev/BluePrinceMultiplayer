@@ -59,6 +59,7 @@ internal sealed class HouseState
         {
             var target = room.transform.Find(Vestibule);
             if (target != null && target.GetComponent<PlayMakerFSM>() is { } fsm) _vestibules.Add((fsm, RoomSync.TileAt(room.transform.position)));
+            if (room.transform.Find(Crank) is { } crank) _crank = crank.GetComponent<PlayMakerFSM>();
             if (room.GetComponentInChildren<Kennel_DogSwapper>(true) is { } dogs) _kennels.Add((dogs, RoomSync.TileAt(room.transform.position)));
         };
         harmony.Patch(AccessTools.Method(typeof(ConstellationManager), nameof(ConstellationManager.OnActivate)),
@@ -73,6 +74,7 @@ internal sealed class HouseState
         _vestibules.Clear();
         _held.Clear();
         _kennels.Clear();
+        _crank = null;
         _ownPick = _peerPick = "";
         _pickApplied = false;
     }
@@ -87,6 +89,24 @@ internal sealed class HouseState
         WatchInventory();
         foreach (var (fsm, tile) in _vestibules) if (fsm != null) UpdateVestibule(fsm, tile);
         foreach (var (swapper, tile) in _kennels) if (swapper != null) UpdateDogs(swapper, tile);
+        LowerElevator();
+    }
+
+    // ---- Aufzug der Foundation
+
+    private const string Crank = "_GAMEPLAY/Northside Secret/Lever", CrankCheck = "Get Elevator", ElevatorDown = "Foundation Elevator Down";
+    private PlayMakerFSM _crank;
+
+    /// <summary>
+    /// Hat der Mitspieler den Aufzug heruntergelassen, steht er auch hier unten. Die Kurbel sieht nur am Morgen nach, ob das schon
+    /// geschehen ist; hier tut sie es noch einmal, sobald sie zu sehen ist und niemand sie gerade dreht.
+    /// </summary>
+    private void LowerElevator()
+    {
+        if (_crank == null || !_crank.gameObject.activeInHierarchy || _crank.ActiveStateName is not ("State 1" or "State 4")) return;
+        if (Fsms.Find("Global Persitent Manager")?.FsmVariables.FindFsmBool(ElevatorDown)?.Value != true) return;
+        _crank.Fsm.SetState(CrankCheck);
+        _log.Detail("Aufzug der Foundation heruntergelassen.");
     }
 
     // ---- Zwinger

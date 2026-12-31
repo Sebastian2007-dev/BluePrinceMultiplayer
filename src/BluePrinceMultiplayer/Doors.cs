@@ -20,7 +20,11 @@ internal sealed class Doors
     private sealed class Door
     {
         public PlayMakerFSM Fsm;
-        public FsmGameObject Target;
+        // Jedes Mal neu suchen: Die Tür bekommt ihre Variablen aus einer Vorlage, wenn der Raum zum ersten Mal zu sehen ist.
+        public FsmGameObject Target => Fsm.FsmVariables.FindFsmGameObject("TargetTile");
+        public float OpenSince; // seit wann das Türblatt aufgehen soll
+        public bool Repaired;
+        public List<(PlayMakerFSM Leaf, Quaternion Closed)> Leaves;
         public Vector3 Position;
         public bool Outer; // die eine Tür draußen
         public bool Blocked;
@@ -29,7 +33,7 @@ internal sealed class Doors
         public bool LeadsTo(int tile)
         {
             if (Outer) return tile == RoomBuilder.OuterTile;
-            var target = Target.Value;
+            var target = Target?.Value;
             return target != null && target.name == "Tile " + tile;
         }
     }
@@ -44,8 +48,10 @@ internal sealed class Doors
         foreach (var fsm in room.GetComponentsInChildren<PlayMakerFSM>(true))
         {
             if (fsm.gameObject.name != DoorObject) continue;
-            var target = fsm.FsmVariables.FindFsmGameObject("TargetTile");
-            if (target != null) _doors.Add(new Door { Fsm = fsm, Target = target, Position = fsm.transform.position });
+            var leaves = new List<(PlayMakerFSM, Quaternion)>();
+            foreach (var part in fsm.GetComponentsInChildren<PlayMakerFSM>(true))
+                if (part.gameObject != fsm.gameObject) leaves.Add((part, part.transform.localRotation));
+            _doors.Add(new Door { Fsm = fsm, Position = fsm.transform.position, Leaves = leaves });
         }
     }
 
@@ -67,7 +73,12 @@ internal sealed class Doors
             if (door.Fsm == null) { _doors.RemoveAt(i); continue; }
             var blocked = all || tile != 0 && door.LeadsTo(tile);
             if (blocked == door.Blocked) continue;
-            door.Clicks ??= FindClicks(door.Fsm);
+            if (door.Clicks == null)
+            {
+                var clicks = FindClicks(door.Fsm);
+                if (clicks.Count == 0) continue; // noch ohne Vorlage
+                door.Clicks = clicks;
+            }
             foreach (var (click, normal, wait) in door.Clicks)
             {
                 var state = blocked ? wait : normal;
@@ -111,7 +122,8 @@ internal sealed class Doors
     public bool IsClickPending()
     {
         foreach (var door in _doors)
-            if (door.Fsm != null && door.Fsm.ActiveStateName is "Lock Check" or "Lock Check 2" or "Foyer" or "Send Freeze" or "Security - Send Freeze 2") return true;
+            if (door.Fsm != null && door.Fsm.ActiveStateName is "Lock Check" or "Lock Check 2" or "Foyer" or "Send Freeze" or "Security - Send Freeze 2"
+                or "Lock Animation" or "Locked" or "Secret Passage" or "Library" or "Secret Garden" or "Room 8") return true; // auch das Fenster am Schloss führt zur Auswahl
         return false;
     }
 
@@ -140,6 +152,10 @@ internal sealed class Doors
                 case "Wait" or "Hover" or "Wait 2" or "Hover 2" or "Wait Security":
                     door.Fsm.SendEvent(CheckEvent);
                     break;
+                case Opening:
+                    if (door.OpenSince == 0f) door.OpenSince = Time.realtimeSinceStartup;
+                    else if (Time.realtimeSinceStartup - door.OpenSince > OpenSeconds) Force(door);
+                    break;
                 case "State Hooper" or "Secret Hooper" or "Library Hooper" when idle:
                     door.Fsm.SendEvent(OpenEvent); // gibt auch den Spieler wieder frei
                     break;
@@ -147,6 +163,35 @@ internal sealed class Doors
         }
         CloseLock(tile);
     }
+
+    private const string Opening = "Open z Door";
+    private const float OpenSeconds = 4f;
+
+    /// <summary>
+    /// Steht hinter der Tür ein Raum, geht ihr Türblatt nach kurzer Zeit auf. War der Raum in genau diesem Moment
+    /// ausgeblendet, ging das Signal verloren und die Tür bliebe für immer zu.
+    /// </summary>
+    private void Force(Door door)
+    {
+        if (door.Repaired || door.Leaves == null || !door.Fsm.gameObject.activeInHierarchy) return;
+        foreach (var (leaf, closed) in door.Leaves)
+        {
+            // Ein ausgeblendetes Türblatt kommt dran, sobald es wieder zu sehen ist
+            if (leaf == null || !leaf.gameObject.activeInHierarchy) continue;
+            if (Quaternion.Angle(leaf.transform.localRotation, closed) > 5f) { door.Repaired = true; continue; }
+            string open = null;
+            foreach (var state in leaf.FsmStates)
+                foreach (var way in state.Transitions)
+                    if (way.EventName == OpenEvent) open = way.ToState;
+            if (open == null) continue;
+            leaf.Fsm.SetState(open);
+            door.Repaired = true;
+            Repairs++;
+        }
+    }
+
+    /// <summary>So viele Türblätter mussten nachträglich geöffnet werden.</summary>
+    public int Repairs { get; private set; }
 
     /// <summary>Schließt das Fenster "Tür verschlossen" vor diesem Feld und gibt den Spieler frei.</summary>
     public void CloseLock(int tile)

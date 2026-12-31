@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.13.0";
+    public const string Version = "0.14.1";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -56,6 +56,7 @@ public sealed class Mod : MelonMod
     private CatSync _cats;
     private RaritySync _rarity;
     private ScreenShare _screens;
+    private AntechamberSync _antechamber;
 #if DEV
     private DevCommands _commands;
     private AvatarDemo _demo;
@@ -100,6 +101,7 @@ public sealed class Mod : MelonMod
         _fortune = new FortuneSync(_session, _rooms, _day, _sync, LoggerInstance);
         _rarity = new RaritySync(_session, _rooms, _day, LoggerInstance);
         _cats = new CatSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
+        _antechamber = new AntechamberSync(_session, _rooms, _day, _sync, _dayEnd, _chat, LoggerInstance);
         _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
@@ -150,6 +152,7 @@ public sealed class Mod : MelonMod
         _fortune.SceneLoaded(sceneName == EstateScene);
         _rarity.SceneLoaded(sceneName == EstateScene);
         _cats.SceneLoaded(sceneName == EstateScene);
+        _antechamber.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
@@ -191,6 +194,7 @@ public sealed class Mod : MelonMod
         _water.Update();
         _rarity.Update();
         _cats.Update();
+        _antechamber.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
@@ -292,6 +296,7 @@ public sealed class Mod : MelonMod
             case "position": _sync.LogPosition(); return true;
             case "selten": _rarity.LogState(args); return true;
             case "katze": _cats.LogState(); return true;
+            case "vorzimmer": _antechamber.LogState(args.Length > 0); return true;
             case "experiment": _experiments.LogState(); return true;
             case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
             case "tagesende": _dayEnd.LogState(); return true;
@@ -360,6 +365,7 @@ public sealed class Mod : MelonMod
         if (!_trade.IsOpen && !_map.IsOpen && !_day.IsWaiting)
         {
             _sync.Draw(_trade.Note);
+            _antechamber.Draw();
             if (!_map.IsDraftMapOpen) _drafts.Draw();
         }
         _chat.Draw(_showChat && !_trade.IsOpen && !_map.IsDraftMapOpen, _map.IsOpen);

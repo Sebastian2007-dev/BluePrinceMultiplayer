@@ -74,7 +74,9 @@ internal sealed class RemoteAvatar
     private float _atYaw, _lifted;
     private bool _known;
     private Prop _box;
-    private NQ[] _last, _fadeFrom; // zuletzt gezeigte Haltung und die, aus der gerade übergeblendet wird
+    private Vector3 _petHand; // dort wäre die Hand beim Streicheln ohne aufrechten Körper
+    private Quaternion _petPalm;
+    private NQ[] _last, _fadeFrom, _standing; // zuletzt gezeigte Haltung und die, aus der gerade übergeblendet wird
     private NV _lastPelvis, _fadePelvis;
     private Prop _prop;
     private CapsuleCollider _body;
@@ -87,9 +89,9 @@ internal sealed class RemoteAvatar
     private const float LowHead = 0.58f; // darunter geht die Figur beim Streicheln in die Hocke
     private const string Box = "Crate B";
 #if DEV
-    public static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f };
+    public static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f, 1.5f, 0.7f, 0.4f };
 #else
-    private static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f };
+    private static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f, 18f, 0.24f, 1.5f, 0.7f, 0.4f };
 #endif
     private const float BoxFrom = 0.12f, BoxWidth = 0.8f, MaxLift = 0.9f;
 #if DEV
@@ -111,6 +113,7 @@ internal sealed class RemoteAvatar
         public Vector3 Position;
         public float Yaw, Lift;
         public float Lean; // so weit beugt sich der Oberkörper vor, in Grad
+        public float Upright; // so weit bleibt die Figur beim Streicheln aufrecht stehen, 0 bis 1
         public Vector3 Left, Right; // so weit müssen die Hände gegenüber der Bewegung verschoben werden
         public bool Begun, Leaves;
     }
@@ -241,6 +244,7 @@ internal sealed class RemoteAvatar
         _pelvis = bones[_motions.PelvisBone];
         _last = new NQ[_moving.Length];
         _fadeFrom = new NQ[_moving.Length];
+        _standing = new NQ[_moving.Length];
         foreach (var side in new[] { "DEF-hand.L", GrabHand }) _hands[side] = bones[Bone(side)];
         _hands[GrabHand + "/Mitte"] = bones[Bone(Palm)];
         foreach (var name in new[] { Palm, "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone, Waist }) _hands[name] = bones[Bone(name)];
@@ -340,6 +344,7 @@ internal sealed class RemoteAvatar
             case Motions.Act.Pet or Motions.Act.PetLow:
                 reach = Sample(act, 0.5f, Palm);
                 station.Right = Vector3.up * (height + 0.06f - reach.y);
+                if (act == Motions.Act.Pet) station.Upright = Upright(station.Right.y);
                 break;
             case Motions.Act.Dig or Motions.Act.Jackhammer when _motions.ToolOf(act) is { } tool:
                 // Stiel vom Griff aus verlängern, bis er den Boden erreicht
@@ -365,11 +370,13 @@ internal sealed class RemoteAvatar
                     station.Act = act = Motions.Act.Pet;
                     reach = Sample(act, 0.5f, Palm);
                     station.Right = Vector3.up * (height + 0.06f - reach.y);
+                    station.Upright = Upright(station.Right.y);
                     reach.y = 0f;
                     station.Position = new Vector3(spot.Point.x, _real.y, spot.Point.z) - turn * reach;
                     back = KeepClear(station.Position, turn * Vector3.forward);
                 }
-                station.Lean = Hold[6];
+                station.Upright = Mathf.Max(station.Upright, Hold[10]); // sonst hängt der Kopf im Gatter
+                station.Lean = Hold[6] * (1f - station.Upright / Hold[9]);
             }
             station.Position -= turn * Vector3.forward * back;
             station.Right += turn * Vector3.forward * back;
@@ -377,7 +384,13 @@ internal sealed class RemoteAvatar
         return way.magnitude > MaxStationDistance ? null : station;
     }
 
-    private const float PetSearch = 1.2f;
+    /// <summary>
+    /// Die Bewegung ist für ein Tier in Kniehöhe gemacht. Steht es aufrecht am Gatter, richtet sich die Figur so weit
+    /// auf, wie der Kopf höher liegt. Sonst beugt sie sich mit dem eigenen Kopf in den des Tiers.
+    /// </summary>
+    private static float Upright(float higher) => Mathf.Clamp(higher * Hold[8], 0f, Hold[9]);
+
+    private const float PetSearch = 1.2f, OnTop = 0.09f; // die Hand liegt oben auf dem Kopf, nicht im Gesicht
 
     /// <summary>Wie weit die Figur zurücktreten muss, damit sie nicht in einem Zaun oder Möbel steht. Das Tier selbst zählt nicht.</summary>
     private float KeepClear(Vector3 place, Vector3 forward)
@@ -500,6 +513,17 @@ internal sealed class RemoteAvatar
         if (_act is Motions.Act.Pet or Motions.Act.PetLow) weight = Mathf.SmoothStep(0f, 1f, Mathf.Min(_actTime, 1f - _actTime) / 0.13f);
         if (_station.Left != Vector3.zero) Reach("L", _station.Left * weight);
         var shift = _station.Right * weight;
+        if (_station.Upright > 0f)
+        {
+            // Die Hand streichelt wie in der ganzen Bewegung, der übrige Körper steht fast normal da
+            if (_station.Lean > 0f) _hands[Waist].rotation = Quaternion.AngleAxis(_station.Lean * weight, _root.transform.right) * _hands[Waist].rotation;
+            var hand = _hands[GrabHand];
+            shift = (_petHand + _station.Right + Vector3.up * OnTop * _station.Upright - hand.position) * weight;
+            var palm = Quaternion.Slerp(hand.rotation, _petPalm, weight);
+            Reach("R", shift);
+            hand.rotation = palm;
+            return;
+        }
         if (_station.Lean > 0f)
         {
             var goal = _hands[GrabHand].position + shift;
@@ -621,7 +645,18 @@ internal sealed class RemoteAvatar
     {
         if (_weights[0] == 0f && _walk == 0f) _weights[0] = 1f; // vor der ersten Bewegung
         _motions.Blend(_weights, _stand, _step);
-        if (_act != Motions.Act.None) _motions.Overlay(_act, _actTime, 1f - _walk);
+        var upright = _station is { Begun: true } && _act == _station.Act ? _station.Upright : 0f;
+        if (upright > 0f)
+        {
+            Array.Copy(_motions.Rotations, _standing, _standing.Length);
+            var pelvis = _motions.PelvisPosition;
+            _motions.Overlay(_act, _actTime, 1f);
+            Apply();
+            _petHand = _hands[GrabHand].position;
+            _petPalm = _hands[GrabHand].rotation;
+            _motions.FadeFrom(_standing, pelvis, 1f - upright);
+        }
+        else if (_act != Motions.Act.None) _motions.Overlay(_act, _actTime, 1f - _walk);
         if (_fade < 1f) _motions.FadeFrom(_fadeFrom, _fadePelvis, Mathf.SmoothStep(0f, 1f, _fade));
         var rotations = _motions.Rotations;
         Array.Copy(rotations, _last, _last.Length);

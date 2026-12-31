@@ -60,6 +60,17 @@ internal sealed class DraftView
     /// <summary>Der Raum, auf dessen Karte der Mitspieler gerade zeigt, wie er auf dem Hausplan läge. Sonst null.</summary>
     public Texture PointedMap => Pointed(_maps);
 
+    /// <summary>Raum-Objekt dieser Karte, sonst null.</summary>
+    public string PointedRoom
+    {
+        get
+        {
+            if (_shown == null || !_session.IsLinked) return null;
+            var card = _shown.Hovered != 0 ? _shown.Hovered : _pointed != 0 && Time.realtimeSinceStartup - _pointedAt < PointedFor ? _pointed : 0;
+            return card == 0 ? null : _shown.Cards[card - 1].Room;
+        }
+    }
+
     private Texture Pointed(Texture[] textures)
     {
         if (_shown == null || !_session.IsLinked) return null;

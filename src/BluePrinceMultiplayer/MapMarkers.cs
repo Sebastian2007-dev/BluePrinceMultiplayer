@@ -44,6 +44,9 @@ internal sealed class MapMarkers
     private Transform _player;
     private GameObject _menuIcon, _draftIcon;
     private bool _inEstate;
+    private MeshRenderer _outer; // Vorschau auf den Raum draußen
+    private Vector3 _outerSize;
+    private string _outerShown;
     private float _nextTry;
 
     public MapMarkers(SteamSession session, PlayerSync players, RoomSync rooms, DraftView drafts, MelonLogger.Instance log)
@@ -77,6 +80,7 @@ internal sealed class MapMarkers
             if (_players.Player != _player) Forget(_players.Player);
             if (_player == null) return;
             for (var i = 0; i < _markers.Length; i++) UpdateMarker(i);
+            UpdateOuter();
         }
         catch (Exception e)
         {
@@ -93,6 +97,36 @@ internal sealed class MapMarkers
         _player = player;
         _menuIcon = player == null ? null : player.Find(Icons[0])?.gameObject;
         _draftIcon = player == null ? null : player.Find(Icons[1])?.gameObject;
+    }
+
+    /// <summary>Der Raum draußen hat einen eigenen Platz neben dem Raster. Auch dort liegt, worauf der Mitspieler gerade zeigt.</summary>
+    private void UpdateOuter()
+    {
+        var pending = _rooms.PendingOuter;
+        var room = !_session.IsLinked || !IsOpen || RoomBuilder.OuterRoom != null ? null : pending ?? (_rooms.PeerDraftsOuter ? _drafts.PointedRoom : null);
+        if (string.IsNullOrEmpty(room))
+        {
+            if (_outer != null && _outer.gameObject.activeSelf) _outer.gameObject.SetActive(false);
+            return;
+        }
+        if (_outer == null)
+        {
+            var slot = RoomBuilder.FindOuterSlot();
+            if (slot == null) return;
+            _outer = Copy("BPMP Außenraum", slot, slot.parent).GetComponent<MeshRenderer>();
+            _outerSize = _outer.transform.localScale;
+            var template = _outer.sharedMaterial;
+            _outer.sharedMaterial = new Material(template) { color = Color.white, renderQueue = template.renderQueue + 1 };
+            _outerShown = null;
+        }
+        if (_outerShown != room)
+        {
+            _outerShown = room;
+            _outer.sharedMaterial.mainTexture = RoomBuilder.FindOuterMap(room);
+        }
+        _outer.transform.localScale = pending != null ? _outerSize : _outerSize * PreviewSize; // der gestrichelte Rand bleibt, bis er gewählt ist
+        var shown = _outer.sharedMaterial.mainTexture != null;
+        if (_outer.gameObject.activeSelf != shown) _outer.gameObject.SetActive(shown);
     }
 
     private void UpdateMarker(int index)

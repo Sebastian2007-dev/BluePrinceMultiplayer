@@ -29,7 +29,7 @@ internal sealed class ProgressSync
         @"|(Aquarium|Greenhouse|Kitchen|Pool|Reservoir|Well) Level|Tank\d ?- Pump ?[Rr]oom)$");
 
     private const string Utility = "__SYSTEM/Utility", House = "Global Manager", Rank8 = "__SYSTEM/THE GRID/RANK 8";
-    private const string RankReached = "rank8reached", Dinner = "dinner is served";
+    private const string RankReached = "rank8reached", Dinner = "dinner is served", DinnerWaiting = "State 10", Table = "_GAMEPLAY/Dinner/C - Dining Room Dishes";
     private const string DarkroomLights = "darkroom lights", Darkroom = "darkroom", DarkroomWaiting = "State 1", DarkroomTrip = "Flicker";
     private const string Offline = "Keycard Offline Unlocked", MaxDoors = "Security Max Doors";
     private static readonly string[] Circuits = { "Freezer Power", "Garage Power", "Gym Lights", DarkroomLights, "keycardsystem" };
@@ -76,6 +76,7 @@ internal sealed class ProgressSync
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<string, Entry> _byName = new();
     private readonly List<byte[]> _waiting = new();
+    private readonly List<PlayMakerFSM> _tables = new(); // gedeckte Tische
     private bool _inEstate;
     private float _next;
 
@@ -85,6 +86,10 @@ internal sealed class ProgressSync
         _day = day;
         _log = log;
         _session.GameMessageReceived += OnMessage;
+        rooms.RoomBuilt += (room, _) =>
+        {
+            if (room.transform.Find(Table) is { } table && table.GetComponent<PlayMakerFSM>() is { } fsm) _tables.Add(fsm);
+        };
         rooms.PeerEntered += () =>
         {
             if (!_session.IsRunningAsGuest && _entries.Count > 0) Send(_entries, true);
@@ -97,6 +102,7 @@ internal sealed class ProgressSync
         _entries.Clear();
         _byName.Clear();
         _waiting.Clear();
+        _tables.Clear();
     }
 
     public void Update()
@@ -115,6 +121,12 @@ internal sealed class ProgressSync
             foreach (var message in messages) OnMessage(message);
         }
 
+        SendChanges();
+        if (_byName.TryGetValue($"{Rank8}/{RankReached}", out var reached) && (bool)reached.Value) ServeDinner();
+    }
+
+    private void SendChanges()
+    {
         List<Entry> changed = null;
         foreach (var entry in _entries)
             if (!entry.Known.Equals(entry.Value)) (changed ??= new()).Add(entry);
@@ -163,7 +175,6 @@ internal sealed class ProgressSync
             circuits |= name.StartsWith(Utility);
             if (name == $"{House}/{Offline}") ShowSetting("SECURITY - Offline Mode", "Offline Mode Setting", (bool)_byName[name].Value ? 2 : 1);
             if (name == $"{House}/{MaxDoors}") ShowSetting("SECURITY - Security Level", "Security Level Setting", (int)_byName[name].Value switch { <= 3 => 1, 4 => 2, _ => 3 });
-            if (name == $"{Rank8}/{RankReached}" && (bool)_byName[name].Value) ServeDinner();
         }
         if (!circuits) return;
         var utility = Fsms.Find(Utility);
@@ -177,20 +188,14 @@ internal sealed class ProgressSync
         if (Fsms.Find("UI OVERLAY CAM", $"Computer System/{page}/selection arrow")?.FsmVariables.FindFsmInt(variable) is { } setting) setting.Value = value;
     }
 
-    /// <summary>Wer von beiden zuerst Reihe 8 erreicht, bringt für alle das Essen auf den Tisch.</summary>
+    /// <summary>
+    /// Wer von beiden zuerst Reihe 8 erreicht, bringt für alle das Essen auf den Tisch. Ein ausgeblendeter Raum hört das
+    /// Signal nicht, deshalb immer wieder, solange der Tisch darauf wartet.
+    /// </summary>
     private void ServeDinner()
     {
-        var rooms = GridManager.Instance?.InstantiatedRoomList;
-        for (var i = 0; i < (rooms?.Count ?? 0); i++)
-        {
-            if (rooms[i] == null) continue;
-            foreach (var fsm in rooms[i].GetComponentsInChildren<PlayMakerFSM>(true))
-            {
-                var waits = false;
-                foreach (var signal in fsm.FsmEvents) waits |= signal?.Name == Dinner;
-                if (waits) fsm.SendEvent(Dinner);
-            }
-        }
+        foreach (var table in _tables)
+            if (table != null && table.gameObject.activeInHierarchy && table.ActiveStateName == DinnerWaiting) table.SendEvent(Dinner);
     }
 
     private void Add(NamedVariable variable, Type type, string prefix = "")
@@ -254,6 +259,7 @@ internal sealed class ProgressSync
             reader.ReadBytes(5);
             var full = reader.ReadBoolean();
             if (full && !_session.IsRunningAsGuest) return;
+            SendChanges(); // was sich seit dem letzten Blick hier geändert hat, ginge unten sonst verloren
             while (reader.BaseStream.Position < data.Length)
             {
                 var name = reader.ReadString();

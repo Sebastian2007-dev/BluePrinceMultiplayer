@@ -211,6 +211,10 @@ internal sealed class DevCommands
                         fsm.Fsm.SetState(args[1]);
                     }
                 return true;
+            case "fsman": // Ende des Pfads: abgeschalteten Automaten einschalten
+                foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
+                    if (FsmDump.PathOf(fsm.transform).EndsWith(args[0])) { _log.Msg($"war {fsm.enabled}, Objekt {fsm.gameObject.activeInHierarchy}"); fsm.enabled = true; }
+                return true;
             case "ereignis": // Objektname oder Ende des Pfads, FSM-Ereignis
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
                     if (fsm.gameObject.activeInHierarchy && (args[0].Contains('/') ? FsmDump.PathOf(fsm.transform).EndsWith(args[0]) : fsm.gameObject.name == args[0])) fsm.SendEvent(args[1]);

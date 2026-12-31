@@ -92,8 +92,17 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Observatory | jedes Sternbild wirkt nur einmal am Tag, gleich wer es anklickt |
 | Drafting Studio | hat einer einen Raum gewählt, kann der andere nicht mehr wählen; der Raum kommt bei beiden in den Vorrat |
 | Dining Room | erreicht einer Reihe 8, steht das Essen für beide bereit, und jeder kann es essen |
+| Foundation | lässt einer den Aufzug herunter, steht er bei beiden unten |
+| Experiment | der grüne Zettel hängt bei beiden am Hausplan, gleich wer es startet |
+| Außenraum | zieht einer den Raum draußen, liegt die Karte, auf die er zeigt, beim anderen im gestrichelten Feld auf dem Hausplan |
+| Beide draften | wird einer fertig, bleibt die Raumauswahl des anderen offen, auch wenn beide denselben Raum vor sich haben. Der Raum des Schnelleren erscheint, sobald der andere gewählt hat |
 | Vestibule | solange jemand darin steht, schließen die Türen nicht neu |
-| Call it a Day | wer es wählt oder keine Schritte mehr hat, während der andere noch spielt, schaut ihm von hinten zu („Watching …“) und kann sich mit der Maus umsehen. Oben links stehen dabei die Schritte des anderen, die Karte lässt sich öffnen, ein Mauszeiger ist nicht zu sehen. Beim anderen verschwindet die Figur, im Chat steht eine Meldung. Der Tag endet bei beiden, sobald auch der Zweite fertig ist |
+| Antechamber | jeder Hebel öffnet oder schließt seine Seite für beide, im Chat steht, welche |
+| Raum 46, erstes Mal | der Hebel (Throne Room oder Inner Sanctum) schaltet die Tür nur frei. Sie öffnet sich erst, wenn beide in der Antechamber stehen. Dabei schließen sich die anderen Türen, und wer doch hinausgerät, steht gleich wieder im Raum. Dass sie freigeschaltet ist, steht im Chat. Wartet einer schon dort, steht das bei beiden oben in der Mitte |
+| Raum 46 und Zuschauen | wer für heute fertig ist und zuschaut, muss nicht in der Antechamber sein: Dann genügt es, wenn der andere dort steht |
+| Schluss | öffnet einer die Tür mit der 46, sehen beide den Schlussfilm, auch wer nur zuschaut. Jeder kann ihn für sich überspringen. Danach endet der Tag bei beiden wie gewohnt |
+| Raum 46 danach | der Hebel öffnet die Wand sofort, und wer die Tür öffnet, öffnet sie für beide |
+| Call it a Day | wer es wählt oder keine Schritte mehr hat, während der andere noch spielt, schaut ihm von hinten zu („Watching …“) und kann sich mit der Maus umsehen. Oben links stehen dabei die Schritte des anderen, die Karte lässt sich öffnen (am Ende des Tages schließt sie sich von selbst), ein Mauszeiger ist nicht zu sehen. Beim anderen verschwindet die Figur, im Chat steht eine Meldung. Der Tag endet bei beiden, sobald auch der Zweite fertig ist |
 | Verbindung weg beim Zuschauen | mit übrigen Schritten geht der eigene Tag weiter, ohne endet er |
 | Tagesende | der Mitspieler sieht „Continue“ und „Quit“ statt „Save & Continue“. Mit „Quit“ kommt er ins Hauptmenü und verlässt die Lobby. Beendet der Host, während der Mitspieler nach „Continue“ wartet, kommt auch dieser ins Hauptmenü und bleibt in der Lobby. Wer zuerst weitermacht, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
 | Danach | beide wählen im Hauptmenü die normalen Profile: Sie müssen unverändert sein |
@@ -106,7 +115,10 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
-- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot und der Raum hinter der Antechamber.
+- In der Foundation fährt jeder für sich mit dem Aufzug.
+- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten und Boot.
+- Bricht die Verbindung ab, nachdem der Hebel zu Raum 46 gezogen wurde, öffnet sich die Tür nach 10 Sekunden für jeden allein.
+- Im Dare Mode schließen sich die anderen Türen der Antechamber nicht, weil die Tür zu Raum 46 dort verschlossen bleiben kann.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.
 - Einige Listen im Spielstand (Raumstatistik, Seltenheiten, Tagebuch) führt nur der Host.
 - Trennt sich die Verbindung, kann der Mitspieler sich noch umsehen. Nach dem Tagesende landet er im Hauptmenü.

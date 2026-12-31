@@ -741,7 +741,10 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Version 0.10.1 mit zwei Spielern testen.
 - [x] Version 0.11.0 mit zwei Spielern testen.
 - [x] Version 0.12.0 mit zwei Spielern testen.
-- [ ] Version 0.13.0 mit zwei Spielern testen.
+- [x] Antechamber und Schluss gemeinsam (0.14.0): alle vier Seiten abgeglichen, Raum 46 beim ersten Mal nur zusammen, Schlussfilm für beide.
+- [x] Version 0.14.0 mit zwei Spielern testen.
+- [x] Fehler aus dem Test behoben (0.14.1): geschlossene Türen, abgebrochene Raumauswahl, doppeltes Allowance Token, Essen ab Reihe 8, Aufzug der Foundation, Zettel zum Experiment, Vorschau auf den Außenraum, Karte am Tagesende, Streicheln am Gatter.
+- [ ] Version 0.14.1 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

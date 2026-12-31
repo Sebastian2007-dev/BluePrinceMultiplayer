@@ -28,6 +28,7 @@ internal sealed class WorldSync
     private const float ContentSeconds = 8f;
     private const int MaxStates = 2000;
     private const int MaxText = 600;
+    private const byte WholeState = 255;
 
     // Eigene Abgleiche (Türen, Gegenstände), reine Ansichten, Läden und alles, was nur eine Person tun kann.
     private static readonly Regex SkippedNames = new(
@@ -67,6 +68,8 @@ internal sealed class WorldSync
         public string Path;
         public byte Component;
         public readonly List<string> States = new();
+        public FsmState Left; // der zuletzt mitgeschriebene Zustand
+        public readonly List<byte> Stops = new(); // letzte Aktion, die in diesem Zustand noch lief
         public bool Ended;
         public int Sent; // eigene: verschickt; fremde: abgespielt
         public PlayMakerFSM Fsm;
@@ -264,7 +267,12 @@ internal sealed class WorldSync
 
     private void Record(Chain chain, FsmState state)
     {
+        // Eine Prüfung kann einen Zustand vorzeitig verlassen, etwa "Allowance Token schon eingesammelt". Der Rest läuft dann auch beim anderen nicht.
+        if (chain.Left is { } left && left.Name == chain.States[^1] && left.ActiveActionIndex is var stop and >= 0 && stop < left.Actions.Length - 1)
+            chain.Stops[^1] = (byte)Math.Min(stop, WholeState);
         chain.States.Add(state.Name);
+        chain.Stops.Add(WholeState);
+        chain.Left = state;
         Operated(chain, false);
         var transitions = state.Transitions;
         chain.Ended = chain.States.Count >= MaxStates || transitions == null || transitions.Length == 0;
@@ -375,7 +383,11 @@ internal sealed class WorldSync
         writer.Write(chain.Ended);
         writer.Write((ushort)from);
         writer.Write((ushort)(chain.States.Count - from));
-        for (var i = from; i < chain.States.Count; i++) writer.Write(chain.States[i]);
+        for (var i = from; i < chain.States.Count; i++)
+        {
+            writer.Write(chain.States[i]);
+            writer.Write(chain.Stops[i]);
+        }
         _session.SendGameMessage(stream.ToArray());
     }
 
@@ -405,7 +417,10 @@ internal sealed class WorldSync
             for (var i = 0; i < count; i++)
             {
                 var name = reader.ReadString();
-                if (from + i >= chain.States.Count) chain.States.Add(name);
+                var stop = reader.ReadByte();
+                if (from + i < chain.States.Count) continue;
+                chain.States.Add(name);
+                chain.Stops.Add(stop);
             }
             chain.Ended |= ended;
             if (!_pending.Contains(chain)) _pending.Add(chain);
@@ -467,13 +482,14 @@ internal sealed class WorldSync
         if (chain.Sent < chain.States.Count) LocalizeSounds(chain.Fsm.transform);
         while (chain.Sent < chain.States.Count)
         {
+            var stop = chain.Stops[chain.Sent];
             var name = chain.States[chain.Sent++];
             var last = chain.Ended && chain.Sent == chain.States.Count;
             FsmState state = null;
             foreach (var candidate in chain.Fsm.FsmStates)
                 if (candidate.Name == name) state = candidate;
             if (state == null) continue;
-            Mute(chain, state);
+            Mute(chain, state, stop);
             Operated(chain, true);
             if (last) Release(chain, pointer, false);
             _replaying = true;
@@ -597,8 +613,21 @@ internal sealed class WorldSync
         return ear != null && Vector3.Distance(ear.transform.position, position) > HearDistance;
     }
 
-    private void Mute(Chain chain, FsmState state)
+    private void Mute(Chain chain, FsmState state, byte stop)
     {
+        // Derselbe Zustand kommt vielleicht zum zweiten Mal dran und läuft diesmal weiter.
+        for (var i = chain.Muted.Count - 1; i >= 0; i--)
+            if (chain.Muted[i].State is { } owner && owner.Pointer == state.Pointer)
+            {
+                chain.Muted[i].Enabled = true;
+                chain.Muted.RemoveAt(i);
+            }
+        for (var i = stop + 1; i < state.Actions.Length; i++)
+        {
+            if (state.Actions[i] is not { Enabled: true } skipped) continue;
+            skipped.Enabled = false;
+            chain.Muted.Add(skipped);
+        }
         var last = false;
         foreach (var transition in chain.Transitions ?? new())
             if (transition.State.Pointer == state.Pointer)

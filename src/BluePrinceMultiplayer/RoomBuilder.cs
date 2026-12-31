@@ -81,11 +81,15 @@ internal static class RoomBuilder
             if (Find(name)?.FsmVariables.FindFsmBool(OuterFlag) is { } outer) outer.Value = false;
     }
 
-    /// <summary>Die drei Karten der offenen Auswahl, sonst null.</summary>
+    /// <summary>
+    /// Die drei Karten der offenen Auswahl, sonst null. Sie stehen schon fest, bevor sie auf dem Tisch liegen. So erfährt
+    /// der Mitspieler früh, welche Räume er gerade nicht bekommen kann.
+    /// </summary>
     public static DraftOffer ReadOffer()
     {
         var plan = Find(PlanObject);
-        if (plan == null || plan.ActiveStateName is not (PickState or OuterPickState) || !IsDraftSettled) return null;
+        if (plan == null || IsPlanIdle || !IsDraftOpen || !IsDayRunning) return null;
+        var settled = IsDraftSettled;
         var variables = plan.FsmVariables;
         var cards = new DraftCard[DraftOffer.Count];
         for (var i = 1; i <= cards.Length; i++)
@@ -98,7 +102,7 @@ internal static class RoomBuilder
                 variables.FindFsmString($"PLAN{i} - ROOM NAME")?.Value ?? "", (byte)Mathf.Clamp(cost?.Value ?? 0, 0, 99));
         }
         var hovered = 0;
-        for (var i = 1; i <= cards.Length; i++)
+        for (var i = 1; i <= cards.Length && settled; i++)
             if (Find("DRAFT PLAN " + i)?.ActiveStateName.StartsWith("Hover") == true) hovered = i;
         return new DraftOffer(cards, (byte)hovered);
     }
@@ -164,7 +168,7 @@ internal static class RoomBuilder
         return null;
     }
 
-    private const string OuterMap = "UI OVERLAY CAM/MENU", OuterSign = "OUTER SIGN", OuterKnown = "?Outer Room";
+    private const string OuterMap = "UI OVERLAY CAM/MENU", OuterSign = "OUTER SIGN", OuterKnown = "?Outer Room", OuterSlot = "Blue Print /Tile Hovers/OUTER ROOM";
 
     /// <summary>Bild und Schild des Raums auf dem Hausplan. Das macht das Spiel sonst schon bei der Auswahl.</summary>
     private static void ShowOuter(PlayMakerFSM engine)
@@ -195,6 +199,17 @@ internal static class RoomBuilder
         var map = engine == null ? null : FindTexture(engine.GetComponent<PlayMakerFSM>(), card.Map);
         return map != null && map.name == card.Map ? map : null;
     }
+
+    /// <summary>Wie der Raum draußen auf dem Hausplan liegt. Er hat nur eine Richtung.</summary>
+    public static Texture FindOuterMap(string room)
+    {
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        var engine = helper == null ? null : FindEngine(helper, room);
+        return engine == null ? null : engine.GetComponent<PlayMakerFSM>().FsmVariables.FindFsmTexture("NORTH")?.Value;
+    }
+
+    /// <summary>Der Platz des Raums draußen auf dem Hausplan.</summary>
+    public static Transform FindOuterSlot() => GameObject.Find(OuterMap)?.transform.Find(OuterSlot);
 
     /// <summary>Das Bild eines Raums auf dem Hausplan, passend gedreht. Null, wenn es fehlt.</summary>
     public static Texture FindMap(RoomPlacement room) => FindMap(new DraftCard(room.Room, "", room.MapTexture, "", 0));

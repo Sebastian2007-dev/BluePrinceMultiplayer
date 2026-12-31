@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using Il2Cpp;
 using Il2CppHutongGames.PlayMaker;
+using Il2CppTMPro;
 using MelonLoader;
 using UnityEngine;
 
@@ -21,13 +22,15 @@ internal sealed class ExperimentSync
 
     private const string Engine = "__SYSTEM/LAB Experiments", Overlay = "UI OVERLAY CAM";
     private const string Menu = "Computer System/LAB - MAIN MENU/selection arrow", Running = "experimentinprogress";
-    private const string PausePage = "Computer System/LAB - PAUSE EXPERIMENT", Choice = "Computer System/LAB - experiment Setup/selection arrow/check selections";
+    private const string PausePage = "Computer System/LAB - PAUSE EXPERIMENT";
     private const string Cause = "Quest", Effect = "Reward", Successes = "Successful Triggers (count)", Chests = "chestnumber", Menus = "menu number", Door = "random", Done = "immediately-done";
     private const string Begins = "Experiment Begin", Idle = "State 1", Paused = "State 3", Rewarding = "Reward", Finished = "All Done", Tally = "State 4";
     private const string Trigger = "experiment check"; // Ereignisse, auf die das Spiel zwischendurch wartet
     private const int Immediately = 4;
     private const float Interval = 0.5f;
     private const int MaxText = 160;
+    private const string Note = "EXPERIMENT MENU"; // der Zettel am Hausplan
+    private static readonly string[] NoteTexts = { "TITLE", "CAUSE", "EFFECT" };
 
     // Zustände, in denen das Spiel etwas für das ganze Haus tut. Die Nummer geht über die Leitung.
     private static readonly string[] HouseEffects =
@@ -58,7 +61,7 @@ internal sealed class ExperimentSync
         rooms.PeerEntered += () =>
         {
             if (_cause == 0) return;
-            SendStart("");
+            SendStart(false);
             SendCount();
             if (_paused) Send(Part.Pause, writer => writer.Write(true));
         };
@@ -144,8 +147,7 @@ internal sealed class ExperimentSync
             _cause = Number(engine, Cause);
             _effect = Number(engine, Effect);
             _log.Detail($"Experiment gestartet: Bedingung {_cause}, Wirkung {_effect}");
-            var chosen = Fsms.Find(Overlay, Choice)?.FsmVariables;
-            SendStart(Plain($"{chosen?.FindFsmString("QuestString")?.Value} {chosen?.FindFsmString("RewardString")?.Value}"));
+            SendStart(true);
         }
         else if (state == Paused) SetPaused(engine, true);
         else if (!_applying && !TriggeredByRooms.Contains(_cause) && Array.IndexOf(HouseEffects, state) is var index and >= 0)
@@ -169,12 +171,43 @@ internal sealed class ExperimentSync
         return text.Length <= MaxText ? text : text[..MaxText];
     }
 
-    private void SendStart(string text) => Send(Part.Start, writer =>
+    private void SendStart(bool news)
     {
-        writer.Write(_cause);
-        writer.Write(_effect);
-        writer.Write(text);
-    });
+        var note = FindNote();
+        Send(Part.Start, writer =>
+        {
+            writer.Write(_cause);
+            writer.Write(_effect);
+            writer.Write(news);
+            foreach (var name in NoteTexts) writer.Write(TextOf(note, name)?.text ?? "");
+        });
+    }
+
+    private static Transform FindNote()
+    {
+        var overlay = GameObject.Find(Overlay);
+        if (overlay == null) return null;
+        foreach (var part in overlay.GetComponentsInChildren<Transform>(true))
+            if (part.name == Note) return part;
+        return null;
+    }
+
+    private static TMP_Text TextOf(Transform note, string name)
+    {
+        foreach (var text in note == null ? Array.Empty<TMP_Text>() : (TMP_Text[])note.GetComponentsInChildren<TMP_Text>(true))
+            if (text.name == name) return text;
+        return null;
+    }
+
+    /// <summary>Das Spiel heftet den Zettel nur bei dem an den Hausplan, der das Experiment am Computer bestätigt.</summary>
+    private void PinNote(string[] texts)
+    {
+        var note = FindNote();
+        if (note == null || texts[1].Length == 0) return;
+        for (var i = 0; i < texts.Length; i++)
+            if (TextOf(note, NoteTexts[i]) is { } text) text.text = texts[i];
+        note.gameObject.SetActive(true);
+    }
 
     private void SendCount() => Send(Part.Count, writer =>
     {
@@ -205,7 +238,7 @@ internal sealed class ExperimentSync
         {
             switch ((Part)reader.ReadByte())
             {
-                case Part.Start: Start(engine, reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()); break;
+                case Part.Start: Start(engine, reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), new[] { Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()) }); break;
                 case Part.Effect:
                     var index = reader.ReadByte();
                     var door = reader.ReadInt32();
@@ -218,10 +251,12 @@ internal sealed class ExperimentSync
         catch (Exception e) when (e is IOException or FormatException or ArgumentException) { _log.Unusual("Unlesbares Experiment verworfen."); }
     }
 
-    private void Start(PlayMakerFSM engine, int cause, int effect, string text)
+    private static string Short(string text) => text.Length <= MaxText ? text : text[..MaxText];
+
+    private void Start(PlayMakerFSM engine, int cause, int effect, bool news, string[] texts)
     {
         if (cause is < 1 or > 40 || effect is < 1 or > 40 || cause == _cause && effect == _effect) return;
-        if (_cause != 0 && !_session.IsRunningAsGuest) { SendStart(""); return; } // beide gleichzeitig: der Host gilt
+        if (_cause != 0 && !_session.IsRunningAsGuest) { SendStart(false); return; } // beide gleichzeitig: der Host gilt
         var restart = _cause != 0;
         _cause = cause;
         _effect = effect;
@@ -230,9 +265,11 @@ internal sealed class ExperimentSync
         // "Sofort" hat schon der ausgelöst, der es gestartet hat.
         if (cause == Immediately && engine.FsmVariables.FindFsmBool(Done) is { } done) done.Value = true;
         if (Fsms.Find(Overlay, Menu)?.FsmVariables.FindFsmBool(Running) is { } running) running.Value = true;
+        var text = Plain($"{texts[1]} {texts[2]}");
         _log.Detail($"Experiment des Mitspielers: Bedingung {cause}, Wirkung {effect}, {text}");
+        PinNote(texts);
         if (restart || engine.ActiveStateName == Idle) engine.Fsm.SetState(Begins);
-        if (text.Length > 0) _chat.Add($"{_session.PeerName} started an experiment: {Hud.Plain(text)}", 14f);
+        if (news && text.Length > 0) _chat.Add($"{_session.PeerName} started an experiment: {Hud.Plain(text)}", 14f);
     }
 
     /// <summary>Erfolge zählen für beide, ebenso Bedingungen, die nur einige Male gelten.</summary>
