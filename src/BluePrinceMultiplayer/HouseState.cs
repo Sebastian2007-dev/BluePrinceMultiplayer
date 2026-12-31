@@ -59,6 +59,7 @@ internal sealed class HouseState
         {
             var target = room.transform.Find(Vestibule);
             if (target != null && target.GetComponent<PlayMakerFSM>() is { } fsm) _vestibules.Add((fsm, RoomSync.TileAt(room.transform.position)));
+            if (room.transform.Find(InnerWalls) is { } walls) PickLever(walls, RoomSync.TileAt(room.transform.position));
             if (room.transform.Find(Crank) is { } crank) _crank = crank.GetComponent<PlayMakerFSM>();
             if (room.GetComponentInChildren<Kennel_DogSwapper>(true) is { } dogs) _kennels.Add((dogs, RoomSync.TileAt(room.transform.position)));
         };
@@ -90,6 +91,24 @@ internal sealed class HouseState
         foreach (var (fsm, tile) in _vestibules) if (fsm != null) UpdateVestibule(fsm, tile);
         foreach (var (swapper, tile) in _kennels) if (swapper != null) UpdateDogs(swapper, tile);
         LowerElevator();
+    }
+
+    // ---- Great Hall
+
+    private const string InnerWalls = "_GAMEPLAY/SubWalls", LeverPick = "EAST OR WEST";
+
+    /// <summary>In der Great Hall wird gewürfelt, auf welcher Seite der Hebel für die Antechamber steht. Beide nehmen dieselbe.</summary>
+    private void PickLever(Transform walls, int tile)
+    {
+        foreach (var fsm in walls.GetComponents<PlayMakerFSM>())
+            foreach (var action in fsm.Fsm.GetState(LeverPick)?.Actions ?? new(0))
+            {
+                if (action?.TryCast<SendRandomEvent>() is not { } roll || roll.weights is not { Length: 2 } weights) continue;
+                var east = ((_day.Day ^ tile) & 1) == 0;
+                weights[0].Value = east ? 1f : 0f;
+                weights[1].Value = east ? 0f : 1f;
+                _log.Detail($"Great Hall: Hebel {(east ? "im Osten" : "im Westen")}.");
+            }
     }
 
     // ---- Aufzug der Foundation

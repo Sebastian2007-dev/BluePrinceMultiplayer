@@ -37,6 +37,15 @@ internal sealed class ProgressSync
     {
         Offline, MaxDoors, "security terminal", "office terminal", "lab terminal", "shelter terminal", "Payroll",
         "Patio Key Dug Today", "Laundry Key Dug Today", "Ivory Dice Today", "Treasure Already", "prophecy today",
+        "uSv12", "Duct Power", "Red Boiler Box", // Notfallplan des Bunkers, Lüftung und Dampf des Boiler Rooms
+    };
+    private const string DayObject = "DAY";
+    private static readonly string[] DayValues = { "GREATEAST", "GREATWEST" }; // morgens gewürfelt: die Zwischenwände der Great Hall
+    // Im Gift Shop gekauft, steht es sofort in seinem Raum. Der Raum meldet sich dafür beim Global Manager an.
+    private static readonly Dictionary<string, string> Displays = new()
+    {
+        ["swim trunks"] = "Giftshop - The Pool", ["mt holly tee"] = "Giftshop - Walkin Closet", ["swim bird plushie"] = "Giftshop - Master Bedroom",
+        ["lunch box"] = "Giftshop - Dining Room", ["cursed effigy"] = "cursed effigy spwn", ["dirigiblocks console edition"] = "Giftshop - Bunk Room",
     };
 
     private enum Type : byte { Bool = 0, Int = 1, Float = 2, Text = 3 }
@@ -149,6 +158,7 @@ internal sealed class ProgressSync
         foreach (var variable in variables.StringVariables) Add(variable, Type.Text);
         Collect(Utility, Circuits);
         Collect(House, HouseValues);
+        Collect(DayObject, DayValues);
         Collect(Rank8, new[] { RankReached });
         _log.Detail($"Gemeinsamer Fortschritt: {_entries.Count} Werte.");
     }
@@ -169,18 +179,27 @@ internal sealed class ProgressSync
     /// <summary>Manche Werte liest das Spiel nur, wenn es dazu aufgefordert wird.</summary>
     private void Apply(HashSet<string> names)
     {
-        var circuits = false;
+        bool circuits = false, safe = false;
         foreach (var name in names)
         {
             circuits |= name.StartsWith(Utility);
+            safe |= name.StartsWith("Time Lock");
+            if (Displays.TryGetValue(name, out var place) && _byName[name].Value is true) Tell(place);
             if (name == $"{House}/{Offline}") ShowSetting("SECURITY - Offline Mode", "Offline Mode Setting", (bool)_byName[name].Value ? 2 : 1);
             if (name == $"{House}/{MaxDoors}") ShowSetting("SECURITY - Security Level", "Security Level Setting", (int)_byName[name].Value switch { <= 3 => 1, 4 => 2, _ => 3 });
         }
+        if (safe) Tell("SHELTER SAFE"); // der Tresor stellt sich nach der neuen Uhrzeit
         if (!circuits) return;
         var utility = Fsms.Find(Utility);
         if (names.Contains($"{Utility}/{DarkroomLights}") && !utility.FsmVariables.GetFsmBool(DarkroomLights).Value && utility.FsmVariables.GetFsmGameObject(Darkroom).Value is { } room
             && room != null && room.activeInHierarchy && room.GetComponent<PlayMakerFSM>() is { ActiveStateName: DarkroomWaiting } lights) lights.Fsm.SetState(DarkroomTrip); // die Sicherung fliegt, wie beim Betreten
         else utility.SendEvent("Update");
+    }
+
+    /// <summary>Gibt einem Objekt Bescheid, das sich beim Global Manager angemeldet hat.</summary>
+    private static void Tell(string registered)
+    {
+        if (Fsms.Find(House)?.FsmVariables.FindFsmGameObject(registered)?.Value is { } target && target != null && target.activeInHierarchy) target.GetComponent<PlayMakerFSM>()?.SendEvent("activate");
     }
 
     private static void ShowSetting(string page, string variable, int value)

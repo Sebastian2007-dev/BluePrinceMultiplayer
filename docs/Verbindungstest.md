@@ -75,6 +75,10 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Gegenstände | gleiche Gegenstände an gleicher Stelle; was einer aufhebt, verschwindet beim anderen |
 | Truhen | öffnet einer eine Truhe, ist sie bei beiden offen, mit demselben Inhalt |
 | Tresore, Schränke, Schließfächer, Ventile, Hebel, Rätselkästen, Graben | bedient einer etwas, bewegt es sich auch beim anderen. Der darf dabei nicht einfrieren und kein Fenster aufgehen sehen. Der Inhalt liegt nur einmal da |
+| Gegenstände und Schlüssel benutzen | setzt einer einen Mikrochip oder Hebel ein, gießt er, nutzt er die Schatzkarte oder öffnet er mit einem Schlüssel ein Schließfach, eine Truhe oder eine Sanctum-Tür, geschieht es bei beiden. Verbraucht wird nur sein eigener Gegenstand |
+| Room 8 | jeder trägt seine eigene Statue. Nimmt einer eine weg, fehlt sie beim anderen, stellt er sie auf einen Sockel, steht sie dort bei beiden. Gelöst wird es zusammen |
+| Great Hall | Zwischenwände und Seite des Hebels sind bei beiden gleich |
+| Gift Shop | was einer kauft, steht danach bei beiden im passenden Raum |
 | Dartscheibe und Parlor | beide haben dasselbe Rätsel. Löst es einer, ist es bei beiden gelöst, die Belohnung liegt nur einmal da |
 | Computer | auf dem Bildschirm im Raum sieht man, was der andere dort gerade liest und tippt |
 | Teleskop | solange einer hindurchschaut, kann der andere es nicht verstellen |
@@ -118,6 +122,8 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 **Bekannte Grenzen**
 
+- In 0.16.0 neu, aber noch nicht im Spiel ausgelöst (bitte besonders darauf achten): Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor im Classroom, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren.
+- Nehmen beide in Room 8 fast gleichzeitig dieselbe Statue, haben sie beide.
 - Schritte (auch geteilte, nach dem Aufteilen) hat jeder für sich, Schlüssel, Edelsteine, Gold und Inventar nur, wenn sie nicht geteilt werden.
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.

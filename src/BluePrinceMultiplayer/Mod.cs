@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.15.0";
+    public const string Version = "0.16.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -52,6 +52,7 @@ public sealed class Mod : MelonMod
     private HouseState _house;
     private ExperimentSync _experiments;
     private WaterSync _water;
+    private Room8Sync _statues;
     private FortuneSync _fortune;
     private CatSync _cats;
     private RaritySync _rarity;
@@ -102,6 +103,7 @@ public sealed class Mod : MelonMod
         _house = new HouseState(_session, _rooms, _day, _items, _sync, HarmonyInstance, LoggerInstance);
         _experiments = new ExperimentSync(_session, _rooms, _day, _chat, LoggerInstance);
         _water = new WaterSync(_session, _rooms, _day, _world, LoggerInstance);
+        _statues = new Room8Sync(_session, _rooms, _day, LoggerInstance);
         _fortune = new FortuneSync(_session, _rooms, _day, _sync, LoggerInstance);
         _rarity = new RaritySync(_session, _rooms, _day, LoggerInstance);
         _cats = new CatSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
@@ -159,6 +161,7 @@ public sealed class Mod : MelonMod
         _house.SceneLoaded(sceneName == EstateScene);
         _experiments.SceneLoaded(sceneName == EstateScene);
         _water.SceneLoaded(sceneName == EstateScene);
+        _statues.SceneLoaded(sceneName == EstateScene);
         _fortune.SceneLoaded(sceneName == EstateScene);
         _rarity.SceneLoaded(sceneName == EstateScene);
         _cats.SceneLoaded(sceneName == EstateScene);
@@ -206,6 +209,7 @@ public sealed class Mod : MelonMod
         _house.Update();
         _experiments.Update();
         _water.Update();
+        _statues.Update();
         _rarity.Update();
         _cats.Update();
         _antechamber.Update();

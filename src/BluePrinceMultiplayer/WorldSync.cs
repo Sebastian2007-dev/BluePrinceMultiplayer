@@ -31,13 +31,63 @@ internal sealed class WorldSync
     private const int MaxText = 600;
     private const byte WholeState = 255;
 
+    /// <summary>
+    /// Nicht alles beginnt mit einem Klick auf das Objekt: Wer einen Gegenstand daran benutzt (Mikrochip, Hebel, Gießkanne,
+    /// Sanctum Key) oder in einem Fenster erst den Schlüssel wählt, löst danach ein Ereignis aus. Ab Cut geht es nur noch
+    /// den Handelnden etwas an, beim anderen wartet das Objekt dann im Zustand Rest.
+    /// </summary>
+    private sealed class Use
+    {
+        public readonly Regex Pattern;
+        public readonly string Event, First, Cut, Rest;
+        public readonly bool Single, Wake; // Wake: beim anderen noch ausgeschaltet, weil er nicht davorsteht oder keine Karte hat
+
+        public Use(string name, string signal, string first = null, string cut = null, string rest = null, bool single = false, bool wake = false)
+        {
+            Pattern = new Regex(name);
+            Event = signal;
+            First = first;
+            Cut = cut;
+            Rest = rest;
+            Single = single;
+            Wake = wake;
+        }
+    }
+
+    private static readonly Use[] Uses =
+    {
+        new("^Proximity Trigger$", "enable", cut: "State 4", rest: "Out 2"), // Mikrochip in die Säule
+        new("^Lever Trigger$", "enable"), // Hebel ins Gewächshaus
+        new("^LEVER$", "enable", "State 9", "Inventory Remove", "State 11", wake: true), // Hebel an den Spielautomaten
+        new("^Sanctum Door - ", "activate"),
+        new("^Hole Trigger$", "enable", wake: true), // Schatzkarte
+        new("Watering Zone|^Split Cat Food Bowl$", "activate", "Watered in this room"), // am Wasserhahn füllt dasselbe Ereignis nur die eigene Kanne
+        new("^SLIDE 1$", "NEXT SLIDE", single: true), // Diaprojektor
+        new(@"^(\d+ Trigger|Locker Trigger|LOCK CLICK)$", "activate"), // Schließfächer
+        new("^(Click|LID|Inside Click.*)$", "activate"), // Truhen
+        new("^(Basement|Tunnel) Door", "Go"),
+        new("^HERO (PACKAGE|FREIGHT) clickable$", "Update"),
+        new("^Clickable Keeper$", "deactivate"),
+        new("^initial click$", "Event 0"), // Schachrätsel gelöst
+        new("^SAFE$", "Tile Enter"), // Zeitschloss im Bunker
+        new("^Offering Click$", "Event 6"), // Fluch im Schrein
+    };
+    private static readonly HashSet<string> UseEvents = new(Array.ConvertAll(Uses, use => use.Event));
+
+    private static Use FindUse(string name, string signal)
+    {
+        foreach (var use in Uses)
+            if ((signal == null || use.Event == signal) && use.Pattern.IsMatch(name)) return use;
+        return null;
+    }
+
     // Eigene Abgleiche (Türen, Gegenstände), reine Ansichten, Läden und alles, was nur eine Person tun kann.
     private static readonly Regex SkippedNames = new(
         @"(^| )(doc|pic|frame)$|^Door Code$|^Standalone Door Code|EXITCLICK|Exit|EXIT|MEMO|Tent Blue|First Collider|STAIRS SKIP|End Game|Boat|Pet trigger|View$|clickright|^Click .+ Collider$|Showroom" +
         @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - .*(Dish|Lights)|Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
         RegexOptions.IgnoreCase);
-    // Dasselbe für alles, was unter einem solchen Objekt hängt: Kartenleser an Türen, Klingel und Zettel, Trophäen.
-    private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
+    // Dasselbe für alles, was unter einem solchen Objekt hängt: Kartenleser an Türen, Klingel und Zettel, Trophäen, Statuen in Room 8.
+    private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*|STARTING STATUES)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
     private const string Board = "Dartboard System/"; // die Scheibe selbst gleicht RoomPuzzles ab
     private const string Stars = "TotalStars";
     private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global |MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
@@ -45,7 +95,7 @@ internal sealed class WorldSync
 
     // Wer oder was nur den Klickenden betrifft.
     private static readonly Regex PersonalObjects = new(
-        @"FPS|Prince|TEXT POP|UI OVERLAY|Inventory|PickedUp|Gem Manager|^Gems$|^GOLD$|^Gold$|^Keys$|^STEPS$|Steps$|Camera|\bCAM\b|MENU|Menu|DARE|Door Code|DRAFT|PLAN MANAGEMENT|MASTER PICKER|StatsLogger|Persistent|Persitent|Coat ?check" +
+        @"FPS|Prince|TEXT POP|UI OVERLAY|Inventory|PickedUp|Gem Manager|^Gems$|^GOLD$|^Gold$|^Keys$|^STEPS$|Steps$|Camera|\bCAM\b|MENU|Menu|DARE|Door Code|DRAFT|PLAN MANAGEMENT|MASTER PICKER|StatsLogger|Persistent|Persitent|Coat ?check|Special Key" +
         @"|Locked |Popup| Target$|Fruit Counter|Trunk Counter|Coin Purse|Dig Engine|Detector Panel|Packing Slip|^LAB|UI Documents|You Found|Upgrade Disks|Page Turn|Sanctum Keys|Computer ?System|^Utility$", // Stromkreise und Schalter der Computer gleicht ProgressSync ab
         RegexOptions.IgnoreCase);
     private static readonly Regex PersonalActions = new(
@@ -72,6 +122,7 @@ internal sealed class WorldSync
         public FsmState Left; // der zuletzt mitgeschriebene Zustand
         public readonly List<byte> Stops = new(); // letzte Aktion, die in diesem Zustand noch lief
         public bool Ended;
+        public Use Use; // nur eigene
         public int Sent; // eigene: verschickt; fremde: abgespielt
         public PlayMakerFSM Fsm;
         public List<(FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> Transitions; // während des Abspielens abgehängt
@@ -196,6 +247,7 @@ internal sealed class WorldSync
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
         if (PlacesPeersRoom?.Invoke() == true) KeepStars(fsm, state);
+        if (fsm.GameObject is { } owner && owner.name == Cloister) KeepCloister(fsm, state);
         DoorRolls?.Invoke(fsm, state);
         if (Watched.Count > 0 && Watched.TryGetValue(fsm.Pointer, out var watcher)) watcher(state.Name);
         if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
@@ -210,22 +262,43 @@ internal sealed class WorldSync
         }
         if (_replaying || _driven.Count > 0) Drive(fsm, state);
         var transition = fsm.LastTransition;
-        if (transition == null || transition.EventName != ClickEvent && !(transition.EventName == "Press A" && fsm.GameObject?.name.Contains(PunchingBag) == true) || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
+        if (transition == null) return;
+        var use = transition.EventName is { } signal && UseEvents.Contains(signal) && fsm.GameObject is { } used ? FindUse(used.name, signal) : null;
+        if (use?.First != null && use.First != state.Name) use = null;
+        if (use == null && transition.EventName != ClickEvent && !(transition.EventName == "Press A" && fsm.GameObject?.name.Contains(PunchingBag) == true) || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
-        if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
-        _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;
-        chain = Describe(fsm);
+        if (use == null)
+        {
+            if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
+            _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;
+        }
+        chain = Describe(fsm, use != null);
         if (chain == null) return;
+        chain.Use = use;
         _recording[fsm.Pointer] = chain;
         _chains[chain.Id] = chain;
         Record(chain, state);
     }
 
-    /// <summary>Manche Räume bringen beim Aufstellen einen Stern. Der zählt nur bei dem, der sie gezogen hat, und kommt als Fortschritt an.</summary>
+    /// <summary>
+    /// Manche Räume zählen beim Aufstellen etwas hoch: Sterne, Uhren, Flure und Frühstücksräume für morgen. Das zählt nur
+    /// bei dem, der sie gezogen hat, und kommt als Fortschritt an. Ebenso, was ein verbesserter Cloister dauerhaft bringt.
+    /// </summary>
     private static void KeepStars(Fsm fsm, FsmState state)
     {
         foreach (var action in state.Actions)
-            if (action?.TryCast<SetFsmInt>() is { } number && number.variableName?.Value == Stars && fsm.GameObject?.GetComponent<Room>() != null) action.Enabled = false;
+            if (action?.TryCast<SetFsmInt>() is { } number && number.variableName?.Value is { } name && Counted.Contains(name) && fsm.GameObject?.GetComponent<Room>() != null) action.Enabled = false;
+    }
+
+    private static readonly HashSet<string> Counted = new() { Stars, "clock rooms", "TomorrowHallways", "YesterMornings" };
+    private const string Cloister = "Cloister Upgrades", CloisterStart = "State 2", PersistentName = "Global Persitent Manager";
+    private bool _cloisterForPeer;
+
+    private void KeepCloister(Fsm fsm, FsmState state)
+    {
+        if (state.Name == CloisterStart) _cloisterForPeer = PlacesPeersRoom?.Invoke() == true;
+        foreach (var action in state.Actions)
+            if (action?.TryCast<SetFsmInt>() is { } number && fsm.GetOwnerDefaultTarget(number.gameObject) is { } target && target != null && target.name == PersistentName) action.Enabled = !_cloisterForPeer;
     }
 
     // ---- Was ein nachgespieltes Objekt bei anderen Objekten auslöst
@@ -278,12 +351,13 @@ internal sealed class WorldSync
         // Eine Prüfung kann einen Zustand vorzeitig verlassen, etwa "Allowance Token schon eingesammelt". Der Rest läuft dann auch beim anderen nicht.
         if (chain.Left is { } left && left.Name == chain.States[^1] && left.ActiveActionIndex is var stop and >= 0 && stop < left.Actions.Length - 1)
             chain.Stops[^1] = (byte)Math.Min(stop, WholeState);
-        chain.States.Add(state.Name);
+        var cut = chain.Use?.Cut == state.Name;
+        chain.States.Add(cut ? chain.Use.Rest : state.Name);
         chain.Stops.Add(WholeState);
         chain.Left = state;
         Operated(chain, false);
         var transitions = state.Transitions;
-        chain.Ended = chain.States.Count >= MaxStates || transitions == null || transitions.Length == 0;
+        chain.Ended = cut || chain.Use?.Single == true || chain.States.Count >= MaxStates || transitions == null || transitions.Length == 0;
         if (!chain.Ended)
             foreach (var transition in transitions)
                 if (transition.EventName is ClickEvent or "hov" or "hovoff") chain.Ended = true; // wartet wieder auf einen Klick
@@ -291,7 +365,7 @@ internal sealed class WorldSync
         if (!_unsent.Contains(chain)) _unsent.Add(chain);
     }
 
-    private Chain Describe(Fsm fsm)
+    private Chain Describe(Fsm fsm, bool use)
     {
         var component = fsm.FsmComponent;
         if (component == null) return null;
@@ -319,10 +393,10 @@ internal sealed class WorldSync
             chain.Place = Place.Tile;
             chain.Number = tile;
             chain.Path = PathBetween(parent, target);
-            return IsSkipped(chain.Path) ? null : chain;
+            return !use && IsSkipped(chain.Path) ? null : chain;
         }
         chain.Path = PathBetween(null, target);
-        return SkippedRoots.IsMatch(chain.Path) || IsSkipped(chain.Path) ? null : chain;
+        return SkippedRoots.IsMatch(chain.Path) || !use && IsSkipped(chain.Path) ? null : chain;
     }
 
     /// <summary>Gleichnamige Geschwister bekommen ihre Nummer: "Hebel#2".</summary>
@@ -415,7 +489,7 @@ internal sealed class WorldSync
             int from = reader.ReadUInt16(), count = reader.ReadUInt16();
             if (place > Place.Item || path.Length > MaxText || from + count > MaxStates) return;
             var last = path[(path.LastIndexOf('/') + 1)..];
-            if (SkippedNames.IsMatch(last) || IsSkipped(path) || place == Place.World && SkippedRoots.IsMatch(path)) return;
+            if (SkippedNames.IsMatch(last) || IsSkipped(path) && FindUse(last, null) == null || place == Place.World && SkippedRoots.IsMatch(path)) return;
             if (!_chains.TryGetValue(id, out var chain))
             {
                 chain = new Chain { Id = id, Place = place, Number = number, Path = path, Component = component };
@@ -462,6 +536,15 @@ internal sealed class WorldSync
 
     // ---- Abspielen
 
+    /// <summary>Begann es mit einem Ereignis wie "Truhe aufgeschlossen", das nur einmal geschieht? Sockel und Hebel mit eigenem Ruhezustand zählen nicht.</summary>
+    private static bool StartsByUse(Chain chain)
+    {
+        if (FindUse(chain.Fsm.gameObject.name, null) is not { Rest: null } use) return false;
+        foreach (var transition in chain.Fsm.FsmGlobalTransitions)
+            if (transition.EventName == use.Event && transition.ToState == chain.States[0]) return true;
+        return false;
+    }
+
     /// <summary>Räume und Gegenstände können noch fehlen, ferne Bereiche sind ausgeschaltet. Dann später noch einmal.</summary>
     private void Play(Chain chain)
     {
@@ -479,6 +562,11 @@ internal sealed class WorldSync
         }
         // Die Stelle der Schatzkarte erscheint nur bei dem, der die Karte hat.
         if (chain.Fsm.gameObject.name == TreasureSpot && !chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
+        if (FindUse(chain.Fsm.gameObject.name, null) is { Wake: true })
+        {
+            if (!chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
+            if (!chain.Fsm.enabled) chain.Fsm.enabled = true;
+        }
         if (chain.Fsm.gameObject.name == LiftButtons && !chain.Fsm.gameObject.activeSelf) chain.Fsm.gameObject.SetActive(true);
         if (!chain.Fsm.gameObject.activeInHierarchy || !chain.Fsm.enabled || string.IsNullOrEmpty(chain.Fsm.ActiveStateName)) return;
         var pointer = chain.Fsm.Fsm.Pointer;
@@ -488,6 +576,12 @@ internal sealed class WorldSync
             return;
         }
 
+        if (chain.Sent == 0 && chain.Ended && chain.Fsm.ActiveStateName == chain.States[^1] && StartsByUse(chain))
+        {
+            chain.Sent = chain.States.Count; // hier längst geschehen
+            _pending.Remove(chain);
+            return;
+        }
         if (chain.Transitions == null && chain.Sent < chain.States.Count)
         {
             var now = Time.realtimeSinceStartup;
