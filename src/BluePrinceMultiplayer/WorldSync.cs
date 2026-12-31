@@ -136,6 +136,7 @@ internal sealed class WorldSync
         _operated.Clear();
         _clicked.Clear();
         _localized.Clear(); // mit der Szene verschwunden
+        _driven.Clear();
         Watched.Clear();
     }
 
@@ -196,6 +197,7 @@ internal sealed class WorldSync
             Record(chain, state);
             return;
         }
+        if (_replaying || _driven.Count > 0) Drive(fsm, state);
         var transition = fsm.LastTransition;
         if (transition == null || transition.EventName != ClickEvent || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
@@ -213,6 +215,43 @@ internal sealed class WorldSync
     {
         foreach (var action in state.Actions)
             if (action?.TryCast<SetFsmInt>() is { } number && number.variableName?.Value == Stars && fsm.GameObject?.GetComponent<Room>() != null) action.Enabled = false;
+    }
+
+    // ---- Was ein nachgespieltes Objekt bei anderen Objekten auslöst
+
+    private const float DrivenSeconds = 15f;
+    private bool _replaying;
+    private readonly Dictionary<IntPtr, (float Until, List<FsmStateAction> Muted)> _driven = new();
+
+    /// <summary>
+    /// Ein Ziffernfeld öffnet den Tresor, und erst der gibt den Spieler frei oder fährt dessen Kamera zurück. Auch solche Folgen
+    /// dürfen den eigenen Spieler nicht betreffen, wenn der andere der Auslöser war. Sonst steht man plötzlich beim Mitspieler.
+    /// </summary>
+    private void Drive(Fsm fsm, FsmState state)
+    {
+        var pointer = fsm.Pointer;
+        if (_driven.TryGetValue(pointer, out var driven))
+        {
+            foreach (var action in driven.Muted) action.Enabled = true;
+            driven.Muted.Clear();
+        }
+        else if (!_replaying) return;
+        if (_playing.ContainsKey(pointer) || fsm.GameObject is not { } go || go == null) return;
+        if (!_replaying && (Time.realtimeSinceStartup > driven.Until || !IsPeersContent(go.transform)))
+        {
+            _driven.Remove(pointer); // vorbei, oder man bedient es inzwischen selbst
+            return;
+        }
+        if (IsPersonal(go.name) || IsPersonal(go.transform.root.name) || SkippedNames.IsMatch(go.name)) return;
+        var muted = driven.Muted ?? new List<FsmStateAction>();
+        _driven[pointer] = (Time.realtimeSinceStartup + DrivenSeconds, muted);
+        Resolve(state);
+        foreach (var action in state.Actions)
+        {
+            if (action == null || !action.Enabled || action.TryCast<PmtSpawn>() != null || !IsPersonal(action, fsm)) continue;
+            action.Enabled = false;
+            muted.Add(action);
+        }
     }
 
     private static bool IsSkipped(string path)
@@ -437,7 +476,9 @@ internal sealed class WorldSync
             Mute(chain, state);
             Operated(chain, true);
             if (last) Release(chain, pointer, false);
-            chain.Fsm.Fsm.SetState(name);
+            _replaying = true;
+            try { chain.Fsm.Fsm.SetState(name); }
+            finally { _replaying = false; }
         }
         if (!chain.Ended) return;
         Unmute(chain);
@@ -569,7 +610,7 @@ internal sealed class WorldSync
         foreach (var action in state.Actions)
         {
             if (action == null || !action.Enabled) continue;
-            if (!(board && IsSignal(action)) && !(far && Sounds.IsMatch(action.GetIl2CppType().Name)) && !IsPersonal(action, state.Fsm)) continue;
+            if (!(board && IsSignal(action)) && !IsPumping(action, state.Fsm) && !(far && Sounds.IsMatch(action.GetIl2CppType().Name)) && !IsPersonal(action, state.Fsm)) continue;
             action.Enabled = false;
             chain.Muted.Add(action);
         }
@@ -592,6 +633,10 @@ internal sealed class WorldSync
             }
         }
     }
+
+    /// <summary>Die Pumpen rechnen nur bei dem, der sie bedient. Die Wasserstände gleicht WaterSync ab.</summary>
+    private static bool IsPumping(FsmStateAction action, Fsm fsm) =>
+        action.TryCast<SendEvent>()?.eventTarget?.gameObject is { } target && fsm.GetOwnerDefaultTarget(target) is { } go && go != null && go.name == WaterSync.PumpSystem;
 
     /// <summary>Teilt anderen Objekten etwas mit. Eine nachgespielte Zahl darf die Dartscheibe nicht selbst noch einmal prüfen.</summary>
     private static bool IsSignal(FsmStateAction action) =>

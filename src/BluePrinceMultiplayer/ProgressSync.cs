@@ -25,7 +25,8 @@ internal sealed class ProgressSync
     // Zustand des Programms, Uhr und Zähler, die beide Spiele beim Bauen der gleichen Räume selbst führen.
     private static readonly Regex Own = new(
         @"^(GAME CLOCK.*|longestday|AVERAGE DAY LENGTH|SaveSlot|SaveIcon|DAY|RANDOMSEED|(Load|Save) Complete|(CURSE|DARE) MODE|.*BOOL BACKUP|.*DEMO|Cheat Bool|end of day steps|.* Music Event" +
-        @"|Total(Rooms|Bedrooms|Greenrooms|Hallways|Redrooms|Shops)|TCount Explorers|Outer Drafts|Parlor[A-D]|TheStandaloneRoomDraftedToday|(The )?Dead End Record|Foundation Tile String.*|foundaiton tile|FoundationRotation)$");
+        @"|Total(Rooms|Bedrooms|Greenrooms|Hallways|Redrooms|Shops)|TCount Explorers|Outer Drafts|Parlor[A-D]|TheStandaloneRoomDraftedToday|(The )?Dead End Record|Foundation Tile String.*|foundaiton tile|FoundationRotation"+
+        @"|(Aquarium|Greenhouse|Kitchen|Pool|Reservoir|Well) Level|Tank\d ?- Pump ?[Rr]oom)$");
 
     private const string Utility = "__SYSTEM/Utility", House = "Global Manager", Rank8 = "__SYSTEM/THE GRID/RANK 8";
     private const string RankReached = "rank8reached", Dinner = "dinner is served";
@@ -35,7 +36,7 @@ internal sealed class ProgressSync
     private static readonly string[] HouseValues =
     {
         Offline, MaxDoors, "security terminal", "office terminal", "lab terminal", "shelter terminal", "Payroll",
-        "Patio Key Dug Today", "Laundry Key Dug Today", "Ivory Dice Today", "Treasure Already",
+        "Patio Key Dug Today", "Laundry Key Dug Today", "Ivory Dice Today", "Treasure Already", "prophecy today",
     };
 
     private enum Type : byte { Bool = 0, Int = 1, Float = 2, Text = 3 }

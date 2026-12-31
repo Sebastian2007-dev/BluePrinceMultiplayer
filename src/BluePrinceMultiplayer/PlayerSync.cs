@@ -35,6 +35,7 @@ internal sealed class PlayerSync
     private Vector3 _ownFeet; // letzte Position im laufenden Tag
     private float _ownYaw;
     private bool _placed;
+    private const float EntranceStart = -9f; // der Brunnen endet bei -16, die Treppe beginnt bei -4
     private const float FrozenRange = 3f; // weiter fährt keine Kamera, dann wurde die Figur versetzt
     private const float HeadHeight = 1.6f, SightInterval = 0.15f;
     private float _nextSight;
@@ -144,7 +145,8 @@ internal sealed class PlayerSync
                 _ownYaw = _player.Yaw;
                 _placed = true;
             }
-            if (now >= _nextSend)
+            // Zum Tagesbeginn fliegt die Kamera von weit hinten über den Brunnen. Die Figur erscheint erst kurz vor der Treppe.
+            if (now >= _nextSend && (_placed || _player.Feet.z > EntranceStart))
             {
                 _nextSend = now + SendInterval;
                 _session.SendPose(new PlayerPose((int)(now * 1000f), _placed ? _ownFeet : _player.Feet, _placed ? _ownYaw : _player.Yaw));

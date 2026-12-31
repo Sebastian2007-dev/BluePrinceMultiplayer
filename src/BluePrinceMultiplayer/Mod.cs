@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.12.0";
+    public const string Version = "0.13.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -51,6 +51,9 @@ public sealed class Mod : MelonMod
     private DayEnd _dayEnd;
     private HouseState _house;
     private ExperimentSync _experiments;
+    private WaterSync _water;
+    private FortuneSync _fortune;
+    private CatSync _cats;
     private ScreenShare _screens;
 #if DEV
     private DevCommands _commands;
@@ -92,6 +95,9 @@ public sealed class Mod : MelonMod
         _sync.DayEnd = _dayEnd = new DayEnd(_session, _rooms, _day, _sync, _map, _chat, LoggerInstance);
         _house = new HouseState(_session, _rooms, _day, _items, _sync, HarmonyInstance, LoggerInstance);
         _experiments = new ExperimentSync(_session, _rooms, _day, _chat, LoggerInstance);
+        _water = new WaterSync(_session, _rooms, _day, _world, LoggerInstance);
+        _fortune = new FortuneSync(_session, _rooms, _day, _sync, LoggerInstance);
+        _cats = new CatSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
@@ -138,6 +144,9 @@ public sealed class Mod : MelonMod
         _dayEnd.SceneLoaded(sceneName == EstateScene);
         _house.SceneLoaded(sceneName == EstateScene);
         _experiments.SceneLoaded(sceneName == EstateScene);
+        _water.SceneLoaded(sceneName == EstateScene);
+        _fortune.SceneLoaded(sceneName == EstateScene);
+        _cats.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
@@ -159,7 +168,7 @@ public sealed class Mod : MelonMod
         }
 
         var typing = _chat.IsTyping;
-        _chat.Update(!_inMainMenu && !_trade.IsOpen && !RoomBuilder.IsDraftOpen && !_intro.IsHolding && (!_sync.IsFrozen || _map.IsOpen || _day.IsWaiting || _dayEnd.IsResting));
+        _chat.Update(!_inMainMenu && !_trade.IsOpen && !_intro.IsHolding && (!_sync.IsFrozen || RoomBuilder.IsDraftOpen || _map.IsOpen || _day.IsWaiting || _dayEnd.IsResting));
         if (!typing) HandleKeys();
         _session.Update();
         _day.Update();
@@ -176,6 +185,8 @@ public sealed class Mod : MelonMod
         _dayEnd.Update();
         _house.Update();
         _experiments.Update();
+        _water.Update();
+        _cats.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
@@ -241,6 +252,7 @@ public sealed class Mod : MelonMod
             case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
             case "bildschirm": if (args.Length > 0) ScreenShare.Depth = DevCommands.Number(args[0]); _screens.TestShow(); return true;
+            case "halten": RemoteAvatar.Hold[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;
             case "platz": RemoteAvatar.Tune[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;
             case "blick": // Testkamera: Ort und Ziel, ohne Angaben wieder die normale
                 if (_view != null) Object.Destroy(_view);
@@ -272,6 +284,8 @@ public sealed class Mod : MelonMod
             case "chatauf": _chat.Open(); if (args.Length > 0) _chat.Type(args[0]); return true;
             case "raetsel": _puzzles.LogState(); return true;
             case "haus": if (args.Length == 2) _house.TestStar(args[0], args[1]); _house.LogState(); return true;
+            case "wasser": _water.LogState(); return true;
+            case "katze": _cats.LogState(); return true;
             case "experiment": _experiments.LogState(); return true;
             case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
             case "tagesende": _dayEnd.LogState(); return true;

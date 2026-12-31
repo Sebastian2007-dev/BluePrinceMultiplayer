@@ -227,6 +227,7 @@ internal sealed class ActionSync
             if (Array.TrueForAll(values, value => float.IsFinite(value) && Mathf.Abs(value) < 100000f)) PeerSpot = new(new Vector3(values[0], values[1], values[2]), values[3]);
         }
         PeerAction = (Motions.Act)data[5];
+        if (PeerAction == Motions.Act.Telescope && PeerSpot is { } seat && FindTelescope()?.Find(Eyepiece) is { } tube) PeerSpot = seat with { Along = tube.forward };
         PeerSequence++;
 #if DEV
         _log.Detail($"Mitspieler: {PeerAction}");

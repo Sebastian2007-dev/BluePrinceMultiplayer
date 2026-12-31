@@ -86,6 +86,11 @@ internal sealed class RemoteAvatar
     private const float MaxStationDistance = 4.5f, Near = 0.45f, Hurry = 1.4f, TurnSpeed = 420f, LiftSpeed = 1.4f;
     private const float LowHead = 0.58f; // darunter geht die Figur beim Streicheln in die Hocke
     private const string Box = "Crate B";
+#if DEV
+    public static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f };
+#else
+    private static readonly float[] Hold = { 0.30f, 0.09f, 0.0f, 0.14f, 0.06f, 0.07f };
+#endif
     private const float BoxFrom = 0.12f, BoxWidth = 0.8f, MaxLift = 0.9f;
 #if DEV
     public static float[] Tune = { 0.66f, 0.115f, 0.13f, 0.33f, 0.05f, 0.0f };
@@ -94,7 +99,11 @@ internal sealed class RemoteAvatar
 #endif
 
     /// <summary>Wo eine Handlung stattfindet: Tastatur, Okular, Grabstelle oder Tier, und wohin man dabei schaut.</summary>
-    public readonly record struct Spot(Vector3 Point, float Yaw);
+    public readonly record struct Spot(Vector3 Point, float Yaw)
+    {
+        /// <summary>Richtung des Rohrs am Teleskop.</summary>
+        public Vector3 Along { get; init; }
+    }
 
     private sealed class Station
     {
@@ -321,6 +330,11 @@ internal sealed class RemoteAvatar
             case Motions.Act.Telescope:
                 reach = Sample(act, 0f, EyeBone) + new Vector3(Tune[5], 0f, Tune[4]);
                 station.Lift = Mathf.Clamp(height - reach.y, 0f, MaxLift);
+                if (spot.Along == Vector3.zero) break;
+                // Die linke Hand stützt das Rohr von unten, die rechte liegt seitlich am Okular.
+                var eye = Sample(act, 0f, EyeBone);
+                station.Left = spot.Along * Hold[0] + Vector3.down * Hold[1] + turn * Vector3.left * Hold[2] - turn * (Sample(act, 0f, LeftHand) - eye);
+                station.Right = spot.Along * Hold[3] + Vector3.down * Hold[4] + turn * Vector3.right * Hold[5] - turn * (Sample(act, 0f, GrabHand) - eye);
                 break;
             case Motions.Act.Pet or Motions.Act.PetLow:
                 reach = Sample(act, 0.5f, Palm);
@@ -338,7 +352,41 @@ internal sealed class RemoteAvatar
         station.Position = new Vector3(spot.Point.x, _real.y, spot.Point.z) - turn * reach;
         var way = station.Position - _real;
         way.y = 0f;
+        if (act is Motions.Act.Pet or Motions.Act.PetLow)
+        {
+            // Vor dem Gatter im Kennel stehen bleiben und den Arm darüber strecken
+            var back = KeepClear(station.Position, turn * Vector3.forward);
+            station.Position -= turn * Vector3.forward * back;
+            station.Right += turn * Vector3.forward * back;
+        }
         return way.magnitude > MaxStationDistance ? null : station;
+    }
+
+    private const float Belly = 0.32f, PetSearch = 1.2f;
+
+    /// <summary>Wie weit die Figur zurücktreten muss, damit sie nicht in einem Zaun oder Möbel steht. Das Tier selbst zählt nicht.</summary>
+    private float KeepClear(Vector3 place, Vector3 forward)
+    {
+        var back = 0f;
+        foreach (var height in new[] { 0.35f, 0.6f })
+            foreach (var hit in Physics.RaycastAll(place - forward * PetSearch + Vector3.up * height, forward, PetSearch + Belly, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (IsBody(hit.transform) || hit.transform.GetComponentInParent<CharacterController>() != null || Animals.IsMatch(PathOf(hit.transform))) continue;
+                back = Mathf.Max(back, PetSearch + Belly - hit.distance);
+#if DEV
+                _log.Detail($"Beim Streicheln im Weg: {PathOf(hit.transform)} in {hit.distance:0.00}");
+#endif
+            }
+        return Mathf.Min(back, 0.6f);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Animals = new("Dog_(?!stall)|Cat|Armature|Crow_", System.Text.RegularExpressions.RegexOptions.None);
+
+    private static string PathOf(Transform part)
+    {
+        var path = part.name;
+        while ((part = part.parent) != null) path = part.name + "/" + path;
+        return path;
     }
 
     private static Vector3 ToolEnd(Motions.Tool tool)

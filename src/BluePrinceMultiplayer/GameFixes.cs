@@ -25,6 +25,27 @@ internal static class GameFixes
                 finalizer: new HarmonyMethod(typeof(GameFixes).GetMethod(nameof(AfterDeadEnd), BindingFlags.NonPublic | BindingFlags.Static)));
         }
         catch (Exception e) { log.Unusual($"Korrektur nicht möglich: {e.Message}"); }
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(ArrayListIntersect), nameof(ArrayListIntersect.OnEnter)),
+                finalizer: new HarmonyMethod(typeof(GameFixes).GetMethod(nameof(AfterIntersect), BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+        catch (Exception e) { log.Unusual($"Korrektur nicht möglich: {e.Message}"); }
+    }
+
+    private static bool _again;
+
+    /// <summary>Stellt das Spiel zwei Räume zugleich auf, vergleicht es Listen, die sich gerade ändern, und der Raum bliebe ohne Gegenstände. Noch einmal hilft.</summary>
+    private static Exception AfterIntersect(Exception __exception, ArrayListIntersect __instance)
+    {
+        if (__exception == null) return null;
+        if (_again) return null;
+        _again = true;
+        try { __instance.OnEnter(); }
+        catch (Exception) { }
+        finally { _again = false; }
+        if (!__instance.Finished) __instance.Finish();
+        return null;
     }
 
     /// <summary>Beim Ziehen von Garage oder Utility Closet fragt das Spiel nach den ersten zwei Räumen, auch wenn es sie noch nicht gibt.</summary>

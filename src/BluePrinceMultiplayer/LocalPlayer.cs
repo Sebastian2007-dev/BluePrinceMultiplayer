@@ -18,6 +18,8 @@ internal sealed class LocalPlayer
 
     private GameObject _player;
     private Il2Cpp.PlayMakerFSM _control;
+    private CharacterController _body;
+    private const float StepHeight = 0.3f;
     private float _nextSearch;
 
     public Camera Camera { get; private set; }
@@ -69,6 +71,8 @@ internal sealed class LocalPlayer
         // Beim Springen oder über Lücken bleibt die letzte Augenhöhe gültig.
         if (TryGround(eye, out var ground))
         {
+            // An Rändern (etwa am Pool) trägt das Spiel den Spieler auf unsichtbaren Flächen, der sichtbare Boden darunter liegt tiefer.
+            if (_body != null && _body.enabled && _body.isGrounded && _body.bounds.min.y is var sole && sole - ground.y is > StepHeight and < GroundRange) ground.y = sole;
             Feet = ground;
             EyeHeight = eye.y - ground.y;
         }
@@ -109,7 +113,8 @@ internal sealed class LocalPlayer
             if (camera == null) continue;
             _player = candidate;
             Camera = camera;
-            Radius = candidate.GetComponent<CharacterController>() is { } body ? body.radius * candidate.transform.lossyScale.x : 0.5f;
+            _body = candidate.GetComponent<CharacterController>();
+            Radius = _body is { } body ? body.radius * candidate.transform.lossyScale.x : 0.5f;
             return true;
         }
         return false;
