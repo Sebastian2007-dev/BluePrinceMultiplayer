@@ -14,7 +14,7 @@ namespace BluePrinceMultiplayer;
 
 /// <summary>
 /// Was es im Haus nur einmal gibt: die Sternbilder der Sternwarte, die eine Wahl im Drafting Studio, die Türen des
-/// Vestibüls und die Zählung der Sicherheitszentrale.
+/// Vestibüls, die Zählung der Sicherheitszentrale und welche Hunde im Zwinger sind.
 /// </summary>
 internal sealed class HouseState
 {
@@ -39,6 +39,7 @@ internal sealed class HouseState
     private readonly HashSet<(string Manager, string Message)> _own = new(), _peers = new();
     private readonly List<(PlayMakerFSM Fsm, int Tile)> _vestibules = new();
     private readonly HashSet<IntPtr> _held = new(); // Vestibüle, deren Türen offen bleiben, weil der Mitspieler darin steht
+    private readonly List<(Kennel_DogSwapper Swapper, int Tile)> _kennels = new();
     private bool _inEstate;
     private float _next;
     private string _ownPick = "", _peerPick = ""; // Wahl im Drafting Studio
@@ -58,6 +59,7 @@ internal sealed class HouseState
         {
             var target = room.transform.Find(Vestibule);
             if (target != null && target.GetComponent<PlayMakerFSM>() is { } fsm) _vestibules.Add((fsm, RoomSync.TileAt(room.transform.position)));
+            if (room.GetComponentInChildren<Kennel_DogSwapper>(true) is { } dogs) _kennels.Add((dogs, RoomSync.TileAt(room.transform.position)));
         };
         harmony.Patch(AccessTools.Method(typeof(ConstellationManager), nameof(ConstellationManager.OnActivate)),
             prefix: new HarmonyMethod(typeof(HouseState).GetMethod(nameof(OnStar), BindingFlags.NonPublic | BindingFlags.Static)));
@@ -70,6 +72,7 @@ internal sealed class HouseState
         _peers.Clear();
         _vestibules.Clear();
         _held.Clear();
+        _kennels.Clear();
         _ownPick = _peerPick = "";
         _pickApplied = false;
     }
@@ -83,6 +86,23 @@ internal sealed class HouseState
         UpdateStudio();
         WatchInventory();
         foreach (var (fsm, tile) in _vestibules) if (fsm != null) UpdateVestibule(fsm, tile);
+        foreach (var (swapper, tile) in _kennels) if (swapper != null) UpdateDogs(swapper, tile);
+    }
+
+    // ---- Zwinger
+
+    /// <summary>Welche Hunde wo sind, würfelt das Spiel immer wieder neu, solange niemand hinsieht. Zu zweit steht es für den Tag fest.</summary>
+    private void UpdateDogs(Kennel_DogSwapper swapper, int tile)
+    {
+        var shared = _session.IsLinked && !_session.IsSolo;
+        if (swapper.enabled == !shared) return;
+        swapper.enabled = !shared;
+        var groups = swapper.Combinations;
+        if (!shared || groups == null || groups.Length == 0) return;
+        var chosen = (int)(((uint)_day.Day + (uint)tile * 7u) % (uint)groups.Length);
+        for (var i = 0; i < groups.Length; i++) if (groups[i] != null && groups[i].activeSelf != (i == chosen)) groups[i].SetActive(i == chosen);
+        swapper.CurrentIndex = chosen;
+        _log.Detail($"Hunde im Zwinger: {groups[chosen]?.name}");
     }
 
     // ---- Sternbilder

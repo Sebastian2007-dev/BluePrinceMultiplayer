@@ -79,6 +79,29 @@ internal sealed class DevCommands
                 var defaults = Il2Cpp.ES3Settings.defaultSettings;
                 _log.Msg($"ES3-Vorgabe: Pfad {defaults.path}, Ort {defaults.location}, voll {defaults.FullPath}, Verschlüsselung {defaults.encryptionType}, Kompression {defaults.compressionType}");
                 return true;
+            case "maße": // Objekt, Muster: Ort und Größe sichtbarer Teile darunter
+                var search = new System.Text.RegularExpressions.Regex(args.Length > 1 ? string.Join("|", args[1..]) : ".", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                foreach (var part in GameObject.Find(args[0]).GetComponentsInChildren<Transform>(true))
+                {
+                    if (!search.IsMatch(part.name)) continue;
+                    var bounds = part.GetComponent<Renderer>() is { } shown ? $" Mitte {shown.bounds.center.ToString("0.000")} Größe {shown.bounds.size.ToString("0.000")} Material {string.Join(",", System.Array.ConvertAll((Material[])shown.sharedMaterials, m => m == null ? "-" : $"{m.name}<{m.shader.name}>"))}" : "";
+                    _log.Msg($"{FsmDump.PathOf(part)} {part.position.ToString("0.000")} Drehung {part.eulerAngles.ToString("0")} {(part.gameObject.activeInHierarchy ? "" : "aus")}{bounds}");
+                }
+                return true;
+            case "formen": // Muster: Formen im Speicher mit Größe in Metern
+                var shapes = new System.Text.RegularExpressions.Regex(string.Join("|", args), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                foreach (var filter in Resources.FindObjectsOfTypeAll<MeshFilter>())
+                    if (filter.sharedMesh != null && shapes.IsMatch(filter.name) && !filter.name.StartsWith("OUT"))
+                        _log.Msg($"Form {FsmDump.PathOf(filter.transform)} {Vector3.Scale(filter.sharedMesh.bounds.size, filter.transform.lossyScale).ToString("0.00")} {filter.sharedMesh.vertexCount} Punkte, Material {filter.GetComponent<MeshRenderer>()?.sharedMaterial?.name}");
+                return true;
+            case "flächen": // Objekt: Teilflächen seiner Form im eigenen Raum
+                var form = GameObject.Find(args[0]).GetComponent<MeshFilter>().sharedMesh;
+                for (var i = 0; i < form.subMeshCount; i++) _log.Msg($"Fläche {i}: Mitte {form.GetSubMesh(i).bounds.center.ToString("0.000")} Größe {form.GetSubMesh(i).bounds.size.ToString("0.000")}, lesbar {form.isReadable}");
+                return true;
+            case "kameras":
+                foreach (var camera in Resources.FindObjectsOfTypeAll<Camera>())
+                    _log.Msg($"Kamera {FsmDump.PathOf(camera.transform)} an {camera.isActiveAndEnabled} Tiefe {camera.depth} Ebenen {camera.cullingMask:X} Ziel {camera.targetTexture?.name} Ort {camera.transform.position.ToString("0.0")} Feld {camera.fieldOfView} ortho {camera.orthographic} {camera.orthographicSize} {camera.clearFlags}");
+                return true;
             case "objekte": // aktive Objekte, deren Name den Text enthält
                 foreach (var transform in UnityEngine.Object.FindObjectsOfType<Transform>())
                 {

@@ -101,11 +101,14 @@ internal sealed class WorldSync
     /// <summary>Stellt das Spiel gerade einen Raum des Mitspielers auf?</summary>
     public Func<bool> PlacesPeersRoom { private get; set; }
 
+    /// <summary>Läuft bei jedem Zustand, den eine Tür beginnt.</summary>
+    public Action<Fsm, FsmState> DoorRolls { private get; set; }
+
     private const float OperateSeconds = 4f;
     private readonly Dictionary<IntPtr, float> _clicked = new(); // selbst angeklickt, bis wann beobachtet
 
-    /// <summary>Name des selbst angeklickten Objekts und jeder Zustand, den es kurz danach erreicht.</summary>
-    public event Action<string, string> Used;
+    /// <summary>Das selbst angeklickte Objekt und jeder Zustand, den es kurz danach erreicht.</summary>
+    public event Action<Transform, string> Used;
 
     public WorldSync(SteamSession session, RoomSync rooms, DaySync day, ItemSync items, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
     {
@@ -181,11 +184,12 @@ internal sealed class WorldSync
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
         if (PlacesPeersRoom?.Invoke() == true) KeepStars(fsm, state);
+        DoorRolls?.Invoke(fsm, state);
         if (Watched.Count > 0 && Watched.TryGetValue(fsm.Pointer, out var watcher)) watcher(state.Name);
         if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
         {
             if (Time.realtimeSinceStartup > until || _playing.ContainsKey(fsm.Pointer)) _clicked.Remove(fsm.Pointer);
-            else Used?.Invoke(fsm.GameObject.name, state.Name);
+            else Used?.Invoke(fsm.GameObject.transform, state.Name);
         }
         if (_recording.Count > 0 && _recording.TryGetValue(fsm.Pointer, out var chain))
         {
@@ -195,7 +199,7 @@ internal sealed class WorldSync
         var transition = fsm.LastTransition;
         if (transition == null || transition.EventName != ClickEvent || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
-        if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.name, state.Name);
+        if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
         _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;
         chain = Describe(fsm);
         if (chain == null) return;

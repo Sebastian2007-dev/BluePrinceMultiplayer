@@ -66,7 +66,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Gemeinsame Schlüssel, Edelsteine und Gold | nur wenn eingestellt: Oben rechts stehen bei beiden dieselben Zahlen. Findet, kauft oder verbraucht einer etwas, ändert sich die Zahl gleich darauf auch beim anderen, genau einmal |
 | Läden | Commissary, Kitchen, Showroom, Armory und Locksmith bieten beiden dasselbe an. Was einer kauft, ist auch beim anderen ausverkauft, sogar wenn er gerade im selben Laden steht. Dort steht dann teils „Owned“, obwohl es der andere hat |
 | Chat | Host und Mitspieler haben verschiedene Farben, auch über den Figuren. Nachrichten kommen beim anderen an, auch bei offener Karte. Beim Tippen bewegen sich weder die eigene Figur noch der Blick |
-| Handlungen | die Figur überlegt beim Draften mit der Hand am Kinn, hält beim Öffnen der Karte einen Bauplan, tippt am Computer, schaut am Teleskop hindurch, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
+| Handlungen | die Figur überlegt beim Draften mit der Hand am Kinn, hält beim Öffnen der Karte einen Bauplan, läuft an Computer und Teleskop heran, tippt dort oder schaut hindurch, streichelt Tiere, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer genau an der Grabstelle, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, sieht ihn schon auf der Karte und bekommt ihn danach |
 | Zuschauen | während einer auswählt, steht beim anderen oben in der Mitte, wer draftet und auf welchen Raum er zeigt. Der Raum liegt auch auf der Karte |
 | Gleiche Tür | während einer auswählt, reagiert die Tür zu diesem Feld beim anderen nicht. Klicken beide gleichzeitig, entscheidet der Host, wer sie behält; beim anderen schließt sie sich, und er kann weiterlaufen |
@@ -76,11 +76,13 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Truhen | öffnet einer eine Truhe, ist sie bei beiden offen, mit demselben Inhalt |
 | Tresore, Schränke, Schließfächer, Ventile, Hebel, Rätselkästen, Graben | bedient einer etwas, bewegt es sich auch beim anderen. Der darf dabei nicht einfrieren und kein Fenster aufgehen sehen. Der Inhalt liegt nur einmal da |
 | Dartscheibe und Parlor | beide haben dasselbe Rätsel. Löst es einer, ist es bei beiden gelöst, die Belohnung liegt nur einmal da |
-| Computer | den Bildschirm sieht nur, wer davorsitzt |
+| Computer | auf dem Bildschirm im Raum sieht man, was der andere dort gerade liest und tippt |
+| Teleskop | solange einer hindurchschaut, kann der andere es nicht verstellen |
+| Experimente | startet einer im Labor ein Experiment, läuft es für beide, und keiner kann ein zweites beginnen. Im Chat steht, welches es ist. Erfolge, Pause und Wirkungen auf das Haus gelten für beide; Schritte, Schlüssel und Ähnliches bekommt, wer die Bedingung erfüllt |
 | Geräusche | was der andere bedient, hört man nur in seiner Nähe |
 | Rätsel aus der Nähe | die Figur des anderen verschwindet, solange sie einem dabei die Sicht versperrt |
 | Fortschritt | was der Mitspieler dauerhaft freischaltet, gilt auch am nächsten Tag |
-| Schlösser | dieselben Türen sind verschlossen oder Sicherheitstüren; was einer aufschließt, ist für beide offen |
+| Schlösser | dieselben Türen sind verschlossen oder Sicherheitstüren; was einer aufschließt, ist für beide offen. Ob eine Tür verschlossen ist, entscheidet sich wie im Spiel beim ersten Anklicken, dann für beide |
 | Sicherheitszentrale | Schlüsselkartensystem, Sicherheitsstufe und Offline-Modus sind bei beiden gleich, die „Estate Inventory“ zeigt dieselben Zahlen |
 | Strom | fällt im Darkroom das Licht aus oder legt einer einen Schalter um, gilt das für beide |
 | Observatory | jedes Sternbild wirkt nur einmal am Tag, gleich wer es anklickt |
@@ -89,7 +91,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Vestibule | solange jemand darin steht, schließen die Türen nicht neu |
 | Call it a Day | wer es wählt oder keine Schritte mehr hat, während der andere noch spielt, schaut ihm von hinten zu („Watching …“) und kann sich mit der Maus umsehen. Oben links stehen dabei die Schritte des anderen, die Karte lässt sich öffnen, ein Mauszeiger ist nicht zu sehen. Beim anderen verschwindet die Figur, im Chat steht eine Meldung. Der Tag endet bei beiden, sobald auch der Zweite fertig ist |
 | Verbindung weg beim Zuschauen | mit übrigen Schritten geht der eigene Tag weiter, ohne endet er |
-| Tagesende | der Mitspieler sieht „Continue“ und „Quit“ statt „Save & Continue“. Wer zuerst weitermacht, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
+| Tagesende | der Mitspieler sieht „Continue“ und „Quit“ statt „Save & Continue“. Mit „Quit“ kommt er ins Hauptmenü und verlässt die Lobby. Beendet der Host, während der Mitspieler nach „Continue“ wartet, kommt auch dieser ins Hauptmenü und bleibt in der Lobby. Wer zuerst weitermacht, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
 | Danach | beide wählen im Hauptmenü die normalen Profile: Sie müssen unverändert sein |
 
 Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft von beiden die Datei `UserData\BluePrinceMultiplayer.log` aus dem Spielordner, bevor das Spiel neu gestartet wird.
@@ -100,7 +102,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
-- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot, verschobene Seltenheiten im Conservatory und der Raum hinter der Antechamber.
+- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot, ob eine Katze im Haus ist, verschobene Seltenheiten im Conservatory und der Raum hinter der Antechamber.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.
 - Einige Listen im Spielstand (Raumstatistik, Seltenheiten, Tagebuch) führt nur der Host.
 - Trennt sich die Verbindung, kann der Mitspieler sich noch umsehen. Nach dem Tagesende landet er im Hauptmenü.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Il2Cpp;
 using Il2CppHutongGames.PlayMaker;
+using Il2CppHutongGames.PlayMaker.Actions;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppTMPro;
 using MelonLoader;
@@ -19,6 +20,7 @@ internal sealed class DayEnd
     private const string Overlay = "UI OVERLAY CAM";
     private const string Bed = "PAUSE/CALL IT A DAY TEXT", BedState = "Slept in Bedroom", BedCancel = "disable";
     private const string Tired = "ZERO STEP ENDING", TiredState = "Shelter Check", TiredChild = "GOT STEPS BACK", TiredCancel = "Got Steps Back! Yay";
+    private const string Fell = "fall", TiredText = "FADE IN Text", TiredLoop = "every frame", Blocker = "THE BIG CLICK BLOCKER";
     private const string Checks = "END OF DAYS CHECKS", Dare = "DARE ENGINE", Go = "Go";
     private static readonly string[] HiddenByYes = { "MENU", "R Button (R Press)", "Escape Menu (Esc Press)" };
     private const string Herd = "__SYSTEM/THE HERD", HerdList = "All Herd";
@@ -41,7 +43,7 @@ internal sealed class DayEnd
     private readonly List<GameObject> _shown = new(); // für den Zuschauer eingeschaltete Räume
 
     private Stage _own, _peer;
-    private bool _inEstate, _dayRan, _finishing;
+    private bool _inEstate, _dayRan, _finishing, _fell;
     private float _nextCheck, _goAt;
     private int _sentSteps = -1, _peerSteps = -1;
     private TMP_Text _stepText;
@@ -79,7 +81,7 @@ internal sealed class DayEnd
     {
         _inEstate = inEstate;
         _own = _peer = Stage.Awake;
-        _dayRan = _finishing = false;
+        _dayRan = _finishing = _fell = false;
         _held = null;
         _bed = _tired = null;
         _camera = null;
@@ -110,7 +112,7 @@ internal sealed class DayEnd
             Set(Stage.Over); // auch auf anderen Wegen, etwa durch ein Ende der Geschichte
         }
         if (_own != Stage.Resting || _finishing) return;
-        if (!_session.IsLinked && Steps > 0) WakeUp();
+        if (!_session.IsLinked && Steps > 0 && !_fell) WakeUp();
         else if (!_day.PeerIsPlaying || PeerIsDone) Finish();
         else
         {
@@ -162,7 +164,8 @@ internal sealed class DayEnd
         foreach (var action in actions) action.Enabled = true;
         state.Transitions = transitions;
         // Fenster schließen, als hätte man es sich anders überlegt.
-        if (fsm.gameObject.name == Tired) fsm.transform.Find(TiredChild)?.GetComponent<PlayMakerFSM>()?.Fsm.SetState(TiredCancel);
+        if (fsm.gameObject.name == Tired && fsm.FsmVariables.FindFsmBool(Fell)?.Value == true) CloseFall(fsm);
+        else if (fsm.gameObject.name == Tired) fsm.transform.Find(TiredChild)?.GetComponent<PlayMakerFSM>()?.Fsm.SetState(TiredCancel);
         else
         {
             fsm.SendEvent(BedCancel);
@@ -175,6 +178,17 @@ internal sealed class DayEnd
         Set(Stage.Resting);
     }
 
+    /// <summary>Nach einem Sturz sieht das Spiel keine Rückkehr vor: seine Anzeige von Hand schließen, damit man zuschauen kann.</summary>
+    private void CloseFall(PlayMakerFSM fsm)
+    {
+        _fell = true;
+        foreach (var name in new[] { TiredText, TiredLoop }) fsm.transform.Find(name)?.gameObject.SetActive(false);
+        foreach (var state in fsm.FsmStates)
+            foreach (var action in state.Actions)
+                if (action?.TryCast<ActivateGameObject>()?.gameObject?.GameObject?.Value is { } target && target != null && target.name == Blocker) target.SetActive(false);
+        fsm.gameObject.SetActive(false);
+    }
+
     /// <summary>Menüs geben den Spieler beim Schließen wieder frei.</summary>
     private void KeepFrozen()
     {
@@ -183,6 +197,7 @@ internal sealed class DayEnd
         if (control != null && !_players.IsFrozen) control.SendEvent("InvisFreeze");
     }
 
+    private readonly Dictionary<string, float> _fitted = new(); // angepasste Klickflächen und ihre Mitte
     private const float MapPause = 0.3f; // die Taste, die sie schließt, soll sie nicht gleich wieder öffnen
     private float _mapOpenUntil;
     private bool IsMapOpen => _map.IsOpen || Fsms.Find(MapMenu)?.FsmVariables.FindFsmBool("BlueprintOpen")?.Value == true;
@@ -203,7 +218,26 @@ internal sealed class DayEnd
         foreach (var (button, label) in new[] { ("YES", "CONTINUE"), ("NO", "QUIT") })
             if (question.transform.Find(button) is { } part)
                 foreach (var text in part.GetComponentsInChildren<TMP_Text>(true))
+                {
                     if (text.text.StartsWith("SAVE")) text.text = label;
+                    if (text.text == label && text.isActiveAndEnabled) FitButton(text); // vorher hat der Text noch keine Größe
+                }
+    }
+
+    /// <summary>Die Klickfläche passt nur zum langen Text des Spiels. Beim kurzen ließe sich sonst nur die linke Hälfte anklicken.</summary>
+    private void FitButton(TMP_Text text)
+    {
+        if (text.GetComponent<BoxCollider>() is not { } box || _fitted.TryGetValue(text.name, out var done) && done == box.center.x) return;
+        text.ForceMeshUpdate();
+        var shown = text.textBounds;
+#if DEV
+        _log.Detail($"Klickfläche {text.name}: {box.center.ToString("0.0")} {box.size.ToString("0.0")} -> {shown.center.ToString("0.0")} {shown.size.ToString("0.0")}");
+#endif
+        _fitted[text.name] = box.center.x;
+        if (shown.size.x is <= 0f or > 100f) return;
+        _fitted[text.name] = shown.center.x;
+        box.center = new Vector3(shown.center.x, shown.center.y, box.center.z);
+        box.size = new Vector3(shown.size.x * 1.4f, Mathf.Max(shown.size.y * 1.4f, box.size.y), box.size.z);
     }
 
     /// <summary>Als Zuschauer zählen die Schritte dessen, dem man zusieht.</summary>
@@ -245,7 +279,7 @@ internal sealed class DayEnd
         StopWatching();
         if (FindDare()?.FsmVariables.FindFsmBool("GAME OVER") is { Value: true }) return; // das Spiel zeigt schon seinen eigenen Schluss
         if (_tired == null) return;
-        foreach (var name in new[] { TiredChild, "every frame", "FADE IN Text" }) _tired.transform.Find(name)?.gameObject.SetActive(false);
+        foreach (var name in new[] { TiredChild, TiredLoop, TiredText }) _tired.transform.Find(name)?.gameObject.SetActive(false);
         _tired.gameObject.SetActive(true);
         _tired.SendEvent(Go);
     }

@@ -171,7 +171,7 @@ internal sealed class PlayerSync
             if (Actions != null && Actions.PeerSequence != _actions)
             {
                 _actions = Actions.PeerSequence;
-                _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed());
+                _avatar.Do(Actions.PeerAction, Actions.TakeGrabbed(), Actions.PeerSpot);
             }
             _inSequence = !RoomBuilder.IsDayRunning || _player.Camera == null || !_player.Camera.isActiveAndEnabled;
             var watching = DayEnd?.IsResting == true;

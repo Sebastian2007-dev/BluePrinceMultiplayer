@@ -130,7 +130,26 @@ def teleskop(rig,p):
     r.append(hand(rig,Q,pos,'L',V(.075,-.40,1.32),V(-.55,-.45,.70),V(.1,-.75,-.4)*-1,curl=44,hint=(.7,.2,-1),clav=8))
     d=Ry(tw)@V(.30,-.72,.62); r.append(hand(rig,Q,pos,'R',V(-.085,-.31,1.29),d,V(.75,.15,-.1)+.5*V(0,.6,.7),fingers=(38,44,50,56),thumb=30,reach=.10,depth=.02,hint=(.9,.25,-1)))
     return Q,pos,o,r,None
+def kraulen(rig,Q,pos,c,p,hint=(.6,.5,-.8)):
+    """rechte Hand streicht dreimal ueber den Kopf vor ihr: vor aufgelegt, zurueck leicht angehoben"""
+    u=(3*p)%1; s=smooth([(0,0),(.62,1),(1,0)],u)[0]; up=np.sin(pi*max(0,(u-.62)/.38))*.022; e=smooth([(0,0),(.12,1),(.88,1),(1,0)],p)[0]
+    t=np.asarray(c,float)+V(.012*np.sin(2*pi*u),-.05+.10*s,up); start=V(-.22,-.16,c[2]+.12); w=start*(1-e)+t*e
+    return hand(rig,Q,pos,'R',w,V(.22,-1,-.28+.25*(1-s)),V(.95,.2,.25),fingers=(10+10*s,13+12*s,17+13*s,22+12*s),thumb=10,reach=.09,depth=.022,hint=hint)
+def streicheln(rig,p):
+    """vorgebeugt, Kopf in Hueft- bis Kniehoehe"""
+    k=smooth([(0,.25),(.14,1),(.86,1),(1,.25)],p)[0]; b=np.sin(6*pi*p); pos=V(.01,.075*k,-.03-.085*k)
+    Q,o=body(rig,pos,10+18*k,12+38*k+.8*b,turn=9*k,look=30+22*k,side=-2*k+1.5*b*k,feet=((.13,-.13,10),(-.13,.10,-20)),hipturn=2*k,headturn=3*np.sin(2*pi*p))
+    r=[kraulen(rig,Q,pos,V(-.03,-.45,.62),p)]
+    r.append(hand(rig,Q,pos,'L',V(.17,-.215,.60+.10*(1-k)),V(-.15,-.55,-.85),V(-.9,-.3,.1),curl=30,reach=.08,depth=.03,hint=(1,.4,-.2)))
+    return Q,pos,o,r,None
+def hocken(rig,p):
+    """in die Hocke, fuer Katzen und liegende Hunde"""
+    k=smooth([(0,.35),(.16,1),(.84,1),(1,.35)],p)[0]; b=np.sin(6*pi*p); pos=V(.0,.10*k,-.05-.44*k)
+    Q,o=body(rig,pos,14+12*k,14+26*k+.8*b,turn=9*k,look=26+14*k,side=1.5*b*k,feet=((.14,-.16,14),(-.14,.10,-18)),headturn=3*np.sin(2*pi*p))
+    r=[kraulen(rig,Q,pos,V(-.03,-.45,.30+.35*(1-k)),p)]
+    r.append(hand(rig,Q,pos,'L',V(.17,-.24,.47+.30*(1-k)),V(-.3,-.8,-.4),V(-.9,.2,.3),curl=28,reach=.08,depth=.03,hint=(1,.3,-.2)))
+    return Q,pos,o,r,None
 # Name: (Funktion, Dauer in Sekunden, Bilder, wiederholen). Reihenfolge wie Motions.Act im Mod
-ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0),'Terminal':(terminal,4.,96,1),'Teleskop':(teleskop,6.,60,1)}
+ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0),'Terminal':(terminal,4.,96,1),'Teleskop':(teleskop,6.,60,1),'Streicheln':(streicheln,2.6,60,0),'Hocken':(hocken,2.6,60,0)}
 def action(rig,name,p):
     Q,pos,o,r,prop=ACTS[name][0](rig,p); Q['DEF-bag_main']=Q['DEF-spine.003']; return Q,pos,o,r,prop

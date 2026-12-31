@@ -242,7 +242,22 @@ Test zu zweit mit 0.10.1 (30.12.2026). Die Funde daraus, behoben mit 0.11.0 und 
 
 `Physics.SphereCastAll` gibt es im Spiel nicht mehr (beim Bauen entfernt), `RaycastAll` schon.
 
-Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Labor-Experimente, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
+Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
+
+Test zu zweit mit 0.11.0 (30.12.2026). Die Funde daraus, behoben mit 0.12.0 und geprüft auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Thema | Befund |
+|---|---|
+| Türschlösser | Es gibt zwei Würfe: einen beim Aufstellen (`The Lock Check`) und ab Reihe 4 einen zweiten beim ersten Anklicken (`Lock Check 2`, `IsDoorLockedAction`). Den zweiten kannte `LockSync` nicht; das Ergebnis geht jetzt an den anderen (Nachricht 31). Flure, Great Hall und Closed Exhibit erkennt das Spiel am zuletzt gezogenen Plan, der beim Mitspieler ein anderer ist; dort entscheidet jetzt der Raum selbst |
+| Sicherheitstüren | Sie werden erst getauscht, wenn der Raum sichtbar ist und seine Tür wartet. Räume ohne Sicherheitstür im Modell (etwa Bedroom) haben nie eine |
+| Experimente | `ExperimentSync` (Nachricht 65) überträgt Start, Zähler, Pause und die Wirkungen auf das Haus |
+| Bildschirme | `ScreenShare` (Nachricht 66) schickt das Bild der Computeranzeige verkleinert und gepackt (unter 2 KB) und legt es beim anderen vor das Glas |
+| Computer, Teleskop, Graben | Die Handlung überträgt jetzt ihren Ort. Die Figur läuft hin und greift mit den Händen nach Tastatur oder Boden |
+| „Quit“ des Gasts | Die Klickfläche gehörte zum längeren „SAVE & QUIT“, nur die linke Hälfte des kurzen Worts reagierte |
+| Host beendet nach „Continue“ | Der wartende Gast kommt ins Hauptmenü |
+| Rote Meldungen | `RoomDraftHelper.IsSlotABDeadEnd` stolpert über leere Plätze. `GameFixes` fängt das ab; ausgelöst wurde es im Test nicht |
+
+Ungeprüft: ein vollständig am Computer gestartetes Experiment, Bildschirm im Office, Öffnen der Sicherheitstür mit Karte.
 
 Folgerungen:
 
@@ -708,7 +723,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Version 0.9.0 mit zwei Spielern testen (drei Tage; zehn Punkte gefunden).
 - [x] Zuschauen nach Call it a Day, gemeinsame Dartscheibe und Parlor, volle Closets, Töne mit Ort (auf einem Rechner geprüft).
 - [x] Version 0.10.1 mit zwei Spielern testen.
-- [ ] Version 0.11.0 mit zwei Spielern testen.
+- [x] Version 0.11.0 mit zwei Spielern testen.
+- [ ] Version 0.12.0 mit zwei Spielern testen.
+- [ ] Katze abgleichen: `CatSpawner` (Entrance Hall, Kitchen, Drawing Room, Archives, Chamber of Mirrors) und `CatSpawnManager` würfeln bei jedem für sich, ob eine erscheint. Streichelt einer sie, greift seine Figur beim anderen sonst ins Leere. Vorbild: die Hunde in `HouseState.UpdateDogs`. Danach das Streicheln einer Katze im Spiel prüfen, bisher nur mit Hunden getestet.
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
 - [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.

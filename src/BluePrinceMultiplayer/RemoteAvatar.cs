@@ -68,6 +68,12 @@ internal sealed class RemoteAvatar
     private readonly Dictionary<string, Transform> _hands = new();
     private Motions.Act _act;
     private float _actTime, _fade = 1f;
+    private Station _station; // Platz, an dem die Handlung stattfindet
+    private bool _away; // die Figur steht nicht dort, wo der Spieler gemeldet ist
+    private Vector3 _real, _at;
+    private float _atYaw, _lifted;
+    private bool _known;
+    private Prop _box;
     private NQ[] _last, _fadeFrom; // zuletzt gezeigte Haltung und die, aus der gerade übergeblendet wird
     private NV _lastPelvis, _fadePelvis;
     private Prop _prop;
@@ -75,6 +81,29 @@ internal sealed class RemoteAvatar
     private const float BodyRadius = 0.3f;
     private const int BodyLayer = 0; // die Spielfigur stößt nicht an jede Ebene; Klicks prüft das Spiel nur auf Ebene 10
     private const float SqueezeDistance = 0.85f; // näher als dieser Anteil heißt ineinander, dann nicht festhalten
+
+    private const string EyeBone = Eye, Palm = "DEF-f_middle.01.R", LeftHand = "DEF-hand.L";
+    private const float MaxStationDistance = 4.5f, Near = 0.45f, Hurry = 1.4f, TurnSpeed = 420f, LiftSpeed = 1.4f;
+    private const float LowHead = 0.58f; // darunter geht die Figur beim Streicheln in die Hocke
+    private const string Box = "Crate B";
+    private const float BoxFrom = 0.12f, BoxWidth = 0.8f, MaxLift = 0.9f;
+#if DEV
+    public static float[] Tune = { 0.66f, 0.115f, 0.13f, 0.33f, 0.05f, 0.0f };
+#else
+    private static readonly float[] Tune = { 0.66f, 0.115f, 0.13f, 0.33f, 0.05f, 0.0f };
+#endif
+
+    /// <summary>Wo eine Handlung stattfindet: Tastatur, Okular, Grabstelle oder Tier, und wohin man dabei schaut.</summary>
+    public readonly record struct Spot(Vector3 Point, float Yaw);
+
+    private sealed class Station
+    {
+        public Motions.Act Act;
+        public Vector3 Position;
+        public float Yaw, Lift;
+        public Vector3 Left, Right; // so weit müssen die Hände gegenüber der Bewegung verschoben werden
+        public bool Begun, Leaves;
+    }
 
     public RemoteAvatar(string name, MelonLogger.Instance log)
     {
@@ -203,7 +232,8 @@ internal sealed class RemoteAvatar
         _last = new NQ[_moving.Length];
         _fadeFrom = new NQ[_moving.Length];
         foreach (var side in new[] { "DEF-hand.L", GrabHand }) _hands[side] = bones[Bone(side)];
-        _hands[GrabHand + "/Mitte"] = bones[Bone("DEF-f_middle.01.R")];
+        _hands[GrabHand + "/Mitte"] = bones[Bone(Palm)];
+        foreach (var name in new[] { Palm, "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone }) _hands[name] = bones[Bone(name)];
 
         var eyes = (positions[Bone(Eye)].Z - Sole) * scale;
         _baseScale = Mathf.Clamp(EyeLevel / eyes, 0.3f, 3f);
@@ -235,8 +265,181 @@ internal sealed class RemoteAvatar
         _snapshots.Add(new Snapshot { Time = time, Position = position, Yaw = yaw });
     }
 
-    /// <summary>Beginnt eine Handlung, None beendet sie. item: der dabei gegriffene Gegenstand, gehört danach der Figur.</summary>
-    public void Do(Motions.Act act, Prop item = null)
+    /// <summary>
+    /// Beginnt eine Handlung, None beendet sie. item: der dabei gegriffene Gegenstand, gehört danach der Figur.
+    /// Mit einem Ort läuft die Figur erst dorthin.
+    /// </summary>
+    public void Do(Motions.Act act, Prop item = null, Spot? spot = null)
+    {
+        if (act == Motions.Act.None && _station != null)
+        {
+            // Kurze Handlungen laufen zu Ende, auch wenn die Figur noch unterwegs war.
+            if (!_motions.IsLoop(_station.Act)) { _station.Leaves = true; return; }
+            LeaveStation();
+        }
+        else if (act != Motions.Act.None && spot is { } place && _known && Plan(act, place) is { } station)
+        {
+            if (_station != null && _station.Act == station.Act && _station.Begun && _motions.IsLoop(act)) return;
+            Perform(Motions.Act.None);
+            _box?.Destroy();
+            _box = null;
+            _station = station;
+            _away = true;
+            return;
+        }
+        else if (_station != null) LeaveStation();
+        Perform(act, item);
+    }
+
+    private void LeaveStation()
+    {
+        _station = null;
+        _box?.Destroy();
+        _box = null;
+    }
+
+    /// <summary>Wo die Figur stehen muss, damit Hände, Auge oder Werkzeug an der richtigen Stelle sind.</summary>
+    private Station Plan(Motions.Act act, Spot spot)
+    {
+        var turn = Quaternion.Euler(0f, spot.Yaw, 0f);
+        var height = spot.Point.y - _real.y;
+        if (act == Motions.Act.Pet && height < LowHead) act = Motions.Act.PetLow;
+        var station = new Station { Act = act, Yaw = spot.Yaw };
+        Vector3 reach;
+        switch (act)
+        {
+            case Motions.Act.Terminal:
+                reach = Vector3.forward * Tune[0];
+                foreach (var side in new[] { -1f, 1f })
+                {
+                    var keys = turn * new Vector3(side * Tune[1], Tune[2], Tune[0] - Tune[3]) + Vector3.up * height;
+                    var shift = keys - turn * Sample(act, 0.25f, side < 0f ? LeftHand : GrabHand);
+                    if (side < 0f) station.Left = shift;
+                    else station.Right = shift;
+                }
+                break;
+            case Motions.Act.Telescope:
+                reach = Sample(act, 0f, EyeBone) + new Vector3(Tune[5], 0f, Tune[4]);
+                station.Lift = Mathf.Clamp(height - reach.y, 0f, MaxLift);
+                break;
+            case Motions.Act.Pet or Motions.Act.PetLow:
+                reach = Sample(act, 0.5f, Palm);
+                station.Right = Vector3.up * (height + 0.06f - reach.y);
+                break;
+            case Motions.Act.Dig or Motions.Act.Jackhammer when _motions.ToolOf(act) is { } tool:
+                // Stiel vom Griff aus verlängern, bis er den Boden erreicht
+                var hand = Sample(act, act == Motions.Act.Dig ? 0.36f : 0f, tool.Hand, new Vector3(tool.Position.X, tool.Position.Y, tool.Position.Z));
+                var tip = Sample(act, act == Motions.Act.Dig ? 0.36f : 0f, tool.Hand, ToolEnd(tool)) - hand;
+                reach = tip.y < -0.05f ? hand - tip * (hand.y / tip.y) : Vector3.forward * 0.5f;
+                break;
+            default: return null;
+        }
+        reach.y = 0f;
+        station.Position = new Vector3(spot.Point.x, _real.y, spot.Point.z) - turn * reach;
+        var way = station.Position - _real;
+        way.y = 0f;
+        return way.magnitude > MaxStationDistance ? null : station;
+    }
+
+    private static Vector3 ToolEnd(Motions.Tool tool)
+    {
+        var end = new Quaternion(tool.Rotation.X, tool.Rotation.Y, tool.Rotation.Z, tool.Rotation.W) * Vector3.up * tool.Scale;
+        return new Vector3(tool.Position.X, tool.Position.Y, tool.Position.Z) + end;
+    }
+
+    /// <summary>Ort eines Körperteils während einer Handlung, gegenüber den Füßen und der Blickrichtung.</summary>
+    private Vector3 Sample(Motions.Act act, float phase, string bone, Vector3 offset = default)
+    {
+        var weights = new float[_weights.Length];
+        weights[0] = 1f;
+        _motions.Blend(weights, 0f, 0f);
+        _motions.Overlay(act, phase, 1f);
+        Apply();
+        return _root.transform.InverseTransformPoint(_hands[bone].TransformPoint(offset));
+    }
+
+    /// <summary>Führt die Figur zu ihrem Platz und danach zurück zum Spieler.</summary>
+    private void Travel(ref Vector3 position, ref float yaw, float speed, float deltaTime)
+    {
+        _real = position;
+        _known = true;
+        if (!_away)
+        {
+            _at = position;
+            _atYaw = yaw;
+            _lifted = 0f;
+            return;
+        }
+        var goal = _station?.Position ?? position;
+        var goalYaw = _station?.Yaw ?? yaw;
+        var way = goal - _at;
+        way.y = 0f;
+        var distance = way.magnitude;
+        if (distance > TeleportDistance)
+        {
+            LeaveStation();
+            _away = false;
+            _at = position;
+            _atYaw = yaw;
+            return;
+        }
+        var pace = Mathf.Max(WalkSpeed * (distance > Hurry ? 1.5f : 0.9f), _station == null ? speed * 1.3f : 0f) * deltaTime;
+        var there = distance <= pace;
+        _at = there ? new Vector3(goal.x, _at.y, goal.z) : _at + way / distance * pace;
+        _at.y = Mathf.Lerp(_at.y, goal.y, 1f - Mathf.Exp(-10f * deltaTime));
+        _atYaw = Mathf.MoveTowardsAngle(_atYaw, distance > Near ? Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg : goalYaw, TurnSpeed * deltaTime);
+        var arrived = there && Mathf.Abs(Mathf.DeltaAngle(_atYaw, goalYaw)) < 3f;
+        if (_station == null)
+        {
+            _lifted = Mathf.MoveTowards(_lifted, 0f, LiftSpeed * deltaTime);
+            if (arrived && _lifted == 0f) _away = false;
+        }
+        else if (arrived && !_station.Begun)
+        {
+            _station.Begun = true;
+            if (_station.Lift > BoxFrom)
+            {
+                _box = Prop.Sized(Box, new Vector3(BoxWidth, _station.Lift, BoxWidth));
+                _box?.Place(new Vector3(goal.x, goal.y, goal.z), Quaternion.Euler(0f, goalYaw, 0f), 0);
+            }
+            Perform(_station.Act);
+        }
+        if (_station is { Begun: true }) _lifted = Mathf.MoveTowards(_lifted, _station.Lift, LiftSpeed * deltaTime);
+        _box?.Show(1f - _clear, _hidden);
+        position = _at + Vector3.up * _lifted;
+        yaw = _atYaw;
+    }
+
+    /// <summary>Verschiebt eine Hand. Schulter und Ellbogen folgen, die Hand behält ihre Haltung.</summary>
+    private void Reach(string side, Vector3 shift)
+    {
+        Transform upper = _hands["DEF-upper_arm." + side], lower = _hands["DEF-forearm." + side], hand = _hands["DEF-hand." + side];
+        Vector3 a = upper.position, b = lower.position, c = hand.position, goal = c + shift;
+        var keep = hand.rotation;
+        float first = Vector3.Distance(a, b), second = Vector3.Distance(b, c), length = Mathf.Clamp(Vector3.Distance(a, goal), Mathf.Abs(first - second) + 0.01f, (first + second) * 0.995f);
+        var axis = Vector3.Cross(b - a, c - a).normalized;
+        if (axis == Vector3.zero) return;
+        float Angle(float opposite, float x, float y) => Mathf.Acos(Mathf.Clamp((x * x + y * y - opposite * opposite) / (2f * x * y), -1f, 1f)) * Mathf.Rad2Deg;
+        var bend = Angle(second, first, length) - Vector3.Angle(b - a, c - a);
+        upper.rotation = Quaternion.AngleAxis(-bend, axis) * upper.rotation;
+        // Der Unterarm zeigt danach vom neuen Ellbogen in die Länge, die das Ziel braucht
+        var elbow = lower.position;
+        var wrist = a + (c - a).normalized * length;
+        lower.rotation = Quaternion.FromToRotation(hand.position - elbow, wrist - elbow) * lower.rotation;
+        upper.rotation = Quaternion.FromToRotation(hand.position - a, goal - a) * upper.rotation;
+        hand.rotation = keep;
+    }
+
+    private void ReachStation()
+    {
+        if (_station is not { Begun: true } || _act != _station.Act) return;
+        var weight = Mathf.SmoothStep(0f, 1f, _fade);
+        if (_act is Motions.Act.Pet or Motions.Act.PetLow) weight = Mathf.SmoothStep(0f, 1f, Mathf.Min(_actTime, 1f - _actTime) / 0.13f);
+        if (_station.Left != Vector3.zero) Reach("L", _station.Left * weight);
+        if (_station.Right != Vector3.zero) Reach("R", _station.Right * weight);
+    }
+
+    private void Perform(Motions.Act act, Prop item = null)
     {
         _prop?.Destroy();
         _prop = null;
@@ -272,7 +475,8 @@ internal sealed class RemoteAvatar
         if (_motions.IsLoop(_act)) _actTime = Mathf.Repeat(_actTime, 1f);
         else if (_actTime >= 1f)
         {
-            Do(Motions.Act.None);
+            Perform(Motions.Act.None);
+            if (_station is { Begun: true }) LeaveStation();
             return;
         }
         var size = _act == Motions.Act.Grab ? (_actTime > GrabFrom && _actTime < GrabUntil ? 1f : 0f) : _fade;
@@ -286,6 +490,7 @@ internal sealed class RemoteAvatar
         if (!IsAlive || _snapshots.Count == 0) return;
 
         Interpolate(now - InterpolationDelay - ExtraDelay, out var position, out var yaw);
+        Travel(ref position, ref yaw, _snapshots.Count > 1 ? Vector3.Distance(_snapshots[0].Position, _snapshots[1].Position) / Mathf.Max(0.02f, _snapshots[1].Time - _snapshots[0].Time) : 0f, deltaTime);
         var transform = _root.transform;
         var moved = position - transform.position;
         moved.y = 0f;
@@ -351,6 +556,17 @@ internal sealed class RemoteAvatar
         var rotations = _motions.Rotations;
         Array.Copy(rotations, _last, _last.Length);
         _lastPelvis = _motions.PelvisPosition;
+        Apply();
+        ReachStation();
+#if DEV
+        if (_station is { Begun: true } && _act == _station.Act && _station.Lift == 0f && Mathf.Abs(_actTime - 0.36f) < 0.02f)
+            _log.Detail($"Bei {_actTime:0.00}: Werkzeug {_prop?.Describe()}, Hand {_hands[Palm].position.ToString("0.00")}, Figur {_root.transform.position.ToString("0.00")} {_root.transform.eulerAngles.y:0}, geplant {_station.Position.ToString("0.00")} {_station.Yaw:0}");
+#endif
+    }
+
+    private void Apply()
+    {
+        var rotations = _motions.Rotations;
         Quaternion rotation;
         for (var i = 0; i < _moving.Length; i++)
         {
@@ -589,6 +805,8 @@ internal sealed class RemoteAvatar
     {
         _prop?.Destroy();
         _prop = null;
+        _box?.Destroy();
+        _box = null;
         ForgetGhost();
         if (_root != null) UnityEngine.Object.Destroy(_root);
         _root = null;

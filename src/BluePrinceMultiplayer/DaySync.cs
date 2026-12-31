@@ -15,6 +15,7 @@ internal sealed class DaySync
     private const string OverlayRoot = "UI OVERLAY CAM";
     private const string ContinueScreen = "PAUSE/SAVE & CONTINUE";
     private const string ContinueState = "State 3"; // schickt SAVE DATA SAVE
+    private const string QuitState = "Save & Quit", QuitSent = "State 1"; // der Spieler hat Quit gewählt
     private const string MenuContinue = "MAIN MENU";
     private const string MenuContinueChild = "MAINMENU LAYOUT/Continue Click";
     private const string MenuReadyState = "State 3";
@@ -37,7 +38,7 @@ internal sealed class DaySync
 
     private Phase _phase, _peerPhase;
     private int _peerDay;
-    private bool _inMenu, _inEstate, _released, _startWhenReady;
+    private bool _inMenu, _inEstate, _released, _startWhenReady, _quits;
     private float _nextCheck, _coverUntil, _launchUntil;
 
     // Übertragung: Host sendet stückweise, Gast sammelt.
@@ -82,6 +83,12 @@ internal sealed class DaySync
         _released = false;
         Notice = "";
         Day = 0;
+        if (inEstate) _quits = false;
+        else if (inMenu && _quits)
+        {
+            _quits = false;
+            if (_session.IsRunningAsGuest) _session.Stop("guest quit at the end of the day"); // sonst holt ihn der nächste Tag des Hosts zurück
+        }
         if (inEstate)
         {
             Day = GuestSave.Active ? _copyDay : _session.IsRunningAsGuest ? 0 : new System.Random().Next(1, int.MaxValue);
@@ -89,7 +96,7 @@ internal sealed class DaySync
             _outgoing = null;
         }
         if (inEstate) _phase = Phase.Playing;
-        else if (inMenu || _phase != Phase.Starting) _phase = Phase.Menu; // beim Laden kommen Szenen dazwischen
+        else if (inMenu || _phase == Phase.Playing) _phase = Phase.Menu; // beim Laden kommen Szenen dazwischen
         if (inMenu && GuestSave.Active && !_startWhenReady && !_session.IsLinked) LeaveCopy();
         SendState();
     }
@@ -320,6 +327,7 @@ internal sealed class DaySync
         var screen = Fsms.Find(OverlayRoot, ContinueScreen);
         if (screen == null) return;
         var shared = _session.IsLinked || GuestSave.Active;
+        if (GuestSave.Active && screen.gameObject.activeInHierarchy && screen.ActiveStateName is (QuitState or QuitSent)) _quits = true;
         // Ohne Mitspieler läuft das Spiel unverändert.
         if (!_released) SetContinueEnabled(screen, !shared);
         if (_released || !shared || !screen.gameObject.activeInHierarchy || screen.ActiveStateName != ContinueState)
@@ -342,7 +350,7 @@ internal sealed class DaySync
                 if (UseReady()) Release("SAVE DATA SAVE");
                 else Release("SAVE DATA QUIT");
             }
-            else if (!_session.IsLinked) Release("SAVE DATA QUIT");
+            else if (!_session.IsLinked || _peerPhase == Phase.Menu) Release("SAVE DATA QUIT"); // der Host hat aufgehört
             else
             {
                 if (_peerPhase == Phase.Playing && _peerDay != _copyDay && Time.realtimeSinceStartup > _incomingDeadline) RequestCopy();

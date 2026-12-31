@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using Il2Cpp;
 using Il2CppHutongGames.PlayMaker;
 using Il2CppHutongGames.PlayMaker.Actions;
 using MelonLoader;
@@ -18,6 +19,19 @@ internal static class GameFixes
                 prefix: new HarmonyMethod(typeof(GameFixes).GetMethod(nameof(OnSubstring), BindingFlags.NonPublic | BindingFlags.Static)));
         }
         catch (Exception e) { log.Unusual($"Korrektur nicht möglich: {e.Message}"); }
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(RoomDraftHelper), nameof(RoomDraftHelper.IsSlotABDeadEnd)),
+                finalizer: new HarmonyMethod(typeof(GameFixes).GetMethod(nameof(AfterDeadEnd), BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+        catch (Exception e) { log.Unusual($"Korrektur nicht möglich: {e.Message}"); }
+    }
+
+    /// <summary>Beim Ziehen von Garage oder Utility Closet fragt das Spiel nach den ersten zwei Räumen, auch wenn es sie noch nicht gibt.</summary>
+    private static Exception AfterDeadEnd(Exception __exception, ref bool __result)
+    {
+        if (__exception != null) __result = false;
+        return null;
     }
 
     /// <summary>

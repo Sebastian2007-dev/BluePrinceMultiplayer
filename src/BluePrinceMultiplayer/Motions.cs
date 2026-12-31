@@ -15,7 +15,7 @@ internal sealed class Motions
     public enum Move { Stand, Walk, Back, Left, Right, Run }
 
     /// <summary>Handlungen, meist mit Werkzeug. Reihenfolge wie ACTS in tools/animation/act.py, die Nummer geht auch übers Netz.</summary>
-    public enum Act : byte { None, Draft, Grab, Map, Hammer, PowerHammer, Jackhammer, Craft, Dig, Terminal, Telescope }
+    public enum Act : byte { None, Draft, Grab, Map, Hammer, PowerHammer, Jackhammer, Craft, Dig, Terminal, Telescope, Pet, PetLow }
 
     /// <summary>Werkzeug einer Handlung und seine feste Lage an der Hand.</summary>
     public sealed class Tool

@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.11.0";
+    public const string Version = "0.12.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -50,6 +50,8 @@ public sealed class Mod : MelonMod
     private RoomPuzzles _puzzles;
     private DayEnd _dayEnd;
     private HouseState _house;
+    private ExperimentSync _experiments;
+    private ScreenShare _screens;
 #if DEV
     private DevCommands _commands;
     private AvatarDemo _demo;
@@ -75,7 +77,7 @@ public sealed class Mod : MelonMod
         _menu = new MultiplayerMenu(_session, _day, _lobby, LoggerInstance);
         _rooms = new RoomSync(_session, _day, LoggerInstance);
         _items = new ItemSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
-        _locks = new LockSync(_session, _rooms, _day, LoggerInstance);
+        _locks = new LockSync(_session, _rooms, _day, HarmonyInstance, LoggerInstance);
         _drafts = new DraftView(_session, _rooms, _day, LoggerInstance);
         _intro = new IntroSync(_session, _day, LoggerInstance);
         _progress = new ProgressSync(_session, _rooms, _day, LoggerInstance);
@@ -89,10 +91,13 @@ public sealed class Mod : MelonMod
         _puzzles = new RoomPuzzles(_session, _rooms, _day, _world, LoggerInstance);
         _sync.DayEnd = _dayEnd = new DayEnd(_session, _rooms, _day, _sync, _map, _chat, LoggerInstance);
         _house = new HouseState(_session, _rooms, _day, _items, _sync, HarmonyInstance, LoggerInstance);
+        _experiments = new ExperimentSync(_session, _rooms, _day, _chat, LoggerInstance);
+        _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
         _world.Ear = () => _sync.Local.Camera;
-        _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance);
+        _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance) { OwnPosition = () => _sync.OwnPosition };
+        _screens = new ScreenShare(_session, _day, _sync, _actions, LoggerInstance);
 #if DEV
         _demo = new AvatarDemo(LoggerInstance) { OwnName = () => _lobby.OwnName };
         _commands = new DevCommands(LoggerInstance, RunCommand);
@@ -122,6 +127,7 @@ public sealed class Mod : MelonMod
         _progress.SceneLoaded(sceneName == EstateScene);
         _world.SceneLoaded(sceneName == EstateScene);
         _actions.SceneLoaded(sceneName == EstateScene);
+        _screens.SceneLoaded(sceneName == EstateScene);
         _steps.SceneLoaded(sceneName == EstateScene);
         _map.SceneLoaded(sceneName == EstateScene);
         _trade.SceneLoaded(sceneName == EstateScene);
@@ -131,6 +137,7 @@ public sealed class Mod : MelonMod
         _puzzles.SceneLoaded(sceneName == EstateScene);
         _dayEnd.SceneLoaded(sceneName == EstateScene);
         _house.SceneLoaded(sceneName == EstateScene);
+        _experiments.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
         _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
@@ -168,9 +175,11 @@ public sealed class Mod : MelonMod
         _puzzles.Update();
         _dayEnd.Update();
         _house.Update();
+        _experiments.Update();
         _progress.Update();
         _world.Update();
         _actions.Update();
+        _screens.Update();
         _steps.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
@@ -231,6 +240,20 @@ public sealed class Mod : MelonMod
             case "mitspieler" when args.Length == 3: _sync.TestPeer(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])); return true;
             case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
+            case "bildschirm": if (args.Length > 0) ScreenShare.Depth = DevCommands.Number(args[0]); _screens.TestShow(); return true;
+            case "platz": RemoteAvatar.Tune[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;
+            case "blick": // Testkamera: Ort und Ziel, ohne Angaben wieder die normale
+                if (_view != null) Object.Destroy(_view);
+                _view = null;
+                if (args.Length != 6 || _sync.Local.Camera is not { } eye) return true;
+                var at = System.Array.ConvertAll(args, DevCommands.Number);
+                _view = new GameObject("Test Camera");
+                var camera = _view.AddComponent<Camera>();
+                camera.CopyFrom(eye);
+                camera.depth = 0.5f;
+                _view.transform.position = new Vector3(at[0], at[1], at[2]);
+                _view.transform.LookAt(new Vector3(at[3], at[4], at[5]));
+                return true;
             case "befreien": Unstick(); return true;
             case "vorspann": _intro.LogState(); return true;
             case "schloesser": _locks.LogDoors(); return true;
@@ -249,6 +272,7 @@ public sealed class Mod : MelonMod
             case "chatauf": _chat.Open(); if (args.Length > 0) _chat.Type(args[0]); return true;
             case "raetsel": _puzzles.LogState(); return true;
             case "haus": if (args.Length == 2) _house.TestStar(args[0], args[1]); _house.LogState(); return true;
+            case "experiment": _experiments.LogState(); return true;
             case "namen": ModSettings.NameTags = (NameTags)int.Parse(args[0]); return true;
             case "tagesende": _dayEnd.LogState(); return true;
             case "schriftbogen": Hud.TestFonts = args.Length == 0 || args[0] == "1"; return true;
@@ -300,6 +324,7 @@ public sealed class Mod : MelonMod
 
 #if DEV
     private string _testCover;
+    private GameObject _view;
 #endif
 
     private void DrawEstate()

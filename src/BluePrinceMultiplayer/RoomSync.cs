@@ -145,6 +145,7 @@ internal sealed class RoomSync
     }
 
     /// <summary>Ein Raum des Mitspielers entsteht gerade oder ist noch dabei, sich einzurichten.</summary>
+    public bool IsPeers(Room room) => IsPeers(TileAt(room.transform.position));
     public bool PlacesPeersRoom => _building != null || Time.realtimeSinceStartup < _settledAt;
 
     public float SecondsSinceBuilt(int tile)

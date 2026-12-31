@@ -82,6 +82,35 @@ internal sealed class Prop
         return prop;
     }
 
+    /// <summary>Eine Form aus dem Spiel, auf diese Größe in Metern gebracht. Der Ursprung liegt unten in der Mitte. Null, wenn es sie nicht gibt.</summary>
+    public static Prop Sized(string name, Vector3 size)
+    {
+        var source = Find(name);
+        if (source == null) return null;
+        var prop = new Prop(name);
+        var bounds = source.sharedMesh.bounds;
+        var scale = new Vector3(size.x / bounds.size.x, size.y / bounds.size.y, size.z / bounds.size.z);
+        var part = new GameObject(name);
+        part.transform.SetParent(prop._root.transform, false);
+        part.transform.localScale = scale;
+        part.transform.localPosition = Vector3.up * (size.y / 2f) - Vector3.Scale(bounds.center, scale);
+        part.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
+        var copy = part.AddComponent<MeshRenderer>();
+        copy.sharedMaterials = source.GetComponent<MeshRenderer>().sharedMaterials;
+        prop._renderers.Add(copy);
+        return prop;
+    }
+
+#if DEV
+    public string Describe() => $"von {_root.transform.position.ToString("0.00")} bis {_root.transform.TransformPoint(Vector3.up).ToString("0.00")}, Form {(_renderers.Count > 0 ? _renderers[0].bounds.min.ToString("0.00") + _renderers[0].bounds.max.ToString("0.00") : "")}";
+#endif
+
+    public void Place(Vector3 position, Quaternion rotation, int layer)
+    {
+        _root.transform.SetPositionAndRotation(position, rotation);
+        foreach (var renderer in _renderers) renderer.gameObject.layer = layer;
+    }
+
     private void Copy(Transform source, Transform origin, Transform parent)
     {
         foreach (var filter in source.GetComponentsInChildren<MeshFilter>(true))
