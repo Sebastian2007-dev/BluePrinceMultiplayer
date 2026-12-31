@@ -42,7 +42,7 @@ internal sealed class CatSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _spawners.Clear();
+        _spawners.RemoveAll(spawner => spawner == null); // die der Eingangshalle melden sich schon vorher
         _decided = false;
         _tile = 0;
     }

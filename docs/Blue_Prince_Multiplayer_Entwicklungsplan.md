@@ -244,6 +244,22 @@ Test zu zweit mit 0.10.1 (30.12.2026). Die Funde daraus, behoben mit 0.11.0 und 
 
 Ungeprüft: Coat Check und Workshop als Tauschort (nur das Verbot außerhalb wurde geprüft), Sicherheitstür mit Karte, Hebel im Keller, Dampfrätsel im Zusammenspiel, Rechenaufwand auf schwachen Rechnern. Nicht abgeglichen werden Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot sowie Listen im Spielstand (etwa `RoomRecords`, `Rarity Shifts`).
 
+Test zu zweit mit 0.12.0 (31.12.2026). Die Funde daraus, behoben mit 0.13.0 und geprüft auf einem Rechner mit nachgestelltem Mitspieler:
+
+| Fund | Ursache und Lösung |
+|---|---|
+| Figur startet am Tagesbeginn in der Luft hinter dem Brunnen | gesendet wurde die Kamerafahrt; die Figur erscheint jetzt erst kurz vor der Treppe |
+| Hände am Teleskop greifen daneben | Richtung des Rohrs war nach unten gespiegelt; sie kommt jetzt aus Okular und Rohrmitte |
+| Chat beim Draften | lässt sich öffnen, Enter wählt dabei keine Karte |
+| Wasserstände | `WaterSync`: neun Stände über den Verteiler „The Pump“; nur wer pumpt, rechnet |
+| Alzara | `FortuneSync`: eine Vorhersage am Tag, wer dabei steht, sieht sie mit |
+| Tresor holt den anderen heran | nachgespielte Objekte dürfen fremde Zustandsautomaten nicht mehr dazu bringen, Kamera und Spieler zu bewegen |
+| Figur im Pool | am Beckenrand zählt die Sohle des Spielers statt des Bodens darunter |
+| Streicheln durch das Gatter | die Figur bleibt vor Zaun und Wand stehen und beugt sich darüber |
+| Roter Fehler `ArrayListIntersect` | wird abgefangen und einmal wiederholt (nicht nachgestellt) |
+| Katze | `CatSync`: eine am Tag, bei beiden am selben Ort |
+| Verschobene Seltenheiten | `RaritySync`: gemeinsame Tabelle „Rarity Shifts“, danach ordnet das Spiel die Stapel neu |
+
 Test zu zweit mit 0.11.0 (30.12.2026). Die Funde daraus, behoben mit 0.12.0 und geprüft auf einem Rechner mit nachgestelltem Mitspieler:
 
 | Thema | Befund |
@@ -724,8 +740,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Zuschauen nach Call it a Day, gemeinsame Dartscheibe und Parlor, volle Closets, Töne mit Ort (auf einem Rechner geprüft).
 - [x] Version 0.10.1 mit zwei Spielern testen.
 - [x] Version 0.11.0 mit zwei Spielern testen.
-- [ ] Version 0.12.0 mit zwei Spielern testen.
-- [ ] Katze abgleichen: `CatSpawner` (Entrance Hall, Kitchen, Drawing Room, Archives, Chamber of Mirrors) und `CatSpawnManager` würfeln bei jedem für sich, ob eine erscheint. Streichelt einer sie, greift seine Figur beim anderen sonst ins Leere. Vorbild: die Hunde in `HouseState.UpdateDogs`. Danach das Streicheln einer Katze im Spiel prüfen, bisher nur mit Hunden getestet.
+- [x] Version 0.12.0 mit zwei Spielern testen.
+- [ ] Version 0.13.0 mit zwei Spielern testen.
+- [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
 - [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.
@@ -736,7 +753,7 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Gegenstände, Truhen und Türschlösser abgleichen (auf einem Rechner geprüft).
 - [ ] Gemeinsamen Tag mit zwei Spielern testen (Anleitung: `Verbindungstest.md`).
 - [x] Fortschritt des Gasts zum Host übertragen, Rätsel und Interaktionen abgleichen (auf einem Rechner geprüft).
-- [ ] Trading Post, Werkbank, Labor und Listen im Spielstand abgleichen.
+- [ ] Trading Post, Werkbank, Spielautomaten und Listen im Spielstand abgleichen.
 - [ ] Erkenntnisse, Blocker und Entscheidungen dokumentieren.
 - [ ] Anschließend Protokoll- und State-Modell ausarbeiten, bevor Gameplay-Code großflächig erweitert wird.
 

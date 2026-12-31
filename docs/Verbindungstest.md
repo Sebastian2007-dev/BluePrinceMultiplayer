@@ -65,7 +65,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Gemeinsames Inventar | nur wenn eingestellt: Was einer aufhebt, haben beide; was einer verbraucht, ist bei beiden weg. Getrennt bleiben Sanctum Keys, Key 46, Upgrade Disks, Microchips, Stoppuhr und Cursed Effigy |
 | Gemeinsame Schlüssel, Edelsteine und Gold | nur wenn eingestellt: Oben rechts stehen bei beiden dieselben Zahlen. Findet, kauft oder verbraucht einer etwas, ändert sich die Zahl gleich darauf auch beim anderen, genau einmal |
 | Läden | Commissary, Kitchen, Showroom, Armory und Locksmith bieten beiden dasselbe an. Was einer kauft, ist auch beim anderen ausverkauft, sogar wenn er gerade im selben Laden steht. Dort steht dann teils „Owned“, obwohl es der andere hat |
-| Chat | Host und Mitspieler haben verschiedene Farben, auch über den Figuren. Nachrichten kommen beim anderen an, auch bei offener Karte. Beim Tippen bewegen sich weder die eigene Figur noch der Blick |
+| Chat | Host und Mitspieler haben verschiedene Farben, auch über den Figuren. Nachrichten kommen beim anderen an, auch bei offener Karte und beim Draften. Beim Tippen bewegen sich weder die eigene Figur noch der Blick |
 | Handlungen | die Figur überlegt beim Draften mit der Hand am Kinn, hält beim Öffnen der Karte einen Bauplan, läuft an Computer und Teleskop heran, tippt dort oder schaut hindurch, streichelt Tiere, greift beim Aufheben nach dem Gegenstand, schwingt an Truhen den Hammer, gräbt mit Schaufel oder Presslufthammer genau an der Grabstelle, bricht Wände mit dem Power Hammer auf und arbeitet an der Werkbank |
 | Räume | der Raum des anderen steht nach ein bis zwei Sekunden an derselben Stelle, mit offener Tür. Wer selbst gerade auswählt, sieht ihn schon auf der Karte und bekommt ihn danach |
 | Zuschauen | während einer auswählt, steht beim anderen oben in der Mitte, wer draftet und auf welchen Raum er zeigt. Der Raum liegt auch auf der Karte |
@@ -85,6 +85,10 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Schlösser | dieselben Türen sind verschlossen oder Sicherheitstüren; was einer aufschließt, ist für beide offen. Ob eine Tür verschlossen ist, entscheidet sich wie im Spiel beim ersten Anklicken, dann für beide |
 | Sicherheitszentrale | Schlüsselkartensystem, Sicherheitsstufe und Offline-Modus sind bei beiden gleich, die „Estate Inventory“ zeigt dieselben Zahlen |
 | Strom | fällt im Darkroom das Licht aus oder legt einer einen Schalter um, gilt das für beide |
+| Pump Room | verändert einer einen Wasserstand, sinkt oder steigt das Wasser bei beiden: im Brunnen vor dem Haus samt Treppe, im Pool, im Aquarium und an den Anzeigen |
+| Alzara | die Vorhersage gibt es einmal am Tag für beide. Wer beim Bezahlen des anderen mit im Raum steht, sieht den Film mit, ohne selbst zu bezahlen |
+| Katze | sitzt eine im Haus, dann bei beiden im selben Raum |
+| Seltenheiten | im Conservatory oder mit dem Schraubenschlüssel verschobene Seltenheiten gelten für beide |
 | Observatory | jedes Sternbild wirkt nur einmal am Tag, gleich wer es anklickt |
 | Drafting Studio | hat einer einen Raum gewählt, kann der andere nicht mehr wählen; der Raum kommt bei beiden in den Vorrat |
 | Dining Room | erreicht einer Reihe 8, steht das Essen für beide bereit, und jeder kann es essen |
@@ -102,7 +106,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.
 - Klicken beide fast gleichzeitig auf denselben Gegenstand, können ihn beide bekommen.
 - Was der andere weit weg bedient, holt das eigene Spiel erst nach, wenn man in die Nähe kommt.
-- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot, ob eine Katze im Haus ist, verschobene Seltenheiten im Conservatory und der Raum hinter der Antechamber.
+- Nicht abgeglichen werden: Tauschangebote im Trading Post, Werkbank, Spielautomaten, Boot und der Raum hinter der Antechamber.
 - Ein neues Profil beginnt beim Mitspieler immer im normalen Modus, auch wenn der Host einen anderen wählt.
 - Einige Listen im Spielstand (Raumstatistik, Seltenheiten, Tagebuch) führt nur der Host.
 - Trennt sich die Verbindung, kann der Mitspieler sich noch umsehen. Nach dem Tagesende landet er im Hauptmenü.
