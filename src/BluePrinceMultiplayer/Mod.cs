@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
-    public const string Version = "0.16.0";
+    public const string Version = "0.17.0";
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>
@@ -53,6 +53,8 @@ public sealed class Mod : MelonMod
     private ExperimentSync _experiments;
     private WaterSync _water;
     private Room8Sync _statues;
+    private FreeCam _freeCam;
+    private Commands _chatCommands;
     private FortuneSync _fortune;
     private CatSync _cats;
     private RaritySync _rarity;
@@ -114,6 +116,8 @@ public sealed class Mod : MelonMod
         _world.StandsOn = place => _sync.Player != null && Movers.Stands(_sync.OwnPosition, place);
         _sync.IsCarried = () => _boats.IsRiding || _movers.IsMoving;
         _antechamber = new AntechamberSync(_session, _rooms, _day, _sync, _dayEnd, _chat, LoggerInstance);
+        _freeCam = new FreeCam(_sync, LoggerInstance);
+        _chatCommands = new Commands(_session, _rooms, _day, _lobby, _sync, _dayEnd, _chat, _freeCam, Unstick, LoggerInstance);
         _world.DoorRolls = _locks.Rolling;
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
@@ -162,6 +166,8 @@ public sealed class Mod : MelonMod
         _experiments.SceneLoaded(sceneName == EstateScene);
         _water.SceneLoaded(sceneName == EstateScene);
         _statues.SceneLoaded(sceneName == EstateScene);
+        _freeCam.SceneLoaded();
+        _chatCommands.SceneLoaded(sceneName == EstateScene);
         _fortune.SceneLoaded(sceneName == EstateScene);
         _rarity.SceneLoaded(sceneName == EstateScene);
         _cats.SceneLoaded(sceneName == EstateScene);
@@ -210,6 +216,8 @@ public sealed class Mod : MelonMod
         _experiments.Update();
         _water.Update();
         _statues.Update();
+        _chatCommands.Update();
+        _freeCam.Update(!_chat.IsTyping && !_sync.IsFrozen && !_trade.IsOpen && !_map.IsOpen, RoomBuilder.IsDayRunning && !_dayEnd.IsResting);
         _rarity.Update();
         _cats.Update();
         _antechamber.Update();
@@ -348,6 +356,7 @@ public sealed class Mod : MelonMod
 #if DEV
         _demo.LateUpdate();
 #endif
+        _freeCam.LateUpdate();
         _boats.LateUpdate();
         _sync.LateUpdate();
         _dayEnd.LateUpdate();

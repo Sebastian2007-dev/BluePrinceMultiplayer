@@ -23,6 +23,8 @@ internal sealed class LocalPlayer
     private float _nextSearch;
 
     public Camera Camera { get; private set; }
+    /// <summary>Freecam: Die Füße sind dort, wo die Figur schwebt, nicht auf dem Boden darunter.</summary>
+    public bool IsFlying { get; set; }
     public Transform Root => _player == null ? null : _player.transform;
     /// <summary>Halbe Breite der Spielfigur.</summary>
     public float Radius { get; private set; }
@@ -69,7 +71,7 @@ internal sealed class LocalPlayer
 
         var eye = Camera.transform.position;
         // Beim Springen oder über Lücken bleibt die letzte Augenhöhe gültig.
-        if (TryGround(eye, out var ground))
+        if (!IsFlying && TryGround(eye, out var ground))
         {
             // An Rändern (etwa am Pool) trägt das Spiel den Spieler auf unsichtbaren Flächen, der sichtbare Boden darunter liegt tiefer.
             if (_body != null && _body.enabled && _body.isGrounded && _body.bounds.min.y is var sole && sole - ground.y is > StepHeight and < GroundRange) ground.y = sole;

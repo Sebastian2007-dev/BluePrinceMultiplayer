@@ -60,6 +60,16 @@ internal static class Inventory
         return names;
     }
 
+    /// <summary>Alles, was es gibt, auch was nicht getauscht werden darf.</summary>
+    public static List<string> AllNames()
+    {
+        var names = new List<string>();
+        foreach (var item in Read(AllItems))
+            if (!names.Contains(item.name)) names.Add(item.name);
+        names.Sort();
+        return names;
+    }
+
     public static bool Has(string name) => Read(Owned).Exists(item => item.name == name);
 
     /// <summary>Das Spiel kennt den Gegenstand, und er darf den Besitzer wechseln.</summary>
@@ -70,10 +80,11 @@ internal static class Inventory
         return Read(AllItems).Exists(item => item.name == name);
     }
 
-    public static bool Remove(string name)
+    /// <param name="bound">Auch was sonst nicht den Besitzer wechselt.</param>
+    public static bool Remove(string name, bool bound = false)
     {
         var item = Read(Owned).Find(entry => entry.name == name);
-        if (item == null || !CanMove(name)) return false;
+        if (item == null || !bound && !CanMove(name)) return false;
         List(Owned).Remove(item);
         if (IconOf(name) is { } icon) List(Icons).Remove(icon);
         // Er ist weiter im Haus, nur bei jemand anderem: So legt das Spiel keinen zweiten hin.

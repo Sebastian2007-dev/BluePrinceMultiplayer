@@ -28,6 +28,18 @@ internal sealed class Chat
     private string _peer = "", _lastNotice = "", _lastDayNotice = "";
     private int _releaseKeyboard;
 
+    /// <summary>Zeilen, die mit / beginnen, gehen hierhin statt an den Mitspieler.</summary>
+    public Action<string> Command { private get; set; }
+
+    /// <summary>Liefert zu einer angefangenen Befehlszeile die möglichen ganzen Zeilen.</summary>
+    public Func<string, List<string>> Suggest { private get; set; }
+
+    private readonly List<string> _commands = new(); // frühere, neueste am Ende
+    private int _commandAt;
+    private List<string> _offers = new(), _cycled;
+    private string _offeredFor;
+    private int _cycle;
+
     /// <summary>Der Spieler tippt gerade. Dann gelten keine anderen Tasten der Mod.</summary>
     public bool IsTyping { get; private set; }
 
@@ -100,10 +112,17 @@ internal sealed class Chat
         {
             if (_justOpened) { _justOpened = false; return; } // die Taste zum Öffnen gehört nicht in den Text
             if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (Input.GetKeyDown(KeyCode.Tab)) { Complete(); return; }
+            if (Input.GetKeyDown(KeyCode.UpArrow)) { Recall(-1); return; }
+            if (Input.GetKeyDown(KeyCode.DownArrow)) { Recall(1); return; }
             var paste = Input.GetKeyDown(KeyCode.V) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
             Type(paste ? (GUIUtility.systemCopyBuffer ?? "").Replace('\n', ' ').Replace('\r', ' ') : Input.inputString);
         }
-        else if (allowed && _inEstate && _session.IsLinked && Input.GetKeyDown(ModSettings.ChatKey)) Open();
+        else if (allowed && _inEstate) // auch allein, für die Befehle
+        {
+            if (Input.GetKeyDown(ModSettings.ChatKey)) Open();
+            else if (Input.inputString.Contains('/')) { Open(); _typed.Append('/'); }
+        }
     }
 
     public void Open()
@@ -111,6 +130,8 @@ internal sealed class Chat
         IsTyping = _justOpened = true;
         _releaseKeyboard = 0;
         _typed.Clear();
+        _commandAt = _commands.Count;
+        _cycled = null;
         GameInput.Block(true);
     }
 
@@ -121,8 +142,47 @@ internal sealed class Chat
         _releaseKeyboard = 3; // sonst öffnet dasselbe Escape noch das Menü des Spiels
     }
 
+    private void Replace(string text)
+    {
+        _typed.Clear();
+        _typed.Append(text.Length > MaxLength ? text[..MaxLength] : text);
+    }
+
+    /// <summary>Tab ergänzt die Zeile; noch einmal Tab nimmt den nächsten Vorschlag.</summary>
+    private void Complete()
+    {
+        if (_cycled == null)
+        {
+            if (Offers().Count == 0) return;
+            _cycled = _offers;
+            _cycle = -1;
+        }
+        _cycle = (_cycle + 1) % _cycled.Count;
+        var only = _cycled.Count == 1;
+        Replace(_cycled[_cycle]);
+        if (only) _cycled = null;
+    }
+
+    private List<string> Offers()
+    {
+        var text = _typed.ToString();
+        if (text == _offeredFor) return _offers;
+        _offeredFor = text;
+        _offers = text.StartsWith('/') && Suggest != null ? Suggest(text) : new();
+        return _offers;
+    }
+
+    private void Recall(int step)
+    {
+        if (_commands.Count == 0) return;
+        _commandAt = Mathf.Clamp(_commandAt + step, 0, _commands.Count);
+        _cycled = null;
+        Replace(_commandAt == _commands.Count ? "" : _commands[_commandAt]);
+    }
+
     public void Type(string characters)
     {
+        if (characters.Length > 0) _cycled = null;
         foreach (var c in characters)
         {
             if (c == '\b') { if (_typed.Length > 0) _typed.Length--; }
@@ -135,7 +195,16 @@ internal sealed class Chat
     {
         var text = _typed.ToString().Trim();
         Close();
-        if (text.Length == 0 || !_session.IsLinked) return;
+        if (text.Length == 0) return;
+        if (text[0] == '/' && Command != null)
+        {
+            _commands.Remove(text);
+            _commands.Add(text);
+            if (_commands.Count > Kept) _commands.RemoveAt(0);
+            Command(text);
+            return;
+        }
+        if (!_session.IsLinked) { Add("Nobody is connected to read this. Commands start with /, for example /help."); return; }
         var bytes = Encoding.UTF8.GetBytes(text);
         var message = new byte[bytes.Length + 1];
         message[0] = Kind;
@@ -147,10 +216,16 @@ internal sealed class Chat
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || data.Length < 2 || data.Length > MaxBytes + 1 || _session.IsSolo) return;
+        if (Clean(Encoding.UTF8.GetString(data, 1, data.Length - 1), MaxLength) is { Length: > 0 } clean) Add(_session.PeerName, clean, 10f, Hud.Player(_session.IsRunningAsGuest));
+    }
+
+    /// <summary>Was vom Mitspieler kommt, ohne unlesbare Zeichen und nicht länger als erlaubt.</summary>
+    public static string Clean(string received, int length)
+    {
         var text = new StringBuilder();
-        foreach (var c in Encoding.UTF8.GetString(data, 1, data.Length - 1))
-            if (IsReadable(c) && text.Length < MaxLength) text.Append(c);
-        if (text.ToString().Trim() is { Length: > 0 } clean) Add(_session.PeerName, clean, 10f, Hud.Player(_session.IsRunningAsGuest));
+        foreach (var c in received)
+            if (IsReadable(c) && text.Length < length) text.Append(c);
+        return text.ToString().Trim();
     }
 
     /// <summary>Keine Steuerzeichen, keine umgedrehte Schreibrichtung, keine Bildzeichen, die der Schrift fehlen.</summary>
@@ -204,18 +279,42 @@ internal sealed class Chat
     private void DrawFrame(float left, float top, float width, float bottom)
     {
         float unit = Hud.Unit, gap = unit * 1.6f;
-        Hud.Panel(new Rect(left - gap, top - gap, width + gap * 2f, bottom + InputHeight(width) + unit * 2.4f + gap - top));
+        Hud.Panel(new Rect(left - gap, top - gap, width + gap * 2f, bottom + InputHeight(width) + OfferHeight(width) + unit * 2.4f + gap - top));
         Hud.Box(new Rect(left - gap + unit * 0.9f, bottom + unit * 0.5f, width + gap * 2f - unit * 1.8f, Hud.Thin), Rule);
     }
 
     private string Typed => _typed.Length > 0 ? Hud.Plain(_typed.ToString()) : "";
     private float InputHeight(float width) => Mathf.Max(Hud.Measure("X", Size).y, Hud.Measure(Typed + "_", Size, width).y);
 
+    private const float OfferSize = 1.7f;
+
+    /// <summary>Die nächsten Vorschläge unter der Eingabe, ohne den Teil, der schon dasteht.</summary>
+    private string OfferText()
+    {
+        if (_typed.Length == 0 || _typed[0] != '/') return "";
+        var text = new StringBuilder();
+        var list = _cycled ?? Offers();
+        var typed = _typed.ToString();
+        var known = _cycled == null ? typed[..(typed.LastIndexOf(' ') + 1)] : "";
+        for (var i = 0; i < list.Count && i < 6; i++)
+        {
+            var offer = list[(Mathf.Max(_cycled == null ? 0 : _cycle, 0) + i) % list.Count];
+            var from = known.Length > 0 && offer.StartsWith(known, StringComparison.OrdinalIgnoreCase) ? known.Length : offer.TrimEnd().IndexOf(' ') + 1;
+            text.Append(i == 0 ? "Tab   " : ",  ").Append(offer[from..].TrimEnd());
+        }
+        if (list.Count > 6) text.Append(" ...");
+        return Hud.Plain(text.ToString());
+    }
+
+    private float OfferHeight(float width) => OfferText() is { Length: > 0 } text ? Hud.Measure(text, OfferSize, width).y + Hud.Unit * 0.6f : 0f;
+
     private void DrawInput(float left, float top, float width)
     {
+        if (OfferText() is { Length: > 0 } offers)
+            Hud.Text(new Rect(left, top + InputHeight(width) + Hud.Unit * 0.6f, width, OfferHeight(width)), offers, OfferSize, Hud.Fade(Hud.Soft, 0.75f));
         var caret = Time.unscaledTime % 1f < 0.5f ? "_" : " ";
         var height = InputHeight(width);
-        if (_typed.Length == 0) Hud.Text(new Rect(left, top, width, height), caret + "  Say something ...", Size, Hud.Fade(Hud.Soft, 0.55f));
+        if (_typed.Length == 0) Hud.Text(new Rect(left, top, width, height), caret + (_session.IsLinked ? "  Say something ..." : "  Type a command, /help shows them all"), Size, Hud.Fade(Hud.Soft, 0.55f));
         else Hud.Text(new Rect(left, top, width, height), Typed + caret, Size, Hud.White);
         Hud.Text(new Rect(left, top, width, height), "Enter  Send     Esc  Close", 1.5f, Hud.Fade(Hud.Soft, _typed.Length < 30 ? 0.8f : 0f), Il2CppTMPro.TextAlignmentOptions.Right);
     }

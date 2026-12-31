@@ -153,6 +153,15 @@ internal sealed class RoomSync
     public bool IsPeers(Room room) => IsPeers(TileAt(room.transform.position));
     public bool PlacesPeersRoom => _building != null || Time.realtimeSinceStartup < _settledAt;
 
+    public bool IsBuilt(string room)
+    {
+        foreach (var known in _rooms.Values)
+            if (known.Room == room) return true;
+        return false;
+    }
+
+    public bool IsUnique(string room) => _pool.IsUnique(room);
+
     public float SecondsSinceBuilt(int tile)
     {
         if (tile != 0 && _building?.Tile == tile || _dayRunningAt == 0f) return 0f;

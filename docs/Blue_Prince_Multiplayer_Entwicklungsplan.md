@@ -750,6 +750,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Ganzes Spiel nach Lücken durchsucht und geschlossen (0.16.0): Benutzen von Gegenständen und Schlüsseln, Statuen in Room 8, Zwischenwände und Hebelseite der Great Hall, Käufe im Gift Shop, Zeitschloss, doppelt gezählte Räume. Auf einem Rechner geprüft: Room 8, Vault, Locker Room, Sanctum-Türen, Mikrochip-Säule, Automatenhebel, Schatzkarte, Greenhouse-Hebel (nur Senden), Punching Bag (nur Senden), Great Hall, Morning Room.
 - [ ] Noch nicht im Spiel ausgelöst: Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren, Cloister-Verbesserungen.
 - [ ] Version 0.16.0 mit zwei Spielern testen.
+- [x] Befehle im Chat zum Testen, auch im Einzelspieler: freecam, tp, give, take, room, op (0.17.0, auf einem Rechner geprüft).
+- [ ] Version 0.17.0 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

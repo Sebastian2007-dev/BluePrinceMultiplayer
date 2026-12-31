@@ -136,7 +136,8 @@ internal sealed class PlayerSync
 #if DEV
         if (_testPeer is { } test) OnPose(test with { Milliseconds = (int)(Time.realtimeSinceStartup * 1000f) });
 #endif
-        if (!_session.IsLinked || !_inEstate) return;
+        if (!_inEstate) return;
+        if (!_session.IsLinked) { _player.Refresh(); return; } // die Befehle im Chat gehen auch allein
         var now = Time.realtimeSinceStartup;
 
         if (_player.Refresh())

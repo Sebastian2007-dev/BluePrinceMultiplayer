@@ -118,10 +118,30 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Tagesende | der Mitspieler sieht „Continue“ und „Quit“ statt „Save & Continue“. Mit „Quit“ kommt er ins Hauptmenü und verlässt die Lobby. Beendet der Host, während der Mitspieler nach „Continue“ wartet, kommt auch dieser ins Hauptmenü und bleibt in der Lobby. Wer zuerst weitermacht, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
 | Danach | beide wählen im Hauptmenü die normalen Profile: Sie müssen unverändert sein |
 
+## Befehle zum Testen
+
+Im Chat, mit **T** oder gleich mit **/**. Das geht auch allein, ohne MULTIPLAYER. **Tab** ergänzt Namen, noch einmal Tab nimmt den nächsten Vorschlag, Pfeil hoch holt frühere Befehle zurück. Groß- und Kleinschreibung und Zeichen sind egal, der Anfang eines Namens genügt, `me` ist man selbst.
+
+| Befehl | Wirkung |
+|---|---|
+| `/help` | zeigt alle Befehle |
+| `/freecam [Spieler]` | durch Wände fliegen, an und aus: Leertaste hoch, Strg runter, Umschalt schneller |
+| `/tp <Spieler> <Spieler>` | bringt den ersten zum zweiten. `/tp <Spieler>` bringt einen selbst hin; statt eines Ziels geht auch ein Raum im Haus oder `x y z` |
+| `/give <Spieler> <Gegenstand> [Anzahl]` | gibt einen Gegenstand oder `keys`, `gems`, `gold`, `steps`, `dice` |
+| `/take <Spieler> <Gegenstand> [Anzahl]` | nimmt ihn wieder weg |
+| `/room <Raum> [0, 90, 180, 270]` | baut den Raum in Blickrichtung neben den, in dem man steht, passend gedreht. Tomb, Shrine und die anderen Außenräume kommen nach draußen |
+| `/items [Text]`, `/rooms [Text]` | suchen die Namen |
+| `/pos` | eigene Position |
+| `/unstuck [Spieler]` | wie F4 |
+| `/op <Spieler>`, `/deop <Spieler>` | erlaubt dem anderen für diese Sitzung Befehle oder nimmt es zurück. Sonst darf nur der Host |
+
+Was ein Befehl ändert, gehört zum laufenden Spiel und wird am Ende des Tages mitgespeichert. Zum Ausprobieren also ein eigenes Profil nehmen.
+
 Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft von beiden die Datei `UserData\BluePrinceMultiplayer.log` aus dem Spielordner, bevor das Spiel neu gestartet wird.
 
 **Bekannte Grenzen**
 
+- Die Befehle sind nur auf einem Rechner geprüft, die Seite des anderen mit nachgestellten Nachrichten.
 - In 0.16.0 neu, aber noch nicht im Spiel ausgelöst (bitte besonders darauf achten): Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor im Classroom, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren.
 - Nehmen beide in Room 8 fast gleichzeitig dieselbe Statue, haben sie beide.
 - Schritte (auch geteilte, nach dem Aufteilen) hat jeder für sich, Schlüssel, Edelsteine, Gold und Inventar nur, wenn sie nicht geteilt werden.

@@ -427,6 +427,35 @@ internal static class RoomBuilder
         return null;
     }
 
+    private static PlayMakerFSM EngineOf(string name)
+    {
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        var engine = helper == null ? null : FindEngine(helper, name);
+        return engine == null ? null : engine.GetComponent<PlayMakerFSM>();
+    }
+
+    /// <summary>Namen aller Räume, die das Spiel kennt.</summary>
+    public static List<string> AllRooms()
+    {
+        var names = new List<string>();
+        var helper = UnityEngine.Object.FindObjectOfType<RoomDraftHelper>();
+        if (helper == null) return names;
+        foreach (var fsm in helper.RoomSources.GetComponentsInChildren<PlayMakerFSM>(true))
+            if (fsm.FsmVariables.FindFsmString("ROOM NAME") != null && !names.Contains(fsm.name)) names.Add(fsm.name);
+        names.RemoveAll(name => char.IsDigit(name[^1]) && names.Contains(name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'))); // NURSERY10 neben NURSERY
+        names.Sort();
+        return names;
+    }
+
+    public static string TitleOf(string room) => EngineOf(room)?.FsmVariables.FindFsmString("ROOM NAME")?.Value;
+
+    /// <summary>Die Vorlage des Raums, ungedreht.</summary>
+    public static Room PrefabOf(string room) => EngineOf(room)?.FsmVariables.FindFsmGameObject("Room Prefab")?.Value is { } prefab && prefab != null ? prefab.GetComponent<Room>() : null;
+
+    /// <summary>Name des Kartenbilds, passend gedreht.</summary>
+    public static string MapOf(string room, int rotation) =>
+        EngineOf(room)?.FsmVariables.FindFsmTexture(rotation switch { 90 => "EAST", 180 => "SOUTH", 270 => "WEST", _ => "NORTH" })?.Value is { } map && map != null ? map.name : "";
+
     private static GameObject FindTile(int number)
     {
         foreach (var tile in GameObject.FindGameObjectsWithTag(TileTag))
