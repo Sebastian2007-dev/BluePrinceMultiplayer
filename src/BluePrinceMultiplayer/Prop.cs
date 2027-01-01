@@ -17,6 +17,7 @@ internal sealed class Prop
     private static readonly Dictionary<string, MeshFilter> Sources = new();
 
     private readonly List<MeshRenderer> _renderers = new();
+    private readonly List<Mesh> _meshes = new(); // selbst gemacht, mit dem Gegenstand zu löschen
     private GameObject _root;
     private Vector3 _scale = Vector3.one;
 
@@ -79,6 +80,50 @@ internal sealed class Prop
             return null;
         }
         holder.localPosition = -bounds.center;
+        return prop;
+    }
+
+    private static Material _paper;
+
+    /// <summary>Ein beschriebenes Blatt. Der Ursprung liegt in der Mitte, die Schrift zeigt gegen z.</summary>
+    public static Prop Paper(Vector2 size)
+    {
+        if (_paper == null)
+        {
+            Shader standard = null;
+            foreach (var shader in Resources.FindObjectsOfTypeAll<Shader>())
+                if (shader.name == "Standard") { standard = shader; break; }
+            if (standard == null) return null;
+            var picture = new Texture2D(32, 42);
+            for (var y = 0; y < 42; y++)
+            for (var x = 0; x < 32; x++)
+            {
+                var line = y % 4 == 1 && y is > 5 and < 36 && x > 4 && x < (y % 12 == 9 ? 19 : 27);
+                picture.SetPixel(x, y, line ? new Color(0.42f, 0.36f, 0.32f) : new Color(0.93f, 0.88f, 0.76f));
+            }
+            picture.Apply();
+            _paper = new Material(standard) { mainTexture = picture };
+            _paper.SetFloat("_Glossiness", 0f);
+            _paper.hideFlags = picture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        }
+        var prop = new Prop("Blatt");
+        foreach (var turn in new[] { 0f, 180f })
+        {
+            var mesh = new Mesh();
+            float w = size.x / 2f, h = size.y / 2f;
+            mesh.vertices = new Vector3[] { new(-w, -h, 0f), new(-w, h, 0f), new(w, h, 0f), new(w, -h, 0f) };
+            mesh.uv = new Vector2[] { new(0f, 0f), new(0f, 1f), new(1f, 1f), new(1f, 0f) };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateNormals();
+            var part = new GameObject("Seite");
+            part.transform.SetParent(prop._root.transform, false);
+            part.transform.localRotation = Quaternion.Euler(0f, turn, 0f);
+            part.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = part.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = _paper;
+            prop._renderers.Add(renderer);
+            prop._meshes.Add(mesh);
+        }
         return prop;
     }
 
@@ -177,6 +222,8 @@ internal sealed class Prop
     public void Destroy()
     {
         if (_root != null) UnityEngine.Object.Destroy(_root);
+        foreach (var mesh in _meshes) UnityEngine.Object.Destroy(mesh);
+        _meshes.Clear();
         _root = null;
         _renderers.Clear();
     }

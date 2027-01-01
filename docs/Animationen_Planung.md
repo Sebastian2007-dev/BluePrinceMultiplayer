@@ -1,93 +1,46 @@
-# Animationen der Spielfigur: Was noch fehlt
+# Animationen der Spielfigur
 
-**Stand:** 01.01.2027, nur Planung. Grundlage sind die anklickbaren Objekte und Zustände aus den Spieldaten (Version 1.1.10.29).
+**Stand:** 01.01.2027, Version 0.18.0. Auf einem Rechner mit nachgestelltem Mitspieler geprüft, zu zweit noch nicht.
 
-Der andere soll auf den ersten Blick sehen: **Was macht er gerade, und kann ich mit ihm reden oder ihm helfen?** Daran richtet sich die Reihenfolge aus, nicht an der Zahl der Animationen.
+Der andere soll auf den ersten Blick sehen: **Was macht er gerade, und kann ich mit ihm reden oder ihm helfen?**
 
-## Schon vorhanden
+## Was die Figur kann
 
-- **Bewegung:** Stehen, Gehen, Rückwärts, seitlich links und rechts, Rennen
-- **Handlungen:** Draften, Greifen, Karte lesen, Hammer, Power Hammer, Presslufthammer, Werkbank, Graben, Computer, Teleskop, Streicheln (hoch und tief)
-- **Ohne eigene Bewegung:** Schweben in der Freecam
-
-## Stufe 1: Häufig und heute sichtbar falsch
-
-Hier steht die Figur bisher still, während etwas passiert.
-
-| Animation | Wann | Auslöser im Spiel |
-|---|---|---|
-| **Tür öffnen** | vor fast jedem neuen Raum | `Door Code` nach „Open Sesame“ |
-| **Tür aufschließen**, Schlüssel in der Hand | verschlossene Türen, Vault, Schließfächer | `Lock Check`, `Vault Key`, `Locker Trigger` |
-| **Karte durchziehen** | Sicherheitstüren | `Key Reader`, `Keycard Switch` |
-| **Lesen**, Zettel oder Buch in der Hand | Briefe, Notizen, Bücher. Dauert lange und kommt ständig vor | Objekte mit „- doc“, `Book - Gameplay`, geöffnete Ansicht |
-| **Hebel ziehen** | Wandhebel, Great Hall, Pump Room, Greenhouse | `Wall Lever`, `PUMP - lever`, `Giant Switch Lever` |
-| **Knopf drücken** | Aufzüge, Pumpen, Schalter | `Button`, `Pump Button`, `Key Button` |
-| **Truhe öffnen** ohne Hammer | Truhen mit Schlüssel, Deckel | `Trunk Code`, `Lid` |
-| **Essen** | Obst, Cupcake, Mahlzeit im Dining Room | `APPLE`, `BANANA`, `CUPCAKE` |
-
-## Stufe 2: Rätsel und besondere Orte
-
-| Animation | Wann | Auslöser im Spiel |
-|---|---|---|
-| **Kasten in beiden Händen drehen und drücken** | Mora-Jai-Kasten | Aufheben und Tasten sind schon abgeglichen |
-| **Am Zahlenschloss drehen** | Tresore, Zeitschloss | Tresor-Ansicht, `Clock Hands` |
-| **Rad oder Ventil drehen**, beidhändig | Ventile, Gashähne, Kurbeln | `VALVE`, `Gas KNOB`, `crankLEVER` |
-| **Im Boot sitzen**, einer rudert oder steuert | Reservoir | Bootsfahrt, Sitzplätze sind schon abgeglichen |
-| **Lore schieben** | Tunnel | die Lore ist schon abgeglichen |
-| **Kerze oder Fackel anzünden** | Chapel, Tomb, Burning Glass | `Candle Trigger`, `Torch` |
-| **Statue tragen und abstellen** | Room 8 | `roomstatue-…` |
-| **Auf die Dartscheibe tippen** | Rätsel im Billiard Room | `Darts - First Collider` |
-| **Automat ziehen, am Tisch spielen** | Casino | `Slot Machine`, `Roulette` |
-| **Mikrochip einsetzen, Sicherung umlegen** | Säulen, Sicherungskasten | `Microchip`, `Breaker` |
-| **Gießen** | Gießkanne | Gegenstand `WATERING CAN` |
-| **Bezahlen und entgegennehmen** | Läden, Trading Post | `Checkout Card` |
-| **Gegenstand überreichen** | Tausch zwischen den Spielern | Tausch im Mod |
-
-## Stufe 3: Lebendige Figur
-
-| Animation | Nutzen |
+| Bereich | Bewegungen |
 |---|---|
-| **Kopf folgt dem Blick**, Oberkörper leicht mit | größte Wirkung für wenig Aufwand, man sieht, worüber der andere spricht |
-| **Auf der Stelle drehen** mit Schritten | verhindert das Rutschen der Füße |
-| **Treppen**: Füße auf die Stufe setzen | dieselbe Technik hilft auf Schrägen und im Inner Sanctum |
-| **Zeigen, Winken, Daumen hoch, Herwinken** | Verständigung ohne Chat. Braucht eigene Tasten |
-| **Umschauen, Gewicht verlagern, auf die Uhr sehen** | Abwechslung beim Stehen |
-| **Sprechen**: kleine Kopf- und Handbewegungen | erst mit dem [Voice-Chat](Voice_Chat_Planung.md), gesteuert von dessen Lautstärke |
-| **Erschöpft stehen** | letzte Schritte, Ende des Tages |
-| **Sitzen und warten** | nach Call it a Day, falls die Figur sichtbar bleiben soll |
-| **Gemeinsam ziehen** | Antechamber und Raum 46 beim ersten Mal |
+| Gehen und Stehen | Stehen, Gehen, Rückwärts, seitlich, Rennen, auf der Stelle drehen |
+| Werkzeuge (bis 0.17) | Draften, Greifen, Karte lesen, Hammer, Power Hammer, Presslufthammer, Werkbank, Graben, Computer, Teleskop, Streicheln |
+| **Neu: Anfassen** | Tür öffnen, aufschließen (mit Schlüssel), Karte durchziehen, Knopf drücken, Hebel ziehen, Ventil drehen, Deckel heben, Kerze anzünden, etwas hinreichen |
+| **Neu: länger dauernd** | Zettel lesen (mit Blatt), essen, an Tresor und Rätseln tüfteln, im Boot sitzen, Lore schieben, gießen (mit Kanne) |
+| **Neu: Gesten** | Winken (6), Zeigen (7), Daumen hoch (8), Herwinken (9) |
+| **Neu: von selbst** | Auf die Uhr sehen, Schultern lockern, nach 22 bis 55 s Stillstand |
 
-Ob Ducken und Springen nötig sind, ist offen: In den Spielzuständen kommt beides nicht vor, die Steuerung selbst wurde darauf noch nicht geprüft.
+Dazu kommt, was für alle gilt:
 
-## Mit wenigen Bausteinen viel abdecken
+- **Der Kopf folgt dem Blick.** Im Stehen dreht sich erst der Kopf, ab 50° der ganze Körper.
+- **Die Hand trifft das Ziel.** Die angeklickte Stelle wird mitgeschickt, der Arm richtet sich danach. Gemessen: Der Finger liegt auf 1 bis 7 cm genau. Für Tiefes beugt sich die Figur und geht in die Knie.
+- **Jeder Fuß steht auf seiner Höhe**, auf Treppen und Schrägen.
+- **Gehen löst jede Handlung ab:** Die Beine laufen los, der Arm beendet die Bewegung.
 
-Nicht jede Zeile braucht eine eigene Animation. **Sieben Grundbewegungen** decken den größten Teil von Stufe 1 und 2 ab:
+## Wie die Handlung erkannt wird
 
-| Baustein | Verwendung |
-|---|---|
-| Hand ausstrecken, Ziel einstellbar | Türgriff, Knopf, Sicherung, Mikrochip, Kerze |
-| Etwas Kleines drehen | Schlüssel, Zahlenschloss, Gashahn |
-| Ziehen mit einer Hand, Höhe einstellbar | alle Hebel, Automat, Karte durchziehen |
-| Drehen mit beiden Händen | Ventil, Kurbel |
-| Etwas vor sich halten und ansehen | Brief, Buch, Mora-Jai-Kasten, Statue |
-| Hand zum Mund | Essen |
-| Sitzen | Boot, Warten |
+Jeder eigene Klick in Reichweite läuft durch `ActionSync.Touch`. Der Name des Objekts entscheidet (`Touches`), alles Unbekannte ist ein Knopfdruck. Die Tabelle wurde gegen alle anklickbaren Objekte aus den Spieldaten geprüft. Was lange dauert, steht in `Ongoing`.
 
-Nötig ist dafür, dass die **Hand das echte Ziel erreicht**. Die Stelle des angeklickten Objekts wird mitgeschickt, und der Arm richtet sich danach. Für Computer, Teleskop und Streicheln überträgt der Mod schon eine solche Stelle.
+## Abweichungen von der Planung
 
-## Reihenfolge der Umsetzung
+- **Mora-Jai-Kasten:** Der Kasten bleibt im Haus des anderen auf dem Tisch stehen, damit beide daran drücken können. Die Figur beugt sich deshalb darüber, statt ihn in die Hand zu nehmen.
+- **Statue tragen:** Das Spiel kennt kein Tragen, nur Nehmen und Abstellen. Beides ist ein Hinreichen.
+- **Gelesen wird ein neutrales Blatt**, nicht der echte Zettel. So verrät die Figur nichts, was der andere noch nicht gefunden hat.
 
-- [ ] A: Kopf folgt dem Blick, Hand zum Ziel. Grundlage für alles Weitere
-- [ ] B: Tür, Schlüssel, Karte, Knopf, Hebel
-- [ ] C: Lesen mit Zettel oder Buch, Mora-Jai-Kasten
-- [ ] D: Truhe, Essen, Zahlenschloss, Ventil
-- [ ] E: Sitzen im Boot, Lore schieben, Statue, Dartscheibe, Casino, Kerzen, Gießen
-- [ ] F: Gesten, Treppen, Drehen auf der Stelle, Abwechslung beim Stehen
-- [ ] G: Sprechen, zusammen mit Phase V4 des Voice-Chats
+## Noch offen
 
-## Worauf achten
+- [ ] Zu zweit ansehen: Boot, Lore, Ventile, Hebel und Gießen wurden nur mit nachgestellten Nachrichten gezeigt, nicht am echten Objekt.
+- [ ] Sprechen mit kleinen Kopf- und Handbewegungen, zusammen mit Phase V4 des [Voice-Chats](Voice_Chat_Planung.md).
+- [ ] Erschöpft stehen, wenn kaum noch Schritte da sind.
+- [ ] Im Boot rudern oder steuern statt nur sitzen.
 
-- Kurze Handlungen dauern so lange wie im Spiel. Die Figur darf nicht noch an der Tür stehen, wenn der Spieler schon weitergeht, deshalb muss Gehen jede Handlung sauber abbrechen.
-- Die Nummer der Handlung geht übers Netz. Neue kommen ans Ende, und die Grenze beim Empfang (heute `Pet`) muss mitwachsen.
-- Gegenstände in der Hand kommen wie bisher aus der eigenen Spielinstallation und nicht ins Repository.
-- Jede Animation vorher in Blender prüfen (`tools/animation`): Hand am Ziel, nichts überstreckt, Füße am Boden.
+## Neue Bewegung hinzufügen
+
+1. In `tools/animation/act.py` eine Funktion schreiben und **am Ende** von `ACTS` eintragen.
+2. Mit `actshot.py` einen Bilderbogen rechnen, danach `final.py`, und `motions.bin` nach `src/BluePrinceMultiplayer/Motions.bin` kopieren.
+3. Den Namen an derselben Stelle in `Motions.Act` eintragen. Kommt sie übers Netz, die Obergrenze in `ActionSync.OnMessage` anpassen.

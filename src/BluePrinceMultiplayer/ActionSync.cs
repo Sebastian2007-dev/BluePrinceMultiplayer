@@ -31,6 +31,31 @@ internal sealed class ActionSync
     private Prop _grabbed;
     private RemoteAvatar.Spot? _spot;
     private RemoteAvatar.Spot? _terminal; // zuletzt angeklickter Computer
+    private readonly ItemSync _items;
+    private readonly WorldSync _world;
+    private IntPtr _last;            // zuletzt angeklicktes Objekt
+    private float _lastUntil, _readingUntil, _ateUntil;
+    private bool _reading;
+    private RemoteAvatar.Spot? _touched;
+
+    // Was man mit der Hand tut, nach dem Namen des angeklickten Objekts. Der erste Treffer zählt, alles übrige ist ein Knopf.
+    private static readonly (Regex Name, Motions.Act Act, float Seconds)[] Touches =
+    {
+        (new(@"^(EXIT|Exit|NO BUTTON|Item [Ss]lot|clickblocker|STAIRS|Left - Exit|Right - Exit|Darts - Exit|Blueprint Roll|RETURN|BACK|GEM |KEY$|CABINET KEY|COIN|JACKHAMMER|Clicker$|clickright)|EXITCLICK|Click blocker|TOKEN|Exit|First Collider|Commissary Collider"), Motions.Act.None, 0f),
+        (new(@"^Door Code|^Standalone Door Code|Basement Door|Door Handle|Gate Collider|^Sanctum Door"), Motions.Act.Door, 1.1f),
+        (new(@"Key Reader|Keycard"), Motions.Act.Swipe, 1.3f),
+        (new(@"(?i)^(lid|letter box lid|inside click.*)$|^trunk (green|blue|red)"), Motions.Act.Lid, 1.5f),
+        (new(@"^Trunk Code|^(VAULT KEY|Vault Key)|^Locker Trigger|^Keyhole|^LOCK CLICK"), Motions.Act.Unlock, 1.6f),
+        (new(@"(?i)lever|breaker"), Motions.Act.Lever, 1.4f),
+        (new(@"(?i)valve|knob|crank|^(left|right) turn|^turn (up|down)|master gear|rot fix"), Motions.Act.Valve, 2.4f),
+        (new(@"(?i)candle|torch"), Motions.Act.Light, 1.8f),
+        (new(@"(?i)checkout|trade button|offering|^roomstatue"), Motions.Act.Give, 1.3f),
+    };
+    private static readonly Regex Papers = new(@"(?i)- ?(doc|pic|frame)$|memo|^tent |^book|diary|letter$|postcard|^(print|print notes)");
+    private static readonly Regex Foods = new(@"(?i)^(.* )?(apple|banana|orange|cupcake|pear|grapes?|cheese|cake|dinner|meal|salad|soup|bacon|eggs?|food|snack)\b(?!.*icon)");
+    private static readonly Regex Screens = new(@"^(UI OVERLAY CAM|VIDEO CAM|DRAFT UI|DAY|Global |MENU|NEW GAME|FPS)");
+    private const float TouchDistance = 3.5f, ReadGrace = 1.2f;
+
     private readonly List<Collider> _locked = new(); // Handräder, solange der Mitspieler durch das Teleskop schaut
 
     /// <summary>Was der Mitspieler gerade tut. <see cref="PeerSequence"/> ändert sich mit jeder neuen Handlung.</summary>
@@ -40,6 +65,10 @@ internal sealed class ActionSync
     public RemoteAvatar.Spot? PeerSpot { get; private set; }
     /// <summary>Der eigene Spieler sitzt gerade an einem Computer.</summary>
     public bool IsAtTerminal => _sent == Motions.Act.Terminal;
+    /// <summary>Der eigene Spieler mit Kamera und Steuerung.</summary>
+    public LocalPlayer Body { private get; set; }
+    public Func<bool> IsRiding { private get; set; }
+    public Func<bool> IsPushing { private get; set; }
     /// <summary>Boden unter dem eigenen Spieler.</summary>
     public Func<Vector3> OwnPosition { private get; set; }
 
@@ -48,16 +77,23 @@ internal sealed class ActionSync
         _session = session;
         _day = day;
         _log = log;
+        _items = items;
+        _world = world;
         _session.GameMessageReceived += OnMessage;
         _session.LinkChanged += Reset;
         rooms.PeerEntered += Send;
-        items.PickedUp += () => Start(Motions.Act.Grab, 0.9f);
+        items.PickedUp += () =>
+        {
+            if (Time.realtimeSinceStartup < _ateUntil) Start(Motions.Act.Eat, 2f);
+            else Start(Motions.Act.Grab, 0.9f);
+        };
         items.TakenByPeer += item =>
         {
             _grabbed?.Destroy();
             _grabbed = Prop.FromItem(item);
         };
         world.Used += OnUsed;
+        world.ItemUsed += OnItemUsed;
     }
 
     public void SceneLoaded(bool inEstate)
@@ -67,6 +103,9 @@ internal sealed class ActionSync
         _terminal = null;
         _locked.Clear(); // mit der Szene verschwunden
         _timed = Motions.Act.None;
+        _reading = false;
+        _touched = null;
+        _last = IntPtr.Zero;
         Reset();
     }
 
@@ -122,6 +161,94 @@ internal sealed class ActionSync
         else if (target.GetComponent<PlayMakerFSM>()?.FsmVariables.FindFsmGameObject("ComputerSystem") != null) _terminal = new(target.position, target.eulerAngles.y + 180f); // der Computer zeigt zum Benutzer
         else if (name == "Trunk Code" && state.StartsWith("LOCK BREAK")) Start(Motions.Act.Hammer, 1.15f);
         else if (Walls.IsMatch(name) && state == (name == "Falling Bricks" ? "State 6" : "State 1")) Start(Motions.Act.PowerHammer, 2.5f);
+        else Touch(target);
+    }
+
+    /// <summary>Alles, was man ohne Werkzeug anfasst. Zählt nur beim ersten Zustand nach dem Klick.</summary>
+    private void Touch(Transform target)
+    {
+        var now = Time.realtimeSinceStartup;
+        var again = target.Pointer == _last && now < _lastUntil;
+        _last = target.Pointer;
+        _lastUntil = now + 0.7f;
+        if (again || _world.HeldBox != null || Body?.Camera == null || Screens.IsMatch(target.root.name)) return;
+        var name = target.name;
+        var point = PointOn(target);
+#if DEV
+        _log.Detail($"Angefasst: {name}, {Vector3.Distance(point, Body.Camera.transform.position):0.0} m entfernt, wartet auf Einfrieren {Body.IsFrozen}, am Rätsel {Body.IsAtPuzzle}");
+#endif
+        if (Vector3.Distance(point, Body.Camera.transform.position) > TouchDistance) return;
+        if (Papers.IsMatch(name))
+        {
+            _reading = true;
+            _readingUntil = now + ReadGrace;
+            return;
+        }
+        if (Foods.IsMatch(name))
+        {
+            _ateUntil = now + 1.5f; // liegt es als Gegenstand da, beginnt die Bewegung mit dem Aufheben
+            if (_items.IdOf(target) == 0) Start(Motions.Act.Eat, 2f);
+            return;
+        }
+        if (Body.IsAtPuzzle) return; // dort tüftelt die Figur schon
+        for (var part = target; part != null; part = part.parent)
+            if (_items.IdOf(part) != 0 && !name.StartsWith("Trunk") && !name.StartsWith("LID")) return; // wird aufgehoben
+        _touched = ToSpot(point); // auch für das, was erst danach kommt, etwa das Zahlenfeld am Tresor
+        var parent = target.parent == null ? "" : target.parent.name;
+        foreach (var (pattern, act, seconds) in Touches)
+        {
+            if (!pattern.IsMatch(name) && (act is Motions.Act.None or Motions.Act.Door || !pattern.IsMatch(parent))) continue;
+            if (act == Motions.Act.None) return;
+            if (act == Motions.Act.Door && OwnPosition != null) point.y = Mathf.Clamp(point.y, OwnPosition().y + 0.9f, OwnPosition().y + 1.15f); // auf Höhe der Klinke
+            _touched = ToSpot(point);
+            Start(act, seconds, point);
+            return;
+        }
+        Start(Motions.Act.Press, 0.9f, point);
+    }
+
+    private void OnItemUsed(Transform target)
+    {
+        var name = target.name;
+        var act = name.Contains("Watering") || name.Contains("Cat Food") ? Motions.Act.Water
+            : Regex.IsMatch(name, "Trigger$|LOCK|Door|^Click$|^LID$|^Inside") && name is not ("Proximity Trigger" or "Lever Trigger" or "Hole Trigger") ? Motions.Act.Unlock
+            : name is "LEVER" or "Lever Trigger" or "Proximity Trigger" or "Offering Click" ? Motions.Act.Give : Motions.Act.None;
+        if (act == Motions.Act.None || Body?.Camera == null) return;
+        var point = PointOn(target);
+        if (Vector3.Distance(point, Body.Camera.transform.position) < TouchDistance) Start(act, act == Motions.Act.Water ? 2.6f : act == Motions.Act.Unlock ? 1.6f : 1.3f, point);
+    }
+
+    /// <summary>Genau die angeklickte Stelle, sonst die Mitte des Objekts.</summary>
+    private Vector3 PointOn(Transform target)
+    {
+        var eye = Body.Camera.transform;
+        var collider = target.GetComponent<Collider>();
+        if (collider != null && collider.Raycast(new Ray(eye.position, eye.forward), out var hit, TouchDistance)) return hit.point;
+        return collider != null ? collider.bounds.center : target.position;
+    }
+
+    private RemoteAvatar.Spot? ToSpot(Vector3 point)
+    {
+        if (OwnPosition == null) return null;
+        var way = point - OwnPosition();
+        return new RemoteAvatar.Spot(point, Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg);
+    }
+
+    /// <summary>Geste auf Tastendruck. Gezeigt wird auf das, was man ansieht.</summary>
+    public bool Gesture(Motions.Act act)
+    {
+        if (!_inEstate || !_session.IsLinked || _day.Day == 0 || !RoomBuilder.IsDayRunning || Body?.Camera == null || Ongoing() != Motions.Act.None) return false;
+        Vector3? at = null;
+        if (act == Motions.Act.Point)
+        {
+            var eye = Body.Camera.transform;
+            at = eye.position + eye.forward * 30f;
+            var nearest = 30f;
+            foreach (var hit in Physics.RaycastAll(eye.position, eye.forward, 30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (hit.distance < nearest && !hit.transform.IsChildOf(Body.Root)) { nearest = hit.distance; at = hit.point; }
+        }
+        Start(act, act == Motions.Act.ThumbsUp ? 1.9f : 2.2f, at);
+        return true;
     }
 
     public void Update()
@@ -132,7 +259,7 @@ internal sealed class ActionSync
         LockTelescope(PeerAction == Motions.Act.Telescope && _session.IsLinked);
         var action = now < _timedUntil && _timed != Motions.Act.None ? _timed : Ongoing();
         if (action == _sent) return;
-        if (action != _timed) _spot = action switch { Motions.Act.Terminal => _terminal, Motions.Act.Telescope => FindEyepiece(), _ => null };
+        if (action != _timed) _spot = action switch { Motions.Act.Terminal => _terminal, Motions.Act.Telescope => FindEyepiece(), Motions.Act.Tinker => _world.HeldBox is { } box ? ToSpot(box) : _touched, _ => null };
         _sent = action;
         _sequence++;
         Send();
@@ -146,7 +273,14 @@ internal sealed class ActionSync
         if (Fsms.Find("UI OVERLAY CAM/MENU")?.FsmVariables.FindFsmBool("BlueprintOpen")?.Value == true) return Motions.Act.Map;
         if (IsShown(ref _computer, "Computer System")) return Motions.Act.Terminal;
         if (IsShown(ref _stars, "Star Field")) return Motions.Act.Telescope;
-        return _workshop != null && _workshop.ActiveStateName is ("wait" or "Click" or "State 3") ? Motions.Act.Craft : Motions.Act.None;
+        if (IsRiding?.Invoke() == true) return Motions.Act.Sit;
+        if (IsPushing?.Invoke() == true) return Motions.Act.Push;
+        var frozen = Body?.IsFrozen == true;
+        if (_reading && !frozen && Time.realtimeSinceStartup > _readingUntil) _reading = false;
+        if (_reading) return frozen ? Motions.Act.Read : Motions.Act.None;
+        var crafts = _workshop != null && _workshop.ActiveStateName is ("wait" or "Click" or "State 3");
+        if (crafts) return Motions.Act.Craft;
+        return _world.HeldBox != null || Body?.IsAtPuzzle == true ? Motions.Act.Tinker : Motions.Act.None;
     }
 
     private const string PetTrigger = "Pet trigger", Telescope = "_GAMEPLAY/TELESCOPE", Eyepiece = "L4 Tele Rotation/Telescope/Star View";
@@ -213,7 +347,7 @@ internal sealed class ActionSync
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind) return;
-        if (data.Length is not (MessageSize or MessageSize + SpotSize) || data[5] > (byte)Motions.Act.Pet)
+        if (data.Length is not (MessageSize or MessageSize + SpotSize) || data[5] > (byte)Motions.Act.Beckon || data[5] == (byte)Motions.Act.PetLow)
         {
             _log.Unusual($"Unbekannte Handlung verworfen ({data.Length} Bytes).");
             return;
@@ -237,5 +371,6 @@ internal sealed class ActionSync
 #if DEV
     public void LogState() => _log.Detail($"Handlung: eigene {_sent} (Nr. {_sequence}), Mitspieler {PeerAction} bei {PeerSpot}, Räder gesperrt {_locked.Count}, eigener Ort {_spot}");
     public void TestStart(int action) => Start((Motions.Act)action, 3f);
+    public void TestTouch(string name) => Touch(GameObject.Find(name).transform);
 #endif
 }

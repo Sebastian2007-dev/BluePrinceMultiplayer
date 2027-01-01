@@ -23,6 +23,7 @@ PLAY
    guest's game starts by itself, in a copy of the host's profile.
 4. The day ends once both players are done.
 T opens the chat (the key can be changed in MULTIPLAYER, SETTINGS).
+Gestures: 6 waves, 7 points at what you look at, 8 thumbs up, 9 "come here".
 /help in the chat lists the test commands.
 
 PROBLEMS

@@ -759,6 +759,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Fehler aus dem Test behoben (0.17.3, auf einem Rechner geprüft): schwarzer Bildschirm, wenn beide gleichzeitig an der Werkbank bauen; verbrauchte Teile an der offenen Werkbank; Musik zum Hebel der Nordwand bei beiden.
 - [ ] Tür der Kitchen ließ sich einmal nicht mehr anklicken. Die Ursache ist nicht nachgestellt. Seit 0.17.3 macht der Mod eine Tür wieder anklickbar, die als geöffnet gilt, obwohl kein Raum dahinter steht, meldet, wenn der andere gerade für diese Tür wählt, und schreibt jeden Türklick ins Protokoll.
 - [ ] Version 0.17.3 mit zwei Spielern testen.
+- [x] 21 neue Handlungen der Figur, Blickrichtung, Hand am Ziel, Füße auf Stufen und Gesten (0.18.0, auf einem Rechner geprüft, siehe [Animationen](Animationen_Planung.md)).
+- [ ] Version 0.18.0 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

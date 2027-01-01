@@ -42,7 +42,7 @@ internal sealed class RemoteAvatar
     private const string GrabHand = "DEF-hand.R";
     private const float GrabFrom = 0.42f, GrabUntil = 0.9f; // Anteil der Bewegung, in dem der Gegenstand in der Hand liegt
 
-    private struct Snapshot { public float Time; public Vector3 Position; public float Yaw; }
+    private struct Snapshot { public float Time; public Vector3 Position; public float Yaw, Pitch; }
 
     private static Motions _motions; // für alle Figuren gleich, wird vor jedem Gebrauch neu gemischt
 
@@ -84,7 +84,7 @@ internal sealed class RemoteAvatar
     private const int BodyLayer = 0; // die Spielfigur stößt nicht an jede Ebene; Klicks prüft das Spiel nur auf Ebene 10
     private const float SqueezeDistance = 0.85f; // näher als dieser Anteil heißt ineinander, dann nicht festhalten
 
-    private const string EyeBone = Eye, Palm = "DEF-f_middle.01.R", Waist = "DEF-spine.001", LeftHand = "DEF-hand.L";
+    private const string EyeBone = Eye, Palm = "DEF-f_middle.01.R", Waist = "DEF-spine.001", Neck = "DEF-spine.005", Head = "DEF-spine.006", LeftHand = "DEF-hand.L";
     private const float MaxStationDistance = 4.5f, Near = 0.45f, Hurry = 1.4f, TurnSpeed = 420f, LiftSpeed = 1.4f;
     private const float LowHead = 0.58f; // darunter geht die Figur beim Streicheln in die Hocke
     private const string Box = "Crate B";
@@ -247,7 +247,7 @@ internal sealed class RemoteAvatar
         _standing = new NQ[_moving.Length];
         foreach (var side in new[] { "DEF-hand.L", GrabHand }) _hands[side] = bones[Bone(side)];
         _hands[GrabHand + "/Mitte"] = bones[Bone(Palm)];
-        foreach (var name in new[] { Palm, "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone, Waist }) _hands[name] = bones[Bone(name)];
+        foreach (var name in new[] { Palm, Palm.Replace(".R", ".L"), "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", EyeBone, Waist, Neck, Head, "DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R" }) _hands[name] = bones[Bone(name)];
 
         var eyes = (positions[Bone(Eye)].Z - Sole) * scale;
         _baseScale = Mathf.Clamp(EyeLevel / eyes, 0.3f, 3f);
@@ -274,9 +274,9 @@ internal sealed class RemoteAvatar
     }
 
     /// <summary>Neuer bekannter Zustand. Position ist der Boden unter dem Spieler, yaw die Blickrichtung in Grad.</summary>
-    public void Push(float time, Vector3 position, float yaw)
+    public void Push(float time, Vector3 position, float yaw, float pitch = 0f)
     {
-        _snapshots.Add(new Snapshot { Time = time, Position = position, Yaw = yaw });
+        _snapshots.Add(new Snapshot { Time = time, Position = position, Yaw = yaw, Pitch = pitch });
     }
 
     /// <summary>
@@ -302,7 +302,7 @@ internal sealed class RemoteAvatar
             return;
         }
         else if (_station != null) LeaveStation();
-        Perform(act, item);
+        Perform(act, item, spot);
     }
 
     private void LeaveStation()
@@ -486,10 +486,200 @@ internal sealed class RemoteAvatar
         yaw = _atYaw;
     }
 
-    /// <summary>Verschiebt eine Hand. Schulter und Ellbogen folgen, die Hand behält ihre Haltung.</summary>
-    private void Reach(string side, Vector3 shift)
+    // ---- Blick, Ziel der Hand, Füße
+
+    private const float HeadLimit = 50f, BodyTurn = 260f;
+    private float _bodyYaw, _headYaw, _pitch, _look = 1f;
+    private bool _turns, _faced;
+
+    /// <summary>Im Stehen schaut erst der Kopf zur Seite. Der Körper dreht sich nach, wenn es zu weit wird oder die Figur etwas tut.</summary>
+    private void TurnBody(ref float yaw, float deltaTime)
     {
-        Transform upper = _hands["DEF-upper_arm." + side], lower = _hands["DEF-forearm." + side], hand = _hands["DEF-hand." + side];
+        if (_away || !_faced || Flying)
+        {
+            _faced = true;
+            _bodyYaw = yaw;
+            _headYaw = Mathf.MoveTowards(_headYaw, 0f, BodyTurn * deltaTime);
+            return;
+        }
+        var apart = Mathf.DeltaAngle(_bodyYaw, yaw);
+        if (_walk > 0.1f || _act != Motions.Act.None || Mathf.Abs(apart) > HeadLimit) _turns = true;
+        if (_turns)
+        {
+            _bodyYaw = Mathf.MoveTowardsAngle(_bodyYaw, yaw, Mathf.Max(BodyTurn, Mathf.Abs(apart) * (_walk > 0.1f ? 14f : 5f)) * deltaTime);
+            if (Mathf.Abs(Mathf.DeltaAngle(_bodyYaw, yaw)) < 2f && _walk <= 0.1f) _turns = false;
+        }
+        _headYaw = Mathf.Clamp(Mathf.DeltaAngle(_bodyYaw, yaw), -75f, 75f);
+        yaw = _bodyYaw;
+    }
+
+    private void Look(float pitch, float deltaTime)
+    {
+        _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(pitch, -55f, 55f), 1f - Mathf.Exp(-14f * deltaTime));
+        // Wer etwas tut, schaut auf seine Hände. Das steckt schon in der Bewegung.
+        var free = _act is Motions.Act.None or Motions.Act.Sit or Motions.Act.Push or Motions.Act.Press or Motions.Act.Door || _act >= Motions.Act.Wave && _act <= Motions.Act.Beckon;
+        _look = Mathf.MoveTowards(_look, free ? 1f : 0f, deltaTime * 4f);
+    }
+
+    private void TurnHead()
+    {
+        if (_look <= 0f && Mathf.Abs(_headYaw) < 0.5f) return;
+        var right = _root.transform.right;
+        foreach (var (bone, share) in new[] { (Neck, 0.4f), (Head, 0.5f) })
+        {
+            var part = _hands[bone];
+            part.rotation = Quaternion.AngleAxis(_headYaw * share, Vector3.up) * Quaternion.AngleAxis(_pitch * _look * share, right) * part.rotation;
+        }
+    }
+
+    private Vector3? _aim;       // dort fasst die Hand hin
+    private Vector3 _aimHand;    // dort wäre sie ohne Ziel, gegenüber den Füßen
+    private const float FingerLength = 0.07f;
+
+    private static bool Aims(Motions.Act act) => act is >= Motions.Act.Door and <= Motions.Act.Lid or Motions.Act.Tinker or Motions.Act.Light or Motions.Act.Give or Motions.Act.Point;
+    private static bool UsesBoth(Motions.Act act) => act is Motions.Act.Valve or Motions.Act.Lid;
+
+    private void Aim(Motions.Act act, Spot? spot)
+    {
+        _aim = null;
+        if (spot is not { } place || !Aims(act)) return;
+        _aimHand = Sample(act, act == Motions.Act.Lever ? 0.36f : act == Motions.Act.Lid ? 0.3f : 0.48f, Palm);
+        if (UsesBoth(act)) _aimHand.x = 0f; // das Ziel liegt zwischen den Händen
+        _aim = place.Point;
+    }
+
+    /// <summary>Zieht die Hand in der Mitte der Bewegung zu dem, was der andere angeklickt hat.</summary>
+    private void ReachAim()
+    {
+        if (_aim is not { } goal || _act == Motions.Act.None) return;
+        var weight = _motions.IsLoop(_act) ? Mathf.SmoothStep(0f, 1f, _fade) : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.06f, 0.34f, _actTime)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.66f, 0.94f, _actTime)));
+        if (weight <= 0f) return;
+        var root = _root.transform;
+        var hand = root.TransformPoint(_aimHand);
+        var way = goal - hand;
+        if (_act == Motions.Act.Point)
+        {
+            // Der Arm ist gestreckt: nur die Richtung zählt
+            var shoulder = _hands["DEF-upper_arm.R"].position;
+            way = shoulder + (goal - shoulder).normalized * Vector3.Distance(shoulder, hand) - hand;
+        }
+        else if (Vector3.Dot(goal - root.position, root.forward) < 0.05f) return; // hinter ihm
+        else way -= (goal - hand).normalized * Mathf.Min(FingerLength, way.magnitude);
+        // Was tief liegt, erreicht niemand nur mit den Armen
+        var lean = Mathf.Clamp((-way.y - 0.15f) * 85f, 0f, 46f) * weight;
+        if (lean > 0f)
+        {
+            var before = _hands[GrabHand].position;
+            Crouch(Mathf.Clamp((-way.y - 0.22f) * 0.9f, 0f, 0.34f) * weight);
+            _hands[Waist].rotation = Quaternion.AngleAxis(lean, root.right) * _hands[Waist].rotation;
+            var moved = _hands[GrabHand].position - before;
+            way = way * weight - moved;
+        }
+        else way *= weight;
+        Reach("R", way);
+        if (UsesBoth(_act) || _act == Motions.Act.Tinker) Reach("L", way);
+#if DEV
+        if (weight > 0.999f && Time.realtimeSinceStartup > _measured)
+        {
+            _measured = Time.realtimeSinceStartup + 1f;
+            _log.Detail($"Griff {_act} bei {_actTime:0.00}: Hand {Vector3.Distance(_hands[Palm].position, goal):0.000} m vom Ziel, vorgebeugt {lean:0}°");
+        }
+#endif
+    }
+
+    /// <summary>Senkt den Körper, die Füße bleiben stehen.</summary>
+    private void Crouch(float depth)
+    {
+        if (depth < 0.005f) return;
+        _pelvis.position -= Vector3.up * depth;
+        foreach (var side in new[] { "L", "R" }) Reach(_hands["DEF-thigh." + side], _hands["DEF-shin." + side], _hands["DEF-foot." + side], Vector3.up * depth);
+    }
+
+    private const float StepLimit = 0.3f, AnkleSearch = 0.45f;
+    private readonly float[] _footLift = new float[2];
+    private float _sink;
+
+    /// <summary>Stellt jeden Fuß auf seine eigene Stufe. Liegt eine tiefer, geht das Becken mit hinunter.</summary>
+    private void PlantFeet()
+    {
+        var root = _root.transform.position;
+        var smooth = 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime);
+        var plants = !Flying && !_away && _act is not (Motions.Act.Sit or Motions.Act.PetLow) && Mathf.Abs(_root.transform.position.y - _real.y) < 0.02f;
+        for (var i = 0; i < 2; i++)
+        {
+            var lift = 0f;
+            var foot = _hands[i == 0 ? "DEF-foot.L" : "DEF-foot.R"].position;
+            if (plants && Physics.Raycast(new Vector3(foot.x, root.y + AnkleSearch, foot.z), Vector3.down, out var hit, AnkleSearch + StepLimit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && !IsBody(hit.transform) && hit.normal.y > 0.6f && hit.transform.name != SunkenFloor && hit.transform.GetComponentInParent<CharacterController>() == null)
+                lift = hit.point.y - root.y;
+            if (Mathf.Abs(lift) > StepLimit || Mathf.Abs(lift) < 0.012f) lift = 0f;
+            _footLift[i] = Mathf.Lerp(_footLift[i], lift, smooth);
+        }
+        _sink = Mathf.Min(0f, Mathf.Min(_footLift[0], _footLift[1]));
+        if (_sink > -0.004f && Mathf.Max(_footLift[0], _footLift[1]) < 0.004f) return;
+        _pelvis.position += Vector3.up * _sink;
+        for (var i = 0; i < 2; i++)
+        {
+            var side = i == 0 ? "L" : "R";
+            var shift = _footLift[i] - _sink;
+#if DEV
+            if (Time.realtimeSinceStartup > _measured + 1f) { if (i == 1) _measured = Time.realtimeSinceStartup; _log.Detail($"Fuß {side}: Boden {_footLift[i]:0.000}, Becken {_sink:0.000}"); }
+#endif
+            if (Mathf.Abs(shift) > 0.002f) Reach(_hands["DEF-thigh." + side], _hands["DEF-shin." + side], _hands["DEF-foot." + side], Vector3.up * shift);
+        }
+    }
+    private const string SunkenFloor = "Sanctum Collider"; // dort läuft man unter dem sichtbaren Boden
+
+    private float _idle, _nextIdle = 25f;
+
+    /// <summary>Wer lange nur dasteht, schaut auf die Uhr oder lockert die Schultern. Das zeigt jeder für sich, es geht nicht übers Netz.</summary>
+    private void Idle(float deltaTime)
+    {
+        var fidgets = _act is Motions.Act.Watch or Motions.Act.Stretch;
+        if (_walk > 0.05f || _station != null || Flying || _act != Motions.Act.None && !fidgets)
+        {
+            _idle = 0f;
+            if (fidgets) { _actTime = 1f; Perform(Motions.Act.None); }
+            return;
+        }
+        if (fidgets || (_idle += deltaTime) < _nextIdle) return;
+        _idle = 0f;
+        _nextIdle = UnityEngine.Random.Range(22f, 55f);
+        Perform(UnityEngine.Random.value < 0.4f ? Motions.Act.Watch : Motions.Act.Stretch);
+    }
+
+    /// <summary>Was die Figur dabei hält: Blatt, Schlüssel oder Karte.</summary>
+    private void TakeUp(Motions.Act act)
+    {
+        if (act == Motions.Act.Read)
+        {
+            _prop = Prop.Paper(new Vector2(0.25f, 0.33f));
+            if (_prop == null) return;
+            Vector3 left = Sample(act, 0f, Palm.Replace(".R", ".L")), right = Sample(act, 0f, Palm), eyes = Sample(act, 0f, EyeBone);
+            var middle = (left + right) / 2f + Vector3.up * 0.045f;
+            Carry(LeftHand, middle, Quaternion.LookRotation((middle - eyes).normalized + Vector3.forward * 0.55f, Vector3.up));
+            return;
+        }
+        var source = Prop.Find(act == Motions.Act.Unlock ? "SILVER KEY" : "KEYCARD") ?? (act == Motions.Act.Swipe ? Prop.Find("Keycard") : null);
+        _prop = source == null ? null : Prop.FromItem(source.transform);
+        if (_prop == null) return;
+        var tip = Sample(act, 0.5f, GrabHand + "/Mitte");
+        var wrist = Sample(act, 0.5f, GrabHand);
+        Carry(GrabHand, tip + (tip - wrist).normalized * 0.05f, act == Motions.Act.Unlock ? Quaternion.Euler(-90f, 0f, 0f) : Quaternion.Euler(0f, 90f, 0f));
+    }
+
+    /// <summary>Hängt den Gegenstand so an die Hand, wie er in der gerade berechneten Haltung im Raum liegen soll.</summary>
+    private void Carry(string bone, Vector3 position, Quaternion rotation)
+    {
+        var hand = _hands[bone];
+        _prop.Attach(hand, hand.InverseTransformPoint(_root.transform.TransformPoint(position)), Quaternion.Inverse(hand.rotation) * _root.transform.rotation * rotation, 1f / hand.lossyScale.x, _renderers[0].gameObject.layer);
+    }
+
+    /// <summary>Verschiebt eine Hand. Schulter und Ellbogen folgen, die Hand behält ihre Haltung.</summary>
+    private void Reach(string side, Vector3 shift) => Reach(_hands["DEF-upper_arm." + side], _hands["DEF-forearm." + side], _hands["DEF-hand." + side], shift);
+
+    private static void Reach(Transform upper, Transform lower, Transform hand, Vector3 shift)
+    {
         Vector3 a = upper.position, b = lower.position, c = hand.position, goal = c + shift;
         var keep = hand.rotation;
         float first = Vector3.Distance(a, b), second = Vector3.Distance(b, c), length = Mathf.Clamp(Vector3.Distance(a, goal), Mathf.Abs(first - second) + 0.01f, (first + second) * 0.995f);
@@ -533,8 +723,9 @@ internal sealed class RemoteAvatar
         if (shift != Vector3.zero) Reach("R", shift);
     }
 
-    private void Perform(Motions.Act act, Prop item = null)
+    private void Perform(Motions.Act act, Prop item = null, Spot? spot = null)
     {
+        if (act == Motions.Act.None && _act != Motions.Act.None && !_motions.IsLoop(_act) && _actTime is > 0.02f and < 0.97f && _walk < 0.5f) { item?.Destroy(); return; } // kurze Handlungen laufen zu Ende
         _prop?.Destroy();
         _prop = null;
         if (act != Motions.Act.None && _motions.ToolOf(act) is { } tool)
@@ -544,7 +735,7 @@ internal sealed class RemoteAvatar
             _prop?.Attach(_hands[tool.Hand], new Vector3(tool.Position.X, tool.Position.Y, tool.Position.Z),
                 new Quaternion(tool.Rotation.X, tool.Rotation.Y, tool.Rotation.Z, tool.Rotation.W), tool.Scale, _renderers[0].gameObject.layer);
         }
-        else if (act == Motions.Act.Grab && item != null)
+        else if (act is Motions.Act.Grab or Motions.Act.Eat && item != null)
         {
             _prop = item;
             item = null;
@@ -552,7 +743,9 @@ internal sealed class RemoteAvatar
             var fingers = hand.InverseTransformPoint(_hands[GrabHand + "/Mitte"].position);
             _prop.Attach(hand, fingers * 1.1f, Quaternion.identity, 1f / hand.lossyScale.x, _renderers[0].gameObject.layer);
         }
+        else if (act is Motions.Act.Read or Motions.Act.Unlock or Motions.Act.Swipe) TakeUp(act);
         item?.Destroy();
+        Aim(act, spot);
         if (act == _act && act == Motions.Act.None) return;
         _act = act;
         _actTime = 0f;
@@ -561,8 +754,16 @@ internal sealed class RemoteAvatar
         _fade = 0f;
     }
 
+#if DEV
+    public static float Pace = 1f; // Zeitlupe für Bilder
+    private float _measured;
+#endif
+
     private void AdvanceAct(float deltaTime)
     {
+#if DEV
+        deltaTime *= Pace;
+#endif
         _fade = Mathf.Min(1f, _fade + deltaTime / FadeSeconds);
         if (_act == Motions.Act.None) return;
         _actTime += deltaTime / _motions.Duration(_act);
@@ -573,7 +774,13 @@ internal sealed class RemoteAvatar
             if (_station is { Begun: true }) LeaveStation();
             return;
         }
-        var size = _act == Motions.Act.Grab ? (_actTime > GrabFrom && _actTime < GrabUntil ? 1f : 0f) : _fade;
+        var size = _act switch
+        {
+            Motions.Act.Grab => _actTime is > GrabFrom and < GrabUntil ? 1f : 0f,
+            Motions.Act.Eat => _actTime is > 0.08f and < 0.72f ? 1f - 0.3f * Mathf.Floor(Mathf.Max(0f, _actTime - 0.28f) / 0.22f) : 0f, // mit jedem Bissen weniger
+            Motions.Act.Unlock or Motions.Act.Swipe => _actTime is > 0.12f and < 0.88f ? 1f : 0f,
+            _ => _fade,
+        };
         _prop?.Show(size * (1f - _clear), _hidden);
     }
 
@@ -583,8 +790,10 @@ internal sealed class RemoteAvatar
     {
         if (!IsAlive || _snapshots.Count == 0) return;
 
-        Interpolate(now - InterpolationDelay - ExtraDelay, out var position, out var yaw);
+        Interpolate(now - InterpolationDelay - ExtraDelay, out var position, out var yaw, out var pitch);
         Travel(ref position, ref yaw, _snapshots.Count > 1 ? Vector3.Distance(_snapshots[0].Position, _snapshots[1].Position) / Mathf.Max(0.02f, _snapshots[1].Time - _snapshots[0].Time) : 0f, deltaTime);
+        TurnBody(ref yaw, deltaTime);
+        Look(pitch, deltaTime);
         var transform = _root.transform;
         var moved = position - transform.position;
         moved.y = 0f;
@@ -594,6 +803,7 @@ internal sealed class RemoteAvatar
         if (deltaTime > 0f && moved.magnitude < TeleportDistance) Advance(Quaternion.Inverse(rotation) * moved / deltaTime, yaw, deltaTime);
         FadeAround(camera, position, solid, deltaTime);
         AdvanceAct(deltaTime);
+        Idle(deltaTime);
         if (!_hidden) Pose();
     }
 
@@ -670,7 +880,10 @@ internal sealed class RemoteAvatar
         Array.Copy(rotations, _last, _last.Length);
         _lastPelvis = _motions.PelvisPosition;
         Apply();
+        PlantFeet();
+        TurnHead();
         ReachStation();
+        ReachAim();
 #if DEV
         if (_station is { Begun: true } && _act == _station.Act && _station.Lift == 0f && Mathf.Abs(_actTime - 0.36f) < 0.02f)
             _log.Detail($"Bei {_actTime:0.00}: Werkzeug {_prop?.Describe()}, Hand {_hands[Palm].position.ToString("0.00")}, Figur {_root.transform.position.ToString("0.00")} {_root.transform.eulerAngles.y:0}, geplant {_station.Position.ToString("0.00")} {_station.Yaw:0}");
@@ -691,7 +904,7 @@ internal sealed class RemoteAvatar
         _pelvis.localPosition = new Vector3(p.X, p.Y, p.Z);
     }
 
-    private void Interpolate(float time, out Vector3 position, out float yaw)
+    private void Interpolate(float time, out Vector3 position, out float yaw, out float pitch)
     {
         while (_snapshots.Count > 2 && _snapshots[1].Time <= time) _snapshots.RemoveAt(0);
         var a = _snapshots[0];
@@ -701,6 +914,7 @@ internal sealed class RemoteAvatar
         if (t < 1f && Vector3.Distance(a.Position, b.Position) > TeleportDistance) t = 0f;
         position = Vector3.Lerp(a.Position, b.Position, t);
         yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);
+        pitch = Mathf.Lerp(a.Pitch, b.Pitch, t);
     }
 
     /// <summary>

@@ -33,7 +33,7 @@ internal sealed class PlayerSync
     private bool _inSequence; // Vorspann, Tagesende und andere Sequenzen: keine Figuren zeigen
     private PlayerPose _peer;
     private Vector3 _ownFeet; // letzte Position im laufenden Tag
-    private float _ownYaw;
+    private float _ownYaw, _ownPitch;
     private bool _placed;
     private const float EntranceStart = -9f; // der Brunnen endet bei -16, die Treppe beginnt bei -4
     private const float FrozenRange = 3f; // weiter fährt keine Kamera, dann wurde die Figur versetzt
@@ -100,7 +100,7 @@ internal sealed class PlayerSync
         // Die Uhren beider PCs laufen getrennt. Die schnellste Nachricht bestimmt den Abstand.
         var time = pose.Milliseconds / 1000f;
         _clockOffset = Mathf.Min(_clockOffset + ClockDrift, _lastArrival - time);
-        _avatar?.Push(time, pose.Position, pose.Yaw);
+        _avatar?.Push(time, pose.Position, pose.Yaw, pose.Pitch);
     }
 
     /// <summary>Das Spiel hält die Figur an: Fenster, Rätsel, Dokumente.</summary>
@@ -125,7 +125,9 @@ internal sealed class PlayerSync
 
     private PlayerPose? _testPeer;
 
-    public void TestPeer(float x, float z, float yaw) => _testPeer = new PlayerPose(0, new Vector3(x, 0f, z), yaw);
+    public void TestLook(float turn, float pitch) => _testPeer = _testPeer is { } pose ? pose with { Yaw = pose.Yaw + turn, Pitch = pitch } : null;
+
+    public void TestPeer(float x, float z, float yaw, float y = 0f) => _testPeer = new PlayerPose(0, new Vector3(x, y, z), yaw);
 
     /// <summary>Stellt einen nachgestellten Mitspieler vor den Spieler, als kämen seine Positionen über das Netz.</summary>
     public void TestPeer(float distance)
@@ -152,13 +154,14 @@ internal sealed class PlayerSync
             {
                 _ownFeet = _player.Feet;
                 _ownYaw = _player.Yaw;
+                _ownPitch = _player.Pitch;
                 _placed = true;
             }
             // Zum Tagesbeginn fliegt die Kamera von weit hinten über den Brunnen. Die Figur erscheint erst kurz vor der Treppe.
             if (now >= _nextSend && (_placed || _player.Feet.z > EntranceStart))
             {
                 _nextSend = now + SendInterval;
-                _session.SendPose(new PlayerPose((int)(now * 1000f), _placed ? _ownFeet : _player.Feet, _placed ? _ownYaw : _player.Yaw));
+                _session.SendPose(new PlayerPose((int)(now * 1000f), _placed ? _ownFeet : _player.Feet, _placed ? _ownYaw : _player.Yaw, _placed ? _ownPitch : _player.Pitch));
                 _sent++;
             }
             if (_avatar == null && now - _lastArrival < PoseTimeout && now >= _nextTry) CreateAvatar(now);

@@ -40,7 +40,8 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 2. Der Host wählt unter **PROFILES** eines der drei Multiplayer-Profile und dann **CONTINUE** oder, bei einem leeren Profil, **NEW GAME**.
 3. Der Mitspieler bleibt im Menü und klickt nichts an: Er bekommt eine Kopie des Profils, sein Spiel startet von selbst.
 4. Trefft euch in der Eingangshalle. Unten links erscheinen die Meldungen des Mods, zum Beispiel wenn die Verbindung abbricht. Mit **T** öffnet ihr dort den Chat, Enter schickt ab, Escape schließt. Die Taste lässt sich unter **MULTIPLAYER**, **SETTINGS**, **CHAT KEY** ändern; F8 blendet den Chat aus und ein. Mit F9 kann der Host auch im Haus noch einladen.
-5. Geht bei jemandem nichts mehr außer dem Mauszeiger, drückt diese Person **F4**. Das schließt eine offene Raumauswahl und gibt die Figur wieder frei. Danach die Tür einfach noch einmal anklicken.
+5. Mit **6** winkst du dem anderen zu, mit **7** zeigst du auf das, was du ansiehst, **8** ist Daumen hoch und **9** heißt „komm her“. Im Chat gehen auch `/wave`, `/point`, `/yes` und `/come`. Der andere sieht es an deiner Figur.
+6. Geht bei jemandem nichts mehr außer dem Mauszeiger, drückt diese Person **F4**. Das schließt eine offene Raumauswahl und gibt die Figur wieder frei. Danach die Tür einfach noch einmal anklicken.
 
 **Profile**
 

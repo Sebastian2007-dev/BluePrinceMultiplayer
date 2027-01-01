@@ -163,6 +163,8 @@ internal sealed class WorldSync
     /// </summary>
     private (Transform Box, Transform Home) _held;
 
+    /// <summary>Der eigene Spieler hat einen Mora-Jai-Kasten vor sich. Dort steht der Kasten im Haus.</summary>
+    public Vector3? HeldBox => IsHeld ? _held.Home.position : null;
     private bool IsHeld => _held.Box != null && _held.Home != null && _held.Box.parent != _held.Home;
 
     private Transform ParentOf(Transform target) => IsHeld && target.Pointer == _held.Box.Pointer ? _held.Home : target.parent;
@@ -184,6 +186,8 @@ internal sealed class WorldSync
 
     /// <summary>Das selbst angeklickte Objekt und jeder Zustand, den es kurz danach erreicht.</summary>
     public event Action<Transform, string> Used;
+    /// <summary>Der eigene Spieler hat einen Gegenstand oder Schlüssel an etwas benutzt.</summary>
+    public event Action<Transform> ItemUsed;
 
     public WorldSync(SteamSession session, RoomSync rooms, DaySync day, ItemSync items, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
     {
@@ -287,7 +291,8 @@ internal sealed class WorldSync
             if (blocker.GetComponentInParent<MorajaiController>() is { } box && box.transform.parent is { } home && home != null) _held = (box.transform, home);
             return;
         }
-        if (use == null)
+        if (use != null) ItemUsed?.Invoke(fsm.GameObject.transform);
+        else
         {
             if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
             _clicked[fsm.Pointer] = Time.realtimeSinceStartup + OperateSeconds;

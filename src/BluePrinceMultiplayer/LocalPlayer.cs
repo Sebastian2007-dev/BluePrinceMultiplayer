@@ -31,6 +31,8 @@ internal sealed class LocalPlayer
     /// <summary>Boden unter dem Spieler.</summary>
     public Vector3 Feet { get; private set; }
     public float Yaw { get; private set; }
+    /// <summary>Blick nach unten ist positiv, in Grad.</summary>
+    public float Pitch { get; private set; }
     public float EyeHeight { get; private set; }
     /// <summary>Zuletzt getroffene Bodenfläche, zur Fehlersuche.</summary>
     public string GroundName { get; private set; } = "";
@@ -80,6 +82,7 @@ internal sealed class LocalPlayer
         }
         else Feet = new Vector3(eye.x, eye.y - EyeHeight, eye.z);
         Yaw = Camera.transform.eulerAngles.y;
+        Pitch = Mathf.DeltaAngle(0f, Camera.transform.eulerAngles.x);
         return true;
     }
 

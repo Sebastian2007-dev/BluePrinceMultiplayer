@@ -24,6 +24,10 @@ internal sealed class Commands
     private static readonly (string Name, string Use, string Text)[] All =
     {
         ("help", "/help", "Shows all commands."),
+        ("wave", "/wave", "Waves to the other player. Also on key 6."),
+        ("point", "/point", "Points at what you are looking at. Also on key 7."),
+        ("yes", "/yes", "Thumbs up. Also on key 8."),
+        ("come", "/come", "Beckons the other player over. Also on key 9."),
         ("freecam", "/freecam [player]", "Fly through walls, on or off. Space up, Ctrl down, Shift faster."),
         ("tp", "/tp [player] <player | room | x y z>", "Teleports to a player, a room or a position."),
         ("give", "/give <player> <item> [amount]", "Gives an item, or keys, gems, gold, steps, dice."),
@@ -81,6 +85,9 @@ internal sealed class Commands
         _chat.Suggest = Suggest;
     }
 
+    /// <summary>Zeigt eine Geste. Die darf jeder ohne Erlaubnis.</summary>
+    public Action<Motions.Act> Gesture { private get; set; }
+
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
@@ -121,6 +128,10 @@ internal sealed class Commands
             case "items": List("Items", ItemNames(), rest); return;
             case "rooms": List("Rooms", RoomNames(), rest); return;
             case "pos": Say(Where()); return;
+            case "wave": Gesture?.Invoke(Motions.Act.Wave); return;
+            case "point": Gesture?.Invoke(Motions.Act.Point); return;
+            case "yes": Gesture?.Invoke(Motions.Act.ThumbsUp); return;
+            case "come": Gesture?.Invoke(Motions.Act.Beckon); return;
         }
         if (!IsGuest) Execute(line, false);
         else if (_allowed) Send(Part.Request, line);

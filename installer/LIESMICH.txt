@@ -22,6 +22,7 @@ BLUE PRINCE MULTIPLAYER - TESTVERSION
 10. Mit T öffnest du den Chat (Taste änderbar unter MULTIPLAYER,
     SETTINGS). Zum Tauschen den anderen ansehen und anklicken, wenn der
     Host das Tauschen erlaubt hat.
+11. Gesten: 6 winken, 7 auf etwas zeigen, 8 Daumen hoch, 9 herwinken.
 
 Es ist eine Testversion. Sichere deinen Spielstand zur Sicherheit
 trotzdem. Dazu bei beendetem Spiel diesen Ordner kopieren:

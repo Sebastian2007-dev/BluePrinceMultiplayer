@@ -13,7 +13,7 @@ internal static class ModInfo
     public const string Version = "0.1b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.17.3";
+    public const string Version = "0.18.0";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -133,7 +133,8 @@ public sealed class Mod : MelonMod
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
         _world.Ear = () => _sync.Local.Camera;
-        _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance) { OwnPosition = () => _sync.OwnPosition };
+        _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance) { OwnPosition = () => _sync.OwnPosition, Body = _sync.Local, IsRiding = () => _boats.IsRiding, IsPushing = () => _movers.IsMoving };
+        _chatCommands.Gesture = Gesture;
         _screens = new ScreenShare(_session, _day, _sync, _actions, LoggerInstance);
 #if DEV
         _demo = new AvatarDemo(LoggerInstance) { OwnName = () => _lobby.OwnName };
@@ -254,6 +255,9 @@ public sealed class Mod : MelonMod
         if (Input.GetKeyDown(StatusKey)) _showChat = !_showChat;
         if (Input.GetKeyDown(UnstickKey)) Unstick();
         if (Input.GetKeyDown(InviteKey) && _session.IsHost && _session.LobbyId != 0) _session.InviteFriend();
+        if (!_chat.IsTyping && !_sync.IsFrozen && !_trade.IsOpen)
+            foreach (var (key, act) in Gestures)
+                if (Input.GetKeyDown(key) && key != ModSettings.ChatKey) Gesture(act);
 #if DEV
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
@@ -261,6 +265,18 @@ public sealed class Mod : MelonMod
         if (Input.GetKeyDown(KeyCode.PageUp)) _demo.Resize(1);
         if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
 #endif
+    }
+
+    private static readonly (KeyCode Key, Motions.Act Act)[] Gestures =
+    {
+        (KeyCode.Alpha6, Motions.Act.Wave), (KeyCode.Alpha7, Motions.Act.Point), (KeyCode.Alpha8, Motions.Act.ThumbsUp), (KeyCode.Alpha9, Motions.Act.Beckon),
+    };
+
+    private void Gesture(Motions.Act act)
+    {
+        if (!_actions.Gesture(act)) return;
+        var peer = _session.PeerName;
+        _chat.Add(act switch { Motions.Act.Wave => $"You wave to {peer}.", Motions.Act.Point => "You point there.", Motions.Act.ThumbsUp => $"Thumbs up to {peer}.", _ => $"You beckon {peer} over." }, 3f); // die eigene Figur sieht man nicht
     }
 
     private void Unstick()
@@ -297,9 +313,13 @@ public sealed class Mod : MelonMod
             case "halte": _rooms.TestHold(args); return true;
             case "vorrat": _rooms.LogPool(args.Length > 0 ? int.Parse(args[0]) : 0); return true;
             case "interaktionen": _world.LogChains(); return true;
+            case "mitspieler" when args.Length == 4: _sync.TestPeer(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2]), DevCommands.Number(args[3])); return true;
             case "mitspieler" when args.Length == 3: _sync.TestPeer(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])); return true;
             case "mitspieler": _sync.TestPeer(DevCommands.Number(args[0])); return true;
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
+            case "mitblick": _sync.TestLook(DevCommands.Number(args[0]), DevCommands.Number(args[1])); return true;
+            case "langsam": RemoteAvatar.Pace = DevCommands.Number(args[0]); return true;
+            case "anfassen": _actions.TestTouch(args[0]); _actions.LogState(); return true;
             case "bildschirm": if (args.Length > 0) ScreenShare.Depth = DevCommands.Number(args[0]); _screens.TestShow(); return true;
             case "halten": RemoteAvatar.Hold[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;
             case "platz": RemoteAvatar.Tune[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;

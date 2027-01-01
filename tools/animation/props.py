@@ -2,7 +2,7 @@
 from uni import *
 import numpy as np,json,pickle
 from UnityPy.helpers.MeshHelper import MeshHandler
-want={'JACK HAMMER','POWER HAMMER','SHOVEL','SLEDGE HAMMER','GEAR WRENCH','Blueprint Unrolled A','Blueprint Roll - Pickup'}
+want={'WATERING CAN','JACK HAMMER','POWER HAMMER','SHOVEL','SLEDGE HAMMER','GEAR WRENCH','Blueprint Unrolled A','Blueprint Roll - Pickup'}
 out={}
 files=[f for f in os.listdir(D) if (f.startswith('sharedassets') or f.startswith('level') or f=='resources.assets') and not f.endswith(('.resS','.resource'))]
 def comps(f,g): return [c.component.path_id for c in f.objects[g].read().m_Component]
