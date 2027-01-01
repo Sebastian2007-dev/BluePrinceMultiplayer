@@ -15,13 +15,14 @@ internal sealed class AntechamberSync
 {
     private const byte Kind = 73;
     private const int MessageSize = 9;
-    private enum Part : byte { Doors = 1, Ending = 2, Room46 = 3 }
+    private enum Part : byte { Doors = 1, Ending = 2, Room46 = 3, Music = 4 }
     private enum Phase : byte { Closed = 0, Open = 1, Sealed = 2 } // der Weg zu Raum 46; Sealed: offen, und niemand kann mehr hinaus
 
     private const string Room = "ROOMS/Antechamber", Sliding = "NON STATIC/Antechamber Sliding Doors", LastDoor = "NON STATIC/DOOR 46";
     private const string Clicker = LastDoor + "/grey door/End Game Clicker", Persistent = "Global Persitent Manager";
     private const string Reached = "Room 46 Reached", Clicked = "46v", DareMode = "DARE MODE";
     private const string Wins = "Time Record", WinsDare = "DARE MODE COMPLETE", Enters = "State 3";
+    private const string MusicPath = "DAY/Music/Music Triggers - Grounds/ovinn trigger", MusicStart = "State 5", MusicIdle = "State 1";
     private const string WallShut = "Start ", WallOpen = "Wait"; // im Osten fehlt das Leerzeichen
 
     private const int North = 0;
@@ -105,6 +106,7 @@ internal sealed class AntechamberSync
             if (Wall(North) is { } north) _northShut = north.transform.localPosition;
         }
         WatchLastDoor();
+        WatchMusic();
 
         // Steht der Weg schon offen, etwa weil der Host allein begonnen hat, bleibt es dabei.
         if (_first && _phase == Phase.Closed && !_held && Wall(North) is { ActiveStateName: not (WallShut or null or "") }) _phase = Phase.Open;
@@ -288,7 +290,28 @@ internal sealed class AntechamberSync
         };
     }
 
-    private bool _entering;
+    private bool _entering, _musicFromPeer;
+
+    /// <summary>Der Hebel zur Nordwand startet ein eigenes Musikstück. Es gehört zum gemeinsamen Moment, also hören es beide, wo sie auch sind.</summary>
+    private void WatchMusic()
+    {
+        if (Fsms.Find(MusicPath) is not { } music || WorldSync.Watched.ContainsKey(music.Fsm.Pointer)) return;
+        WorldSync.Watched[music.Fsm.Pointer] = state =>
+        {
+            if (state != MusicStart || _musicFromPeer || _session.IsSolo) return;
+            Send(Part.Music);
+            _log.Detail("Musik zum Hebel der Nordwand: an beide.");
+        };
+    }
+
+    private void PlayMusic()
+    {
+        if (Fsms.Find(MusicPath) is not { ActiveStateName: MusicIdle } music) return; // läuft schon
+        _musicFromPeer = true;
+        try { music.SendEvent("activate"); }
+        finally { _musicFromPeer = false; }
+        _log.Detail($"Musik zum Hebel der Nordwand vom Mitspieler: {music.ActiveStateName}");
+    }
 
     /// <summary>Nach dem ersten Mal ist Raum 46 begehbar: Wer die Tür öffnet, öffnet sie für beide.</summary>
     private void EnterRoom46()
@@ -312,7 +335,7 @@ internal sealed class AntechamberSync
         if (Fsms.Find(Persistent)?.FsmVariables is { } saved)
             foreach (var name in new[] { Clicked, Reached })
                 if (saved.FindFsmBool(name) is { } flag) flag.Value = true;
-        if (Fsms.Find("DAY/Music/Music Triggers - Grounds/ovinn trigger")?.FsmVariables.FindFsmBool("DOOR") is { } music) music.Value = true;
+        if (Fsms.Find(MusicPath)?.FsmVariables.FindFsmBool("DOOR") is { } music) music.Value = true;
         _log.Detail($"Der Schluss beginnt mit dem Mitspieler (Tür bereit {ready}).");
         if (ready) clicker.Fsm.SetState(Saved(DareMode) ? WinsDare : Wins);
         else Fsms.Find("VIDEO CAM")?.SendEvent("Event 8");
@@ -368,6 +391,9 @@ internal sealed class AntechamberSync
                 break;
             case Part.Room46:
                 EnterRoom46();
+                break;
+            case Part.Music:
+                PlayMusic();
                 break;
         }
     }

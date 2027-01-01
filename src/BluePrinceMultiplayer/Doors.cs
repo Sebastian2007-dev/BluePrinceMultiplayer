@@ -28,6 +28,7 @@ internal sealed class Doors
         public Vector3 Position;
         public bool Outer; // die eine Tür draußen
         public bool Blocked;
+        public float LostSince; // seit wann sie erledigt ist oder hängt, obwohl hinter ihr nichts steht
         public List<(FsmTransition Click, FsmState Normal, FsmState Wait)> Clicks;
 
         public bool LeadsTo(int tile)
@@ -72,6 +73,11 @@ internal sealed class Doors
             var door = _doors[i];
             if (door.Fsm == null) { _doors.RemoveAt(i); continue; }
             var blocked = all || tile != 0 && door.LeadsTo(tile);
+            if (door.Clicks is { Count: > 0 } known && door.Fsm.Fsm.GetState(known[0].Normal.Name)?.Pointer != known[0].Normal.Pointer)
+            {
+                door.Clicks = null; // das Spiel hat den Automaten der Tür ausgetauscht
+                door.Blocked = false;
+            }
             if (blocked == door.Blocked) continue;
             if (door.Clicks == null)
             {
@@ -190,6 +196,51 @@ internal sealed class Doors
         }
     }
 
+    // Endzustände einer geöffneten Tür und Prüfungen, die sonst sofort weiterlaufen
+    private static readonly HashSet<string> Finished = new()
+    {
+        "Open Door", "Open Door 2", "Open Door 3", "Unfreeze", "State 13", "State 14", "Security 2", "State 7", "State 9", Opening,
+        "CHECK DOORS 2", "sec check", "precheck", "Stall the Call 2", "State 11", "State 12", "Security", "State 4", "Boiler Door",
+    };
+    private const float LostSeconds = 3f;
+
+    /// <summary>
+    /// Eine Tür gilt als geöffnet oder hängt in einer Prüfung, hinter ihr steht aber kein Raum: Sie ließe sich nie wieder anklicken.
+    /// Sie wird geschlossen und wartet wieder. Nur aufrufen, wenn gerade nichts ausgewählt oder gebaut wird.
+    /// </summary>
+    public string ReviveLost(Func<int, bool> isEmpty)
+    {
+        var now = Time.realtimeSinceStartup;
+        foreach (var door in _doors)
+        {
+            if (door.Fsm == null || door.Outer) continue;
+            var state = door.Fsm.ActiveStateName ?? "";
+            if (!Finished.Contains(state) || !door.Fsm.gameObject.activeInHierarchy || door.Target?.Value is not { } target || target == null
+                || !target.name.StartsWith("Tile ") || !int.TryParse(target.name[5..], out var tile) || !isEmpty(tile)) { door.LostSince = 0f; continue; }
+            if (door.LostSince == 0f) door.LostSince = now;
+            if (now - door.LostSince < LostSeconds) continue;
+            door.LostSince = door.OpenSince = 0f;
+            door.Repaired = false;
+            foreach (var (leaf, closed) in door.Leaves ?? new())
+            {
+                if (leaf == null || Quaternion.Angle(leaf.transform.localRotation, closed) < 1f) continue;
+                leaf.Fsm.SetState(leaf.Fsm.StartState);
+                leaf.transform.localRotation = closed;
+            }
+            door.Fsm.Fsm.SetState(door.Fsm.FsmVariables.FindFsmBool("Security")?.Value == true ? "Wait Security" : "Wait 2");
+            return $"door to tile {tile} was dead in '{state}', revived";
+        }
+        return null;
+    }
+
+    /// <summary>Hat dieser Klick eine gesperrte Tür getroffen? Null: Es ist keine dieser Türen.</summary>
+    public (bool Blocked, string Place)? Clicked(Fsm fsm)
+    {
+        foreach (var door in _doors)
+            if (door.Fsm != null && door.Fsm.Fsm.Pointer == fsm.Pointer) return (door.Blocked, door.Outer ? "outside" : door.Target?.Value?.name ?? "?");
+        return null;
+    }
+
     /// <summary>So viele Türblätter mussten nachträglich geöffnet werden.</summary>
     public int Repairs { get; private set; }
 
@@ -219,4 +270,22 @@ internal sealed class Doors
                 Fsms.Find("__SYSTEM/FPS Home", "FPSController - Prince")?.SendEvent("UnFreeze");
             }
     }
+
+#if DEV
+    /// <summary>Wohin führt ein Klick auf jede Tür gerade, und kennt die Sperre noch denselben Automaten?</summary>
+    public IEnumerable<string> Describe()
+    {
+        foreach (var door in _doors)
+        {
+            if (door.Fsm == null) continue;
+            var ways = new List<string>();
+            foreach (var (click, _, wait) in FindClicks(door.Fsm))
+            {
+                var known = door.Clicks?.Exists(entry => entry.Click.Pointer == click.Pointer) == true;
+                ways.Add($"{click.ToState}{(click.ToFsmState?.Name is { } name && name != click.ToState ? "!" + name : "")}{(known ? "" : " fremd")}");
+            }
+            yield return $"Tür {door.Position.ToString("0.0")} nach {door.Target?.Value?.name}: {door.Fsm.ActiveStateName}, gesperrt {door.Blocked}, gemerkt {door.Clicks?.Count ?? -1}, Klick -> {string.Join(", ", ways)}";
+        }
+    }
+#endif
 }

@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.17.1</Version>
+    <Version>0.17.3</Version>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <!-- Fernsteuerung für automatische Tests, nicht im Paket für Mitspieler. -->

@@ -658,6 +658,8 @@ Bei Wettbewerbsmodi bleibt Host-Autorität eine Einschränkung der Fairness. Fal
 ## 16. Phase 12 – Optionale Weiterentwicklung
 
 - Individuelle Spielermodelle, Skins, Kosmetik und zusätzliche Animationen.
+- Weitere Handlungen der Figur: [Animationen, Planung](Animationen_Planung.md).
+- Klang-Engine mit Wänden, Türen und Hall, danach Proximity-Voice-Chat: [Voice-Chat, Planung](Voice_Chat_Planung.md).
 - Verbesserter Lobby-Browser, Einladungs- und Komfortfunktionen.
 - Alternative Transporte (LAN, Direct IP, autorisierter Relay-Dienst) und weitere PC-Store-Versionen, sofern technisch sinnvoll.
 - Experimentelle größere Sitzungen auf Basis von Messungen.
@@ -752,7 +754,11 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] Version 0.16.0 mit zwei Spielern testen.
 - [x] Befehle im Chat zum Testen, auch im Einzelspieler: freecam, tp, give, take, room, op (0.17.0, auf einem Rechner geprüft).
 - [x] Freecam ruhiger, ohne Schritte und mit voller Sicht auf Haus und Gelände; der andere sieht das Schweben (0.17.1, auf einem Rechner geprüft).
-- [ ] Version 0.17.1 mit zwei Spielern testen.
+- [x] Mora-Jai-Kasten: Aufheben bleibt beim einen, Tastendrücke und Lösung gelten für beide (0.17.2, auf einem Rechner geprüft).
+- [x] Version 0.17.2 mit zwei Spielern testen (01.01.2027, zwei Tage im Spiel; die Tasten des Mora-Jai-Kastens kamen an).
+- [x] Fehler aus dem Test behoben (0.17.3, auf einem Rechner geprüft): schwarzer Bildschirm, wenn beide gleichzeitig an der Werkbank bauen; verbrauchte Teile an der offenen Werkbank; Musik zum Hebel der Nordwand bei beiden.
+- [ ] Tür der Kitchen ließ sich einmal nicht mehr anklicken. Die Ursache ist nicht nachgestellt. Seit 0.17.3 macht der Mod eine Tür wieder anklickbar, die als geöffnet gilt, obwohl kein Raum dahinter steht, meldet, wenn der andere gerade für diese Tür wählt, und schreibt jeden Türklick ins Protokoll.
+- [ ] Version 0.17.3 mit zwei Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

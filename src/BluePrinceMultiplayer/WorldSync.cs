@@ -25,6 +25,8 @@ internal sealed class WorldSync
     private const string ClickEvent = "click";
     private const string PunchingBag = "Punching Bag", LiftButtons = "Buttons Code"; // die Knöpfe im Aufzug des Boiler Rooms schaltet das Spiel erst ein, wenn jemand darin steht
     private const string TreasureSpot = "Dig Trigger";
+    private const string Box = "clickblocker", BoxPickedUp = "State 2"; // Mora-Jai-Box: Das Aufheben hängt sie vor die Kamera und geht nur den an, der sie nimmt
+    private static readonly HashSet<string> BoxInHand = new() { BoxPickedUp, "State 5", "State 7" };
     private const float RetryInterval = 0.5f;
     private const float ContentSeconds = 8f;
     private const int MaxStates = 2000;
@@ -71,6 +73,7 @@ internal sealed class WorldSync
         new("^initial click$", "Event 0"), // Schachrätsel gelöst
         new("^SAFE$", "Tile Enter"), // Zeitschloss im Bunker
         new("^Offering Click$", "Event 6"), // Fluch im Schrein
+        new("^" + Box + "$", "activate"), // Mora-Jai-Box gelöst
     };
     private static readonly HashSet<string> UseEvents = new(Array.ConvertAll(Uses, use => use.Event));
 
@@ -87,7 +90,8 @@ internal sealed class WorldSync
         @"|Laundry Click|DryCleaning|THE BELL|WorkShop Activate|Slot Machine|CASH|Roulette|Blueprint Roll|Postcard|POSTCARD|TROPHY|^C - .*(Dish|Lights)|Course Trigger|Chair trigger|Checkout|Drafting Room Gameplay|^Draw New",
         RegexOptions.IgnoreCase);
     // Dasselbe für alles, was unter einem solchen Objekt hängt: Kartenleser an Türen, Klingel und Zettel, Trophäen, Statuen in Room 8.
-    private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*|STARTING STATUES)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
+    // Die Werkbank hat jeder für sich: Bauen beide gleichzeitig, bediente sonst der eine das Fenster des anderen, und dessen Kamera bliebe aus.
+    private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*|STARTING STATUES|WorkShop Table)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
     private const string Board = "Dartboard System/"; // die Scheibe selbst gleicht RoomPuzzles ab
     private const string Stars = "TotalStars";
     private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global |MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
@@ -153,6 +157,16 @@ internal sealed class WorldSync
     private bool _inEstate;
     private float _nextRetry;
 
+    /// <summary>
+    /// Die zuletzt selbst aufgehobene Mora-Jai-Box. In der Hand hängt sie an der Anzeige statt im Raum. Für den Abgleich
+    /// bleibt sie an ihrem Platz, sonst kämen Tastendrücke und das Lösen nie beim anderen an.
+    /// </summary>
+    private (Transform Box, Transform Home) _held;
+
+    private bool IsHeld => _held.Box != null && _held.Home != null && _held.Box.parent != _held.Home;
+
+    private Transform ParentOf(Transform target) => IsHeld && target.Pointer == _held.Box.Pointer ? _held.Home : target.parent;
+
     /// <summary>Kamera des eigenen Spielers, null solange es keine gibt.</summary>
     public Func<Camera> Ear { private get; set; }
 
@@ -189,6 +203,7 @@ internal sealed class WorldSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
+        _held = default;
         _recording.Clear();
         _playing.Clear();
         _chains.Clear();
@@ -267,6 +282,11 @@ internal sealed class WorldSync
         if (use?.First != null && use.First != state.Name) use = null;
         if (use == null && transition.EventName != ClickEvent && !(transition.EventName == "Press A" && fsm.GameObject?.name.Contains(PunchingBag) == true) || transition.ToState != state.Name || _playing.ContainsKey(fsm.Pointer)) return;
         if (!RoomBuilder.IsDayRunning) return;
+        if (state.Name == BoxPickedUp && fsm.GameObject is { } blocker && blocker.name == Box)
+        {
+            if (blocker.GetComponentInParent<MorajaiController>() is { } box && box.transform.parent is { } home && home != null) _held = (box.transform, home);
+            return;
+        }
         if (use == null)
         {
             if (!_clicked.ContainsKey(fsm.Pointer)) Used?.Invoke(fsm.GameObject.transform, state.Name);
@@ -376,7 +396,7 @@ internal sealed class WorldSync
         for (var i = 0; i < parts.Length; i++)
             if (parts[i].Pointer == component.Pointer) chain.Component = (byte)i;
 
-        for (var parent = target; parent != null; parent = parent.parent)
+        for (var parent = target; parent != null; parent = ParentOf(parent))
         {
             var item = _items.IdOf(parent);
             if (item != 0)
@@ -400,13 +420,13 @@ internal sealed class WorldSync
     }
 
     /// <summary>Gleichnamige Geschwister bekommen ihre Nummer: "Hebel#2".</summary>
-    private static string PathBetween(Transform root, Transform target)
+    private string PathBetween(Transform root, Transform target)
     {
         var path = "";
-        for (var step = target; step != null && step != root; step = step.parent)
+        for (var step = target; step != null && step != root; step = ParentOf(step))
         {
             var name = step.name;
-            if (step.parent != null)
+            if (step.parent != null && ParentOf(step) == step.parent)
             {
                 var number = 0;
                 for (var i = 0; i < step.GetSiblingIndex(); i++)
@@ -418,7 +438,7 @@ internal sealed class WorldSync
         return path;
     }
 
-    private static Transform Walk(Transform root, string path)
+    private Transform Walk(Transform root, string path)
     {
         var names = path.Split('/');
         var start = 0;
@@ -438,6 +458,7 @@ internal sealed class WorldSync
             Transform next = null;
             for (var child = 0; child < root.childCount && next == null; child++)
                 if (root.GetChild(child).name == name && number-- == 0) next = root.GetChild(child);
+            if (next == null && IsHeld && root.Pointer == _held.Home.Pointer && name == _held.Box.name) next = _held.Box;
             if (next == null) return null;
             root = next;
         }
@@ -576,6 +597,14 @@ internal sealed class WorldSync
             return;
         }
 
+        if (chain.Fsm.gameObject.name == Box && chain.Sent == 0 && BoxInHand.Contains(chain.Fsm.ActiveStateName))
+        {
+            // Der andere hat sie gelöst, während man sie selbst in der Hand hält: Das Spiel legt sie zurück und gibt den Spieler frei.
+            chain.Sent = chain.States.Count;
+            _pending.Remove(chain);
+            chain.Fsm.SendEvent("activate");
+            return;
+        }
         if (chain.Sent == 0 && chain.Ended && chain.Fsm.ActiveStateName == chain.States[^1] && StartsByUse(chain))
         {
             chain.Sent = chain.States.Count; // hier längst geschehen
@@ -826,6 +855,7 @@ internal sealed class WorldSync
             case nameof(DotweenMoveTransformTo): return IsPersonal(action.Cast<DotweenMoveTransformTo>().gameObject, fsm);
             case nameof(ArrayListAdd): return IsPersonal(action.Cast<ArrayListAdd>().gameObject, fsm);
             case nameof(ArrayListRemove): return IsPersonal(action.Cast<ArrayListRemove>().gameObject, fsm);
+            case nameof(SetParent): return fsm.GameObject?.name == Box; // sie liegt hier noch an ihrem Platz
             case nameof(SetProperty):
                 var property = action.Cast<SetProperty>().targetProperty?.TargetObject;
                 var part = property?.Value == null ? null : property.Value.TryCast<Component>();

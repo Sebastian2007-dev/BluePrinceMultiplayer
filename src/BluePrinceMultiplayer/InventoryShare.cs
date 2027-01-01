@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Il2Cpp;
 using MelonLoader;
 using UnityEngine;
 
@@ -29,6 +30,27 @@ internal sealed class InventoryShare
     private bool _inEstate, _active, _sendAll;
     private float _next;
 
+    private const string Workbench = "WorkShop Activate", BenchOpen = "State 3", BenchListener = "ICONS TEXT/Escape listener", BenchCancel = "escape";
+    private const float CancelInterval = 0.7f, NoticeSeconds = 6f;
+    private PlayMakerFSM _bench; // wird gerade geschlossen
+    private float _nextCancel, _cancelUntil, _noticeUntil;
+
+    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} used some of these items. The workbench was closed." : "";
+
+    /// <summary>
+    /// Die Werkbank liest das Inventar nur beim Öffnen. Hat der andere inzwischen etwas davon verbraucht, ließe es sich hier noch
+    /// einmal verbauen. Sie wird geschlossen wie mit Esc: Jeder Druck nimmt erst ein gewähltes Teil zurück, der letzte verlässt sie.
+    /// </summary>
+    private void LeaveBench(float now)
+    {
+        if (_bench == null) return;
+        if (_bench.ActiveStateName != BenchOpen || now > _cancelUntil) { _bench = null; return; }
+        if (now < _nextCancel) return;
+        _nextCancel = now + CancelInterval;
+        var listener = _bench.transform.parent.Find(BenchListener);
+        if (listener != null) listener.GetComponent<PlayMakerFSM>()?.SendEvent(BenchCancel);
+    }
+
     public InventoryShare(SteamSession session, RoomSync rooms, DaySync day, LobbySync lobby, MelonLogger.Instance log)
     {
         _session = session;
@@ -47,11 +69,14 @@ internal sealed class InventoryShare
         _used.Clear();
         _missing.Clear();
         _waiting.Clear();
+        _bench = null;
+        _noticeUntil = 0f;
     }
 
     public void Update()
     {
         var now = Time.realtimeSinceStartup;
+        if (_inEstate) LeaveBench(now);
         if (!_inEstate || _day.Day == 0 || now < _next) return;
         _next = now + Interval;
         // Ohne Verbindung gilt die Regel von vorher weiter, damit Verbrauchtes gemerkt wird.
@@ -160,7 +185,13 @@ internal sealed class InventoryShare
             _used.Add(name);
             _missing.Remove(name);
             if (!_known.Remove(name)) continue;
-            if (Inventory.Remove(name)) _log.Detail($"Gemeinsames Inventar: {name} hat der Mitspieler verbraucht.");
+            if (!Inventory.Remove(name)) continue;
+            _log.Detail($"Gemeinsames Inventar: {name} hat der Mitspieler verbraucht.");
+            if (_bench != null || GameObject.Find(Workbench)?.GetComponent<PlayMakerFSM>() is not { ActiveStateName: BenchOpen } bench) continue;
+            _bench = bench;
+            _nextCancel = 0f;
+            _cancelUntil = Time.realtimeSinceStartup + CancelInterval * 8f;
+            _noticeUntil = Time.realtimeSinceStartup + NoticeSeconds;
         }
     }
 }

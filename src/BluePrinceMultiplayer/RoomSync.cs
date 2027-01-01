@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Il2Cpp;
+using Il2CppHutongGames.PlayMaker;
 using MelonLoader;
 using UnityEngine;
 
@@ -577,6 +578,22 @@ internal sealed class RoomSync
         else _log.Detail($"Außenraum des Mitspielers aufgestellt: {title}");
     }
 
+    /// <summary>
+    /// Jeder Klick auf eine Tür kommt ins Protokoll. Ist sie gesperrt, weil der andere gerade für dasselbe Feld wählt, erfährt man das,
+    /// sonst wirkt sie kaputt.
+    /// </summary>
+    public void DoorEntered(Fsm fsm, FsmState state)
+    {
+        if (fsm.LastTransition?.EventName != "click" || _doors.Clicked(fsm) is not { } click) return;
+        _log.Detail($"Klick auf Tür nach {click.Place}: {state.Name}{(click.Blocked ? $", gesperrt (Mitspieler wählt {_peerDraft}, Warteschlange {_queue.Count})" : "")}");
+        if (!click.Blocked || _peerDraft == 0) return;
+        _taken = $"{_session.PeerName} is choosing the room behind this door.";
+        _takenUntil = Time.realtimeSinceStartup + NoticeSeconds / 2f;
+    }
+
+    private bool IsEmpty(int tile) => tile is >= 1 and <= RoomPlacement.Columns * RoomPlacement.Ranks && !_rooms.ContainsKey(tile) && _peerDraft != tile
+        && GridManager.Instance?.GetRoom((tile - 1) % RoomPlacement.Columns, (tile - 1) / RoomPlacement.Columns) == null;
+
     private void SweepDoors(float now)
     {
         if (now < _nextSweep || _building != null) return;
@@ -584,6 +601,7 @@ internal sealed class RoomSync
         var idle = RoomBuilder.IsPlanIdle && !RoomBuilder.IsDraftOpen;
         foreach (var tile in _rooms.Keys)
             if (!_builtAt.TryGetValue(tile, out var at) || now - at > SweepDelay) _doors.OpenMissed(tile, idle);
+        if (idle && _queue.Count == 0 && RoomBuilder.IsReady && _doors.ReviveLost(IsEmpty) is { } revived) Report(revived);
         if (_doors.Repairs == _repairs) return;
         _repairs = _doors.Repairs;
         _log.Detail($"Tür nachträglich geöffnet (Nr. {_repairs}).");
@@ -602,6 +620,11 @@ internal sealed class RoomSync
     {
         _pool.CountDown(draws);
         _log.Detail($"Zurückgehalten: {_pool.Describe()}; Feld eigen {_ownDraft}, Mitspieler {_peerDraft}, zugesagt {_granted}, abgelehnt {_denied}, außen {RoomBuilder.OuterRoom}");
+    }
+
+    public void LogDoors()
+    {
+        foreach (var line in _doors.Describe()) _log.Detail(line);
     }
 
     /// <summary>Tut so, als würde der Mitspieler gerade für dieses Feld auswählen.</summary>

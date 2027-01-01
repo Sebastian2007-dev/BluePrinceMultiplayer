@@ -13,7 +13,7 @@ internal static class ModInfo
     public const string Version = "0.1b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.17.1";
+    public const string Version = "0.17.3";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -125,7 +125,11 @@ public sealed class Mod : MelonMod
         _antechamber = new AntechamberSync(_session, _rooms, _day, _sync, _dayEnd, _chat, LoggerInstance);
         _freeCam = new FreeCam(_sync, LoggerInstance);
         _chatCommands = new Commands(_session, _rooms, _day, _lobby, _sync, _dayEnd, _chat, _freeCam, Unstick, LoggerInstance);
-        _world.DoorRolls = _locks.Rolling;
+        _world.DoorRolls = (fsm, state) =>
+        {
+            _locks.Rolling(fsm, state);
+            _rooms.DoorEntered(fsm, state);
+        };
         _world.PlacesPeersRoom = () => _rooms.PlacesPeersRoom;
         _drafts.IsWatching = () => _dayEnd.IsResting;
         _world.Ear = () => _sync.Local.Camera;
@@ -313,7 +317,7 @@ public sealed class Mod : MelonMod
                 return true;
             case "befreien": Unstick(); return true;
             case "vorspann": _intro.LogState(); return true;
-            case "schloesser": _locks.LogDoors(); return true;
+            case "schloesser": _locks.LogDoors(); _rooms.LogDoors(); return true;
             case "hinweis": LoggerInstance.Detail($"Hinweis: '{_day.Notice}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
             case "name": ModSettings.Name = args.Length > 0 ? args[0] : ""; return true;
             case "streamer": ModSettings.StreamerMode = args[0] == "1"; return true;
@@ -398,7 +402,7 @@ public sealed class Mod : MelonMod
 
     private string FirstNotice()
     {
-        foreach (var notice in new[] { _rooms.Notice, _boats.Notice, _movers.Notice, _casino.Notice })
+        foreach (var notice in new[] { _rooms.Notice, _boats.Notice, _movers.Notice, _casino.Notice, _share.Notice })
             if (notice.Length > 0) return notice;
         return _intro.Notice;
     }
