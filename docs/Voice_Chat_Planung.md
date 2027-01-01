@@ -1,6 +1,6 @@
 # Raumklang und Voice-Chat: Planung
 
-**Stand:** 01.01.2027, nur Planung. Im Mod ist davon noch nichts eingebaut.
+**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod und auf einem Rechner geprüft. Der Voice-Chat ist weiter nur geplant: Der Mod nimmt nichts auf und sendet keinen Ton.
 
 **Ziel:** Zuerst eine Klang-Engine, die weiß, wo Wände, Türen und Räume sind. Darauf ein Voice-Chat, bei dem man den anderen so hört, als stünde er wirklich im Haus.
 
@@ -10,13 +10,13 @@
 2. **Der Schall geht durch Türen, nicht nur durch Wände.** Das Haus ist ein Raster, und der Mod kennt jeden Raum und jede Tür. Die Engine sucht den Weg durch offene Türen und lässt die Stimme aus der letzten Tür kommen. Eine Sichtprüfung allein kann das nicht.
 3. **Echo, Rauschen und Lautstärke übernimmt WebRTC**, das auch Browser für Anrufe benutzen. Selbst schreiben wäre viel Arbeit mit schlechterem Ergebnis.
 4. **Voreingestellt ist die Sprechtaste.** Freies Sprechen gibt es als Einstellung.
-5. **Ganz am Anfang stehen vier Versuche** (Abschnitt 9, Phase V0). Erst danach steht fest, ob der Plan in diesem Spiel so geht.
+5. **Ganz am Anfang stehen vier Versuche** (Abschnitt 9, Phase V0). Erst danach steht fest, ob der Plan in diesem Spiel so geht. Der vierte (Filter) ist erledigt.
 
 ## 2. Was schon da ist
 
 | Vorhanden | Nutzen |
 |---|---|
-| Unity-Tonmodul mit Mikrofon, Tiefpass, Hochpass, Hall und eigenen Lautstärkekurven | reicht für Dämpfung und Hall ohne fremde Klang-Engine. Ob jede Funktion im fertigen Spiel auch läuft, zeigt V0 |
+| Unity-Tonmodul mit Mikrofon, Hall und eigenen Lautstärkekurven. **Tiefpass und Hochpass fehlen im fertigen Spiel**, die dumpfe Fassung rechnet der Mod selbst | reicht für Dämpfung und Hall ohne fremde Klang-Engine. Ob jede Funktion im fertigen Spiel auch läuft, zeigt V0 |
 | Raster aus Räumen und Türen (`RoomSync`, `Doors`) | Grundlage für den Weg des Schalls |
 | Position des Mitspielers, 20-mal je Sekunde | Ort der Stimme |
 | Schneller Steam-Kanal ohne Wiederholung verlorener Pakete | genau richtig für Sprache: Ein verspätetes Paket nützt nichts mehr |
@@ -38,6 +38,8 @@ Im selben Raum gilt nur die gerade Linie. Ein Möbelstück dazwischen soll kaum 
 Die Karte der Wege ändert sich nur, wenn ein Raum gebaut wird oder eine Tür auf- oder zugeht. Sie wird dann neu berechnet, nicht in jedem Bild. Die Strahlen reichen 5- bis 10-mal je Sekunde, dazwischen gleiten alle Werte über etwa 0,1 bis 0,2 s, damit nichts knackt.
 
 ### 3.2 Dämpfung nach Material
+
+In 0.19.0 gibt es davon erst zwei Stufen: Innenwand (15 dB, jede weitere 11 dB, Höhen ab 900 Hz) und Ecke (3 dB). Eine geschlossene Tür zählt wie die Wand, in der sie sitzt. Glas, Vault und Türarten fehlen noch.
 
 Startwerte zum Ausprobieren, nach Gehör einzustellen und nicht gemessen:
 
@@ -79,7 +81,7 @@ Vorschlag: volle Lautstärke bis 2 m, danach natürlicher Abfall, ab etwa 25 m W
 
 | Weg | Dafür | Dagegen |
 |---|---|---|
-| **Unity-Filter je Quelle (Empfehlung)** | im Spiel vorhanden, nichts zusätzlich auszuliefern, passt zum Raster | Hall ist einfach, oben und unten hört man kaum heraus |
+| **Unity je Quelle, Tiefpass selbst gerechnet (eingebaut)** | im Spiel vorhanden, nichts zusätzlich auszuliefern, passt zum Raster | Hall ist einfach, oben und unten hört man kaum heraus |
 | Steam Audio | physikalisch genauer, mit Kopfhörer-Raumklang, Apache-2.0-Lizenz | große zusätzliche Bibliothek, braucht das Haus als Geometrie und müsste sie nach jedem Draft erneuern |
 
 Steam Audio bleibt eine spätere Ausbaustufe. Die Engine bekommt deshalb eine schmale Schnittstelle: hinein gehen Ort und Raum, heraus kommen Lautstärke, Grenzfrequenz, Richtung und Hall.
@@ -250,17 +252,30 @@ Aufnahme, Bearbeitung und Packen laufen in einem eigenen Thread, damit ein Ruckl
 - [ ] Liefert das Mikrofon im fertigen Spiel Ton, und mit welcher Verzögerung?
 - [ ] Spielt ein Ringpuffer im AudioClip eine Minute ohne Aussetzer, auch bei Rucklern?
 - [ ] Lässt sich `webrtc-apm.dll` laden, und verschwindet ein eingespieltes Echo mit der Windows-Ausgabe als Vergleich?
-- [ ] Wirken Tiefpass und Hall an einer Quelle, die der Mod selbst anlegt?
+- [x] Wirken Tiefpass und Hall an einer Quelle, die der Mod selbst anlegt? Hall ja. Die Klasse für den Tiefpass hat das Spiel beim Bauen verloren. Der Mod rechnet deshalb je Ton eine dumpfe Fassung voraus und blendet zwischen beiden. Für Sprache muss derselbe Filter laufend rechnen.
 
 **Entscheidung:** Scheitert einer, wird zuerst dafür ein Ersatz gesucht (WASAPI, RNNoise, Steam Voice).
 
 ### V1 – Klang-Engine
 
-- [ ] Karte aus Räumen und Türen, aktualisiert nach jedem Draft
-- [ ] Weg durch Türen und Dämpfung durch Wände
-- [ ] Tabelle der Räume, Hall, Überblendung
-- [ ] Schritte und Töne des Mitspielers darüber abspielen
-- [ ] Testansicht, die Weg und Werte einzeichnet
+- [x] Karte aus Räumen und Türen. Zweimal je Sekunde prüft der Mod, welche Durchgänge offen sind
+- [x] Weg durch Türen und Dämpfung durch Wände
+- [x] Tabelle der Räume, Hall, Überblendung
+- [x] Schritte und Töne des Mitspielers laufen darüber. Die Schritte gab es vorher gar nicht, sie klingen nach dem Boden unter der Figur
+- [ ] Material je Wand und Türart
+- [ ] Nach Gehör einstellen, zu zweit
+- [ ] Testansicht, die Weg und Werte einzeichnet (bisher nur im Protokoll der Testfassung)
+
+Gemessen am Ohr mit weißem Rauschen, Spieler in der Entrance Hall:
+
+| Quelle | Lautere Seite | Höhen im Verhältnis zu Tiefen |
+|---|---:|---:|
+| selber Raum, 2 m links | 0,19 (rechts 0,03) | 18 |
+| nächster Raum, offene Tür, 12 m Weg | 0,030 | 19 |
+| zwei Räume weiter um die Ecke, 17,5 m Weg | 0,015 | 14 |
+| nächster Raum, geschlossene Wand | 0,0007 | 0,006 |
+
+Grenzen: Gepackte und sehr lange Töne (über 5 s) und Dauertöne lassen sich nicht umrechnen. Sie werden wie bisher nur mit der Entfernung leiser.
 
 **Fertig, wenn** man mit geschlossenen Augen sagen kann, aus welcher Tür der andere kommt und ob er im selben Raum ist.
 

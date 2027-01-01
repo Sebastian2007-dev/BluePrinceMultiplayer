@@ -54,6 +54,8 @@ internal sealed class PlayerSync
 
     /// <summary>Sitzt der Spieler im Boot oder schiebt er die Lore? Dann bewegt er sich, obwohl das Spiel ihn festhält.</summary>
     public Func<bool> IsCarried { private get; set; }
+    /// <summary>Die Figur des Mitspielers setzt Schritte.</summary>
+    public Action<Vector3, float, float, bool> Steps { private get; set; }
     public bool IsBeingCarried => IsCarried?.Invoke() == true;
 
     private bool PeerIsGone => DayEnd?.PeerIsDone == true;
@@ -214,7 +216,7 @@ internal sealed class PlayerSync
         try
         {
             var name = _session.IsSolo ? $"Echo ({EchoSeconds:0} s ago)" : _session.PeerName;
-            _avatar = new RemoteAvatar(name, _log);
+            _avatar = new RemoteAvatar(name, _log) { Steps = (feet, step, pace, quiet) => Steps?.Invoke(feet, step, pace, quiet) };
             _avatarName = name;
             if (_session.IsSolo) _avatar.ExtraDelay = EchoSeconds;
             _actions = -1;

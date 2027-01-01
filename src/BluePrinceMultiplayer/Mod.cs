@@ -13,7 +13,7 @@ internal static class ModInfo
     public const string Version = "0.1b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.18.0";
+    public const string Version = "0.19.0";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -47,6 +47,7 @@ public sealed class Mod : MelonMod
     private ProgressSync _progress;
     private WorldSync _world;
     private ActionSync _actions;
+    private SoundField _sounds;
     private LobbySync _lobby;
     private StepShare _steps;
     private MapMarkers _map;
@@ -135,6 +136,12 @@ public sealed class Mod : MelonMod
         _world.Ear = () => _sync.Local.Camera;
         _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance) { OwnPosition = () => _sync.OwnPosition, Body = _sync.Local, IsRiding = () => _boats.IsRiding, IsPushing = () => _movers.IsMoving };
         _chatCommands.Gesture = Gesture;
+        _sounds = new SoundField(_rooms, _sync, HarmonyInstance, LoggerInstance);
+        _sync.Steps = _sounds.Walks;
+        _world.PeerSounds = _sounds.Claim;
+        _world.SourceTaken = _sounds.Take;
+        _rooms.PeerSounds = _sounds.Claim;
+        _world.SourcesFree = _sounds.Release;
         _screens = new ScreenShare(_session, _day, _sync, _actions, LoggerInstance);
 #if DEV
         _demo = new AvatarDemo(LoggerInstance) { OwnName = () => _lobby.OwnName };
@@ -165,6 +172,7 @@ public sealed class Mod : MelonMod
         _progress.SceneLoaded(sceneName == EstateScene);
         _world.SceneLoaded(sceneName == EstateScene);
         _actions.SceneLoaded(sceneName == EstateScene);
+        _sounds.SceneLoaded(sceneName == EstateScene);
         _screens.SceneLoaded(sceneName == EstateScene);
         _steps.SceneLoaded(sceneName == EstateScene);
         _map.SceneLoaded(sceneName == EstateScene);
@@ -319,6 +327,10 @@ public sealed class Mod : MelonMod
             case "handlung": if (args.Length > 0) _actions.TestStart(int.Parse(args[0])); _actions.LogState(); return true;
             case "mitblick": _sync.TestLook(DevCommands.Number(args[0]), DevCommands.Number(args[1])); return true;
             case "langsam": RemoteAvatar.Pace = DevCommands.Number(args[0]); return true;
+            case "klangquelle": _sounds.TestSources(new Vector3(DevCommands.Number(args[0]), 1f, DevCommands.Number(args[1])), _world.LocalizeSounds); return true;
+            case "raumklang": ModSettings.RoomAcoustics = args[0] == "1"; return true;
+            case "vertretung": _sounds.LogStands(); return true;
+            case "klang": _sounds.Test(new Vector3(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])), args.Length > 3 ? int.Parse(args[3]) : 0); return true;
             case "anfassen": _actions.TestTouch(args[0]); _actions.LogState(); return true;
             case "bildschirm": if (args.Length > 0) ScreenShare.Depth = DevCommands.Number(args[0]); _screens.TestShow(); return true;
             case "halten": RemoteAvatar.Hold[int.Parse(args[0])] = DevCommands.Number(args[1]); return true;
@@ -391,6 +403,10 @@ public sealed class Mod : MelonMod
         _freeCam.LateUpdate();
         _boats.LateUpdate();
         _sync.LateUpdate();
+        _sounds.Update(Time.deltaTime);
+#if DEV
+        _sounds.TestUpdate();
+#endif
         _dayEnd.LateUpdate();
         _map.Update();
         _menu.Update(); // nach dem Spiel, damit nichts vom normalen Menü aufblitzt

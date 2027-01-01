@@ -25,7 +25,7 @@ internal static class ModSettings
 
     private static MelonPreferences_Category _category;
     private static MelonPreferences_Entry<string> _name, _chatKey;
-    private static MelonPreferences_Entry<bool> _streamer, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources;
+    private static MelonPreferences_Entry<bool> _streamer, _acoustics, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources;
     private static MelonPreferences_Entry<int> _trading, _nameTags;
 
     /// <summary>Etwas wurde geändert und gespeichert.</summary>
@@ -37,6 +37,7 @@ internal static class ModSettings
         _name = _category.CreateEntry("Name", "", "Name shown to others (empty: Steam name)");
         _chatKey = _category.CreateEntry("ChatKey", DefaultChatKey.ToString(), "Key that opens the chat");
         _streamer = _category.CreateEntry("StreamerMode", false, "Hide the own Steam name and picture");
+        _acoustics = _category.CreateEntry("RoomAcoustics", true, "Sounds of other players come through doors and walls and echo like the room");
         _nameTags = _category.CreateEntry("NameTags", (int)NameTags.Always, "Names above players: 0 off, 1 only in sight, 2 always");
         _sharedSteps = _category.CreateEntry("SharedSteps", LobbyRules.Default.SharedSteps, "Host: split the steps of a day between the players");
         _collision = _category.CreateEntry("PlayerCollision", LobbyRules.Default.Collision, "Host: players block each other");
@@ -67,6 +68,8 @@ internal static class ModSettings
         && key is not (KeyCode.F4 or KeyCode.F8 or KeyCode.F9)
         && key is not (KeyCode.W or KeyCode.A or KeyCode.S or KeyCode.D or KeyCode.E or KeyCode.R or KeyCode.O or KeyCode.U or KeyCode.X or KeyCode.B or KeyCode.C or KeyCode.Q);
 
+    /// <summary>Töne des Mitspielers gehen durch Türen und Wände und hallen.</summary>
+    public static bool RoomAcoustics { get => _acoustics.Value; set => Set(_acoustics, value); }
     public static bool StreamerMode { get => _streamer.Value; set => Set(_streamer, value); }
     public static NameTags NameTags { get => _nameTags.Value is >= 0 and <= (int)NameTags.Always ? (NameTags)_nameTags.Value : NameTags.Always; set => Set(_nameTags, (int)value); }
     public static bool FriendsCanJoin { get => _friends.Value; set => Set(_friends, value); }

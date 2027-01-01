@@ -171,6 +171,11 @@ internal sealed class WorldSync
 
     /// <summary>Kamera des eigenen Spielers, null solange es keine gibt.</summary>
     public Func<Camera> Ear { private get; set; }
+    /// <summary>Der Mitspieler bedient hier etwas, gleich gibt es dort Töne.</summary>
+    public Action<Vector3> PeerSounds { private get; set; }
+    /// <summary>Diese Quelle spielt gleich etwas vom Mitspieler, und danach sind alle wieder frei.</summary>
+    public Action<AudioSource> SourceTaken { private get; set; }
+    public Action SourcesFree { private get; set; }
 
     /// <summary>Stellt das Spiel gerade einen Raum des Mitspielers auf?</summary>
     public Func<bool> PlacesPeersRoom { private get; set; }
@@ -553,7 +558,7 @@ internal sealed class WorldSync
             _unsent.Clear();
         }
         var now = Time.realtimeSinceStartup;
-        if (_localized.Count > 0 && now > _localizedUntil) RestoreSounds();
+        if (_localizedUntil > 0f && now > _localizedUntil) RestoreSounds();
         if (_pending.Count == 0 || now < _nextRetry) return;
         _catching = false;
         foreach (var chain in _pending.ToArray()) Play(chain);
@@ -639,6 +644,10 @@ internal sealed class WorldSync
             Operated(chain, true);
             if (last) Release(chain, pointer, false);
             _replaying = true;
+#if DEV
+            foreach (var action in state.Actions)
+                if (Trace != null && action != null && Regex.IsMatch(action.GetIl2CppType().Name, "Sound|Audio")) _log.Detail($"Ton in {name}: {action.GetIl2CppType().Name}, an {action.Enabled}");
+#endif
             try { chain.Fsm.Fsm.SetState(name); }
             finally { _replaying = false; }
         }
@@ -724,6 +733,7 @@ internal sealed class WorldSync
     public void LocalizeSounds(Transform target)
     {
         _localizedUntil = Time.realtimeSinceStartup + SoundSeconds;
+        PeerSounds?.Invoke(target.position);
         var top = target;
         for (var parent = target; parent != null && parent.name != SystemRoot; parent = parent.parent)
         {
@@ -733,7 +743,9 @@ internal sealed class WorldSync
         }
         foreach (var source in top.GetComponentsInChildren<AudioSource>(true))
         {
-            if (source.loop || source.spatialBlend >= 1f && source.maxDistance <= HearDistance) continue;
+            if (source.loop) continue;
+            SourceTaken?.Invoke(source);
+            if (source.spatialBlend >= 1f && source.maxDistance <= HearDistance) continue;
             _localized.Add((source, source.spatialBlend, source.minDistance, source.maxDistance, source.rolloffMode));
             source.spatialBlend = 1f;
             source.rolloffMode = AudioRolloffMode.Linear;
@@ -744,6 +756,8 @@ internal sealed class WorldSync
 
     private void RestoreSounds()
     {
+        _localizedUntil = 0f;
+        SourcesFree?.Invoke();
         foreach (var (source, blend, near, far, rolloff) in _localized)
         {
             if (source == null) continue;

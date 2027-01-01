@@ -380,6 +380,9 @@ internal sealed class RoomSync
         _seenRooms = list.Count;
     }
 
+    /// <summary>Der Mitspieler öffnet hier gleich eine Tür.</summary>
+    public Action<Vector3> PeerSounds { private get; set; }
+
     private void OnBuilt(string name, int tile)
     {
         var room = RoomBuilder.ReadCurrent();
@@ -400,6 +403,7 @@ internal sealed class RoomSync
             if (_buildingDoor != null)
             {
                 _usedDoors[room.Tile] = _buildingDoor.Value;
+                PeerSounds?.Invoke(new Vector3(_buildingDoor.Value.x, 1f, _buildingDoor.Value.y));
                 _doors.Open(_buildingDoor.Value);
             }
             _log.Detail($"Raum des Mitspielers gebaut: {room}");

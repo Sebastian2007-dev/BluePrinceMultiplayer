@@ -15,7 +15,7 @@ Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 
 ## Einstellungen
 
-- **SETTINGS** (alle): **NAME** legt den Namen fest, den andere sehen; leer gilt der Steam-Name. **STREAMER MODE** ersetzt den eigenen Steam-Namen und das eigene Bild bei allen. Name und Bild des Mitspielers bleiben sichtbar, er muss den Modus also selbst einschalten. **FLOATING NAMES** zeigt Namen über den Figuren immer, nur bei freier Sicht oder gar nicht.
+- **SETTINGS** (alle): **NAME** legt den Namen fest, den andere sehen; leer gilt der Steam-Name. **STREAMER MODE** ersetzt den eigenen Steam-Namen und das eigene Bild bei allen. Name und Bild des Mitspielers bleiben sichtbar, er muss den Modus also selbst einschalten. **FLOATING NAMES** zeigt Namen über den Figuren immer, nur bei freier Sicht oder gar nicht. **ROOM ACOUSTICS** lässt Töne des anderen durch Türen und Wände und mit dem Hall des Raums klingen.
 - **LOBBY SETTINGS** (nur Host): Schritte voll für jeden oder geteilt, Figuren stoßen aneinander oder nicht, Schlüssel, Edelsteine und Gold getrennt oder gemeinsam, Inventar getrennt oder gemeinsam, Gegenstände tauschen (aus, überall, nur im Coat Check, nur im Workshop oder in beiden Räumen), Beitritt nur mit Einladung oder für Freunde, Mitspieler entfernen.
 - Zeigt die Maus auf einen Punkt, steht unter dem Menü, was er bewirkt.
 
@@ -108,6 +108,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Experiment | der grüne Zettel hängt bei beiden am Hausplan, gleich wer es startet |
 | Außenraum | zieht einer den Raum draußen, liegt die Karte, auf die er zeigt, beim anderen im gestrichelten Feld auf dem Hausplan |
 | Beide draften | wird einer fertig, bleibt die Raumauswahl des anderen offen, auch wenn beide denselben Raum vor sich haben. Der Raum des Schnelleren erscheint, sobald der andere gewählt hat |
+| Raumklang | am besten mit Kopfhörern: Die Schritte des anderen klingen nach seinem Boden. Durch eine offene Tür kommen sie aus der Tür, hinter einer Wand sind sie leise und dumpf. Türen, die er öffnet, und kurze Töne dessen, was er bedient, ebenso. Zu laut, zu leise oder falsche Richtung bitte merken. Abschalten: SETTINGS, ROOM ACOUSTICS |
 | Vestibule | solange jemand darin steht, schließen die Türen nicht neu |
 | Antechamber | jeder Hebel öffnet oder schließt seine Seite für beide, im Chat steht, welche. Öffnet sich eine Seite, sehen beide die Kamerafahrt; wer gerade einen Raum auswählt oder an einem Rätsel sitzt, sieht sie danach |
 | Raum 46, erstes Mal | der Hebel (Throne Room oder Inner Sanctum) schaltet die Tür nur frei. Sie öffnet sich erst, wenn beide in der Antechamber stehen. Dabei schließen sich die anderen Türen, und wer doch hinausgerät, steht gleich wieder im Raum. Dass sie freigeschaltet ist, steht im Chat. Wartet einer schon dort, steht das bei beiden oben in der Mitte |

@@ -22,6 +22,9 @@ internal sealed class DevCommands
     private readonly Func<string, string[], bool> _handler;
     private float _nextPoll;
 
+    /// <summary>Die Testkopie ist stumm. Messungen brauchen kurz einen winzigen Wert.</summary>
+    public static float Volume { private get; set; }
+
     public DevCommands(MelonLogger.Instance log, Func<string, string[], bool> handler)
     {
         _log = log;
@@ -31,7 +34,7 @@ internal sealed class DevCommands
     public void Update()
     {
         Application.runInBackground = true;
-        AudioListener.volume = 0f;
+        AudioListener.volume = Volume;
         if (Time.realtimeSinceStartup < _nextPoll) return;
         _nextPoll = Time.realtimeSinceStartup + PollInterval;
         if (!File.Exists(CommandFile)) return;

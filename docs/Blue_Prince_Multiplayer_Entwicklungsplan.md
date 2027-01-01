@@ -760,7 +760,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] Tür der Kitchen ließ sich einmal nicht mehr anklicken. Die Ursache ist nicht nachgestellt. Seit 0.17.3 macht der Mod eine Tür wieder anklickbar, die als geöffnet gilt, obwohl kein Raum dahinter steht, meldet, wenn der andere gerade für diese Tür wählt, und schreibt jeden Türklick ins Protokoll.
 - [ ] Version 0.17.3 mit zwei Spielern testen.
 - [x] 21 neue Handlungen der Figur, Blickrichtung, Hand am Ziel, Füße auf Stufen und Gesten (0.18.0, auf einem Rechner geprüft, siehe [Animationen](Animationen_Planung.md)).
-- [ ] Version 0.18.0 mit zwei Spielern testen.
+- [x] Raumklang: Schritte und Töne des anderen kommen durch Türen und Wände und hallen wie der Raum (0.19.0, auf einem Rechner gemessen, siehe [Raumklang](Voice_Chat_Planung.md)).
+- [ ] Version 0.19.0 mit zwei Spielern testen (enthält auch die Animationen aus 0.18.0).
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

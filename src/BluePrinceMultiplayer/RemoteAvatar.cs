@@ -488,6 +488,9 @@ internal sealed class RemoteAvatar
 
     // ---- Blick, Ziel der Hand, Füße
 
+    /// <summary>Füße, Schrittphase, Tempo (1 gehen, 2 rennen), leise.</summary>
+    public Action<Vector3, float, float, bool> Steps { private get; set; }
+
     private const float HeadLimit = 50f, BodyTurn = 260f;
     private float _bodyYaw, _headYaw, _pitch, _look = 1f;
     private bool _turns, _faced;
@@ -855,6 +858,7 @@ internal sealed class RemoteAvatar
         {
             var pace = Mathf.Max(Mathf.Clamp(speed * moving / natural, 0f, 2f), shuffle > 0.01f ? 0.8f : 0f);
             _step = Mathf.Repeat(_step + rate / moving * pace * deltaTime, 1f);
+            Steps?.Invoke(_root.transform.position, _step, speed > WalkSpeed ? 1f + Mathf.Clamp01((speed - WalkSpeed) / (RunSpeed - WalkSpeed)) : speed / WalkSpeed, _hidden || Flying || _act is Motions.Act.Sit);
         }
         _stand = Mathf.Repeat(_stand + deltaTime / _motions.Duration(Motions.Move.Stand), 1f);
     }

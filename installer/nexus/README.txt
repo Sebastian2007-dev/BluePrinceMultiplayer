@@ -24,6 +24,8 @@ PLAY
 4. The day ends once both players are done.
 T opens the chat (the key can be changed in MULTIPLAYER, SETTINGS).
 Gestures: 6 waves, 7 points at what you look at, 8 thumbs up, 9 "come here".
+With headphones you can hear where the other player is: through open doors
+or muffled behind walls. MULTIPLAYER, SETTINGS, ROOM ACOUSTICS turns it off.
 /help in the chat lists the test commands.
 
 PROBLEMS
