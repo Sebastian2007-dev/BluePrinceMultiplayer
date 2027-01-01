@@ -26,6 +26,15 @@ BLUE PRINCE MULTIPLAYER - TESTVERSION
 12. Mit Kopfhörern hörst du, wo der andere ist: durch die offene Tür
     oder dumpf durch die Wand. Abschalten unter MULTIPLAYER, SETTINGS,
     ROOM ACOUSTICS.
+13. Voice-Chat: Unter MULTIPLAYER, SETTINGS, VOICE CHAT einschalten, am
+    besten mit PUSH TO TALK. Dann V halten und sprechen. Das müsst ihr
+    beide tun. Bis dahin bleibt dein Mikrofon zu. MICROPHONE TEST spielt
+    dir deine eigene Stimme vor. Nichts wird aufgezeichnet.
+    - Nehmt Kopfhörer und schaltet den Anruf in Discord ab, sonst hört
+      ihr euch doppelt.
+    - Klingt mit Bluetooth-Kopfhörern plötzlich das ganze Spiel dumpf,
+      wähle unter MICROPHONE ein anderes Mikrofon.
+    - Läuft das Spiel mit offenem Mikrofon langsamer, hilft ONLY LISTEN.
 
 Es ist eine Testversion. Sichere deinen Spielstand zur Sicherheit
 trotzdem. Dazu bei beendetem Spiel diesen Ordner kopieren:
@@ -35,4 +44,5 @@ Die Installation lädt MelonLoader 0.7.3 von der offiziellen Seite
 (github.com/LavaGang/MelonLoader) und kopiert den Mod in den Spielordner.
 
 WIEDER ENTFERNEN: Im Spielordner den Ordner "MelonLoader" und die Datei
-"version.dll" löschen, außerdem "Mods\BluePrinceMultiplayer.dll".
+"version.dll" löschen, außerdem "Mods\BluePrinceMultiplayer.dll" und
+"UserLibs\webrtc-apm.dll".

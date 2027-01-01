@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prüfstand für die Stimme, ohne Spiel. Aufruf in README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- läuft nur unter Windows -->
+    <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);DEV</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\BluePrinceMultiplayer\Voice\*.cs" LinkBase="Voice" />
+    <PackageReference Include="Concentus" Version="[2.2.3]" />
+    <PackageReference Include="SoundFlow.Extensions.WebRtc.Apm" Version="[1.4.2]" GeneratePathProperty="true" ExcludeAssets="all" />
+    <None Include="$(PkgSoundFlow_Extensions_WebRtc_Apm)\runtimes\win-x64\native\webrtc-apm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

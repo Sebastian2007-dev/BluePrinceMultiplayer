@@ -761,7 +761,8 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [ ] Version 0.17.3 mit zwei Spielern testen.
 - [x] 21 neue Handlungen der Figur, Blickrichtung, Hand am Ziel, Füße auf Stufen und Gesten (0.18.0, auf einem Rechner geprüft, siehe [Animationen](Animationen_Planung.md)).
 - [x] Raumklang: Schritte und Töne des anderen kommen durch Türen und Wände und hallen wie der Raum (0.19.0, auf einem Rechner gemessen, siehe [Raumklang](Voice_Chat_Planung.md)).
-- [ ] Version 0.19.0 mit zwei Spielern testen (enthält auch die Animationen aus 0.18.0).
+- [x] Voice-Chat mit Sprechtaste oder offenem Mikrofon, Echo- und Rauschfilter, Stimme aus Türen und durch Wände (0.20.0, auf einem Rechner geprüft, siehe [Voice-Chat](Voice_Chat_Planung.md)).
+- [ ] Version 0.20.0 mit zwei Spielern testen (enthält auch Animationen und Raumklang aus 0.18.0 und 0.19.0).
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).

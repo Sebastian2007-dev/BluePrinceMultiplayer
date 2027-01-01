@@ -28,6 +28,7 @@ internal sealed class Commands
         ("point", "/point", "Points at what you are looking at. Also on key 7."),
         ("yes", "/yes", "Thumbs up. Also on key 8."),
         ("come", "/come", "Beckons the other player over. Also on key 9."),
+        ("voice", "/voice <off | listen | push | open | 0-200>", "Voice chat: off, only listen, push to talk, open microphone, or how loud the other is."),
         ("freecam", "/freecam [player]", "Fly through walls, on or off. Space up, Ctrl down, Shift faster."),
         ("tp", "/tp [player] <player | room | x y z>", "Teleports to a player, a room or a position."),
         ("give", "/give <player> <item> [amount]", "Gives an item, or keys, gems, gold, steps, dice."),
@@ -88,6 +89,9 @@ internal sealed class Commands
     /// <summary>Zeigt eine Geste. Die darf jeder ohne Erlaubnis.</summary>
     public Action<Motions.Act> Gesture { private get; set; }
 
+    /// <summary>Stellt den eigenen Voice-Chat um und liefert die Antwort.</summary>
+    public Func<string, string> Voice { private get; set; }
+
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
@@ -131,6 +135,7 @@ internal sealed class Commands
             case "wave": Gesture?.Invoke(Motions.Act.Wave); return;
             case "point": Gesture?.Invoke(Motions.Act.Point); return;
             case "yes": Gesture?.Invoke(Motions.Act.ThumbsUp); return;
+            case "voice": Say(Voice?.Invoke(rest) ?? "Not available right now."); return;
             case "come": Gesture?.Invoke(Motions.Act.Beckon); return;
         }
         if (!IsGuest) Execute(line, false);
@@ -520,6 +525,7 @@ internal sealed class Commands
             case "freecam" or "unstuck" or "op" or "deop": Offer(players, rest); break;
             case "room" or "rooms": Offer(RoomNames(), rest); break;
             case "items": Offer(ItemNames(), rest); break;
+            case "voice": Offer(new[] { "push", "open", "listen", "off" }, rest); break;
             case "give" or "take" or "tp":
                 var player = players.OrderByDescending(entry => entry.Length).FirstOrDefault(entry => rest.StartsWith(entry + " ", StringComparison.OrdinalIgnoreCase)) ?? (rest.StartsWith("me ", StringComparison.OrdinalIgnoreCase) ? "me" : null);
                 if (player == null)

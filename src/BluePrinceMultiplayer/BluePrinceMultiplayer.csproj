@@ -7,7 +7,9 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.19.0</Version>
+    <Version>0.20.0</Version>
+    <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- das Spiel läuft nur unter Windows -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile> <!-- Prüfsummen der fremden Bibliotheken -->
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <!-- Fernsteuerung für automatische Tests, nicht im Paket für Mitspieler. -->
@@ -63,6 +65,14 @@
     <Reference Include="$(InteropDir)\Il2Cppcom.rlabrecque.steamworks.net.dll" Private="false" />
   </ItemGroup>
 
+  <!-- Voice-Chat: Opus wird in die Mod eingebettet, der Filter liegt als eigene Datei in UserLibs. -->
+  <ItemGroup>
+    <PackageReference Include="Concentus" Version="[2.2.3]" GeneratePathProperty="true" />
+    <PackageReference Include="SoundFlow.Extensions.WebRtc.Apm" Version="[1.4.2]" GeneratePathProperty="true" ExcludeAssets="all" />
+    <EmbeddedResource Include="$(PkgConcentus)\lib\netstandard2.0\Concentus.dll" LogicalName="Concentus.dll" Visible="false" />
+    <None Include="$(PkgSoundFlow_Extensions_WebRtc_Apm)\runtimes\win-x64\native\webrtc-apm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <!-- Eigene Bewegungen der Figur, erzeugt mit tools/animation -->
   <ItemGroup>
     <EmbeddedResource Include="Motions.bin" LogicalName="Motions.bin" />
@@ -78,6 +88,7 @@
   <!-- Nur auf ausdrücklichen Wunsch: dotnet build -p:Deploy=true -->
   <Target Name="DeployMod" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\Mods" />
+    <Copy SourceFiles="$(OutDir)webrtc-apm.dll" DestinationFolder="$(GameDir)\UserLibs" />
     <Message Importance="high" Text="Mod kopiert nach $(GameDir)\Mods" />
   </Target>
 

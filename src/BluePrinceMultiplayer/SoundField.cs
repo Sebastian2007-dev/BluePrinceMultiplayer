@@ -263,6 +263,30 @@ internal sealed class SoundField
         return source;
     }
 
+    private SoundPath _speechPath;
+    private Acoustics _speechRoom;
+    private float _nextSpeech, _listening = -10f;
+
+    /// <summary>Wie die Stimme des Mitspielers von dieser Stelle aus ankommt. Falsch, solange der Spieler keine Ohren hat.</summary>
+    public bool Hear(Vector3 mouth, out SoundPath path, out Acoustics room, out Transform ear)
+    {
+        path = _speechPath;
+        room = _speechRoom;
+        ear = _inEstate && _players.Local.Camera is { } camera && camera != null ? camera.transform : null;
+        if (ear == null) return false;
+        var now = Time.realtimeSinceStartup;
+        if (now >= _nextSpeech || now - _listening > 1f)
+        {
+            _nextSpeech = now + TraceInterval;
+            var apart = Vector3.Distance(mouth, ear.position);
+            if (IsOn) _map.Refresh(now, SoundMap.TileAt(ear.position));
+            path = _speechPath = IsOn ? _map.Trace(mouth, ear.position) : new(SoundMap.Plain(apart), SoundMap.OpenAir, mouth, apart);
+            room = _speechRoom = Acoustics.Mix(AcousticsAt(mouth), AcousticsAt(ear.position), EarReverb);
+        }
+        _listening = now;
+        return true;
+    }
+
     private FirstPersonController Walker() => _walker != null ? _walker : _walker = _players.Player == null ? null : _players.Player.GetComponent<FirstPersonController>();
 
     /// <summary>Dieselbe Lautstärkegruppe wie die eigenen Schritte, damit die Regler des Spiels auch hier gelten.</summary>
@@ -276,7 +300,7 @@ internal sealed class SoundField
     {
         if (!_inEstate || _players.Local.Camera is not { } ear) return;
         var now = Time.realtimeSinceStartup;
-        if (IsOn && (_claims.Count > 0 || _players.AvatarPosition != null)) _map.Refresh(now, RoomSync.TileAt(ear.transform.position));
+        if (IsOn && (_claims.Count > 0 || _players.AvatarPosition != null)) _map.Refresh(now, SoundMap.TileAt(ear.transform.position));
         _baker.Update();
         if (_voices.Count < Ahead && _players.AvatarPosition != null) Create(); // eine je Bild, damit später nichts stockt
         Follow();
@@ -333,7 +357,7 @@ internal sealed class SoundField
 
     private Acoustics AcousticsAt(Vector3 position)
     {
-        var tile = RoomSync.TileAt(position);
+        var tile = SoundMap.TileAt(position);
         var name = tile == 0 ? null : NameOf(tile);
         return Acoustics.Of(name, position, name == null && Physics.Raycast(position, Vector3.up, 30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore));
     }

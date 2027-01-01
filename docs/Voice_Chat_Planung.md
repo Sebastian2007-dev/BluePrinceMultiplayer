@@ -1,6 +1,6 @@
 # Raumklang und Voice-Chat: Planung
 
-**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod und auf einem Rechner geprüft. Der Voice-Chat ist weiter nur geplant: Der Mod nimmt nichts auf und sendet keinen Ton.
+**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod, der Voice-Chat (V2 bis V4) seit 0.20.0. Beides ist auf einem Rechner geprüft, aber noch nicht zu zweit und nicht nach Gehör. Was anders gebaut wurde als geplant, steht in Abschnitt 8.
 
 **Ziel:** Zuerst eine Klang-Engine, die weiß, wo Wände, Türen und Räume sind. Darauf ein Voice-Chat, bei dem man den anderen so hört, als stünde er wirklich im Haus.
 
@@ -10,7 +10,7 @@
 2. **Der Schall geht durch Türen, nicht nur durch Wände.** Das Haus ist ein Raster, und der Mod kennt jeden Raum und jede Tür. Die Engine sucht den Weg durch offene Türen und lässt die Stimme aus der letzten Tür kommen. Eine Sichtprüfung allein kann das nicht.
 3. **Echo, Rauschen und Lautstärke übernimmt WebRTC**, das auch Browser für Anrufe benutzen. Selbst schreiben wäre viel Arbeit mit schlechterem Ergebnis.
 4. **Voreingestellt ist die Sprechtaste.** Freies Sprechen gibt es als Einstellung.
-5. **Ganz am Anfang stehen vier Versuche** (Abschnitt 9, Phase V0). Erst danach steht fest, ob der Plan in diesem Spiel so geht. Der vierte (Filter) ist erledigt.
+5. **Ganz am Anfang stehen vier Versuche** (Abschnitt 9, Phase V0). Sie sind erledigt, zwei davon durch einen anderen Weg (WASAPI).
 
 ## 2. Was schon da ist
 
@@ -238,20 +238,26 @@ Sind beide zusätzlich in Discord, hört man jeden doppelt, und der Raumklang is
 | `SoundMap` | Räume, Türen und Wege des Schalls |
 | `RoomAcoustics` | Tabelle mit Klangart und Material je Raum |
 | `SoundField` | Werte je Quelle berechnen und gleiten lassen |
-| `VoiceCapture` | Aufnahme, Vergleichston, Gerätewechsel |
-| `VoiceProcessor` | WebRTC und Sprecherkennung |
-| `VoiceCodec`, `VoiceBuffer` | Opus, Reihenfolge, Lücken, Zeitausgleich |
-| `VoicePlayer` | Wiedergabe an der Figur, über `SoundField` |
+| `VoiceChat` | wann das Mikrofon offen ist, Regeln, Ort der Stimme, Anzeige, `/voice` |
+| `Voice/VoiceEngine` | die beiden Threads für Aufnahme und Wiedergabe, Gerätewechsel |
+| `Voice/AudioDevice` | Mikrofon, Ausgabe und Vergleichston über Windows (WASAPI) |
+| `Voice/VoiceProcessor`, `SpeechDetector` | WebRTC und Sprecherkennung |
+| `Voice/VoiceSender`, `VoiceBuffer` | Opus, Reihenfolge, Lücken, Zeitausgleich |
+| `Voice/VoiceSpace` | Dämpfung, Richtung und Hall der Stimme |
 
-Aufnahme, Bearbeitung und Packen laufen in einem eigenen Thread, damit ein Ruckler im Spiel keine Aussetzer erzeugt. Unity-Objekte werden nur im Hauptthread angefasst. Fehlt die DLL oder lädt sie nicht, bleibt nur der Voice-Chat aus, und der Rest des Mods läuft.
+Aufnahme und Packen laufen in einem eigenen Thread, Auspacken und Wiedergabe in einem zweiten, damit ein Ruckler im Spiel keine Aussetzer erzeugt. Unity-Objekte werden nur im Hauptthread angefasst. Fehlt `webrtc-apm.dll` oder lädt sie nicht, fallen nur Echo- und Rauschfilter weg.
+
+**Anders als geplant:** Aufnahme und Wiedergabe gehen direkt über Windows statt über Unity. Das spart Verzögerung, kommt ohne Ton-Code unter IL2CPP aus, und der Vergleichston gegen Echo musste ohnehin von dort kommen. Dafür rechnet der Mod Dämpfung, Richtung und Hall der Stimme selbst, mit den Werten aus `SoundField`. Alles im Ordner `Voice` kennt Unity nicht und lässt sich deshalb mit [tools/voice](../tools/voice/README.md) ohne Spiel prüfen.
+
+**Bildrate:** Ein offenes Mikrofon kostet auf dem Entwicklungsrechner (Laptop, Spiel verdeckt im Hintergrund) etwa 3 von 25 Bildern je Sekunde. Das liegt nicht am Mod: Öffnet ein fremdes Programm das Mikrofon bei abgeschaltetem Voice-Chat, ist der Verlust gleich groß, auch mit abgeschalteten Klangeffekten von Windows. Reines Zuhören kostet nichts Messbares. Deshalb bleibt das Mikrofon zu, solange der andere nicht mithört. Der Mod selbst braucht beim Sprechen 2 % eines Prozessorkerns, neben dem laufenden Spiel bis zu 7 %.
 
 ## 9. Phasen
 
 ### V0 – Vier Versuche
 
-- [ ] Liefert das Mikrofon im fertigen Spiel Ton, und mit welcher Verzögerung?
-- [ ] Spielt ein Ringpuffer im AudioClip eine Minute ohne Aussetzer, auch bei Rucklern?
-- [ ] Lässt sich `webrtc-apm.dll` laden, und verschwindet ein eingespieltes Echo mit der Windows-Ausgabe als Vergleich?
+- [x] Liefert das Mikrofon im fertigen Spiel Ton, und mit welcher Verzögerung? Ja, über WASAPI. Unter Last lässt Windows gelegentlich Stücke aus, der Mod füllt sie auf.
+- [x] Spielt ein Ringpuffer im AudioClip eine Minute ohne Aussetzer, auch bei Rucklern? Nicht versucht, die Ausgabe läuft über WASAPI in einem eigenen Thread.
+- [x] Lässt sich `webrtc-apm.dll` laden, und verschwindet ein eingespieltes Echo? Ja, auf dem Prüfstand mit künstlichem Echo. Mit echten Lautsprechern ist es noch nicht geprüft.
 - [x] Wirken Tiefpass und Hall an einer Quelle, die der Mod selbst anlegt? Hall ja. Die Klasse für den Tiefpass hat das Spiel beim Bauen verloren. Der Mod rechnet deshalb je Ton eine dumpfe Fassung voraus und blendet zwischen beiden. Für Sprache muss derselbe Filter laufend rechnen.
 
 **Entscheidung:** Scheitert einer, wird zuerst dafür ein Ersatz gesucht (WASAPI, RNNoise, Steam Voice).
@@ -281,24 +287,31 @@ Grenzen: Gepackte und sehr lange Töne (über 5 s) und Dauertöne lassen sich ni
 
 ### V2 – Stimme ohne Raumklang
 
-- [ ] Aufnahme, Codec, Puffer, Wiedergabe, Sprechtaste, Gerätewahl, Mikrofontest
+- [x] Aufnahme, Codec, Puffer, Wiedergabe, Sprechtaste, Gerätewahl, Mikrofontest
+- [ ] Eine Stunde zu zweit
+
+Auf dem Prüfstand liegt die Verzögerung samt nachgestelltem Netz von 30 ms bei 80 bis 220 ms, je nach Schwankung und Verlust. Im Spiel kamen mit dem nachgestellten Mitspieler alle 1480 Pakete rechtzeitig an.
 
 **Fertig, wenn** zwei Spieler eine Stunde ohne Aussetzer reden und die Verzögerung unter 200 ms liegt.
 
 ### V3 – Saubere Stimme
 
-- [ ] Echo, Rauschen, Pegel, freies Sprechen
+- [x] Echo, Rauschen, Pegel, freies Sprechen
+- [ ] Echo mit echten Lautsprechern, zu zweit
+- [ ] Notbremse aus 5.1, falls der Filter nicht reicht
 
 **Fertig, wenn** einer über Lautsprecher spielt und der andere sich nicht hört.
 
 ### V4 – Proximity
 
-- [ ] Stimme an die Figur und in die Klang-Engine, Regeln aus Abschnitt 6, Anzeige, Einstellungen des Hosts
+- [x] Stimme an die Figur und in die Klang-Engine, Anzeige, Einstellungen des Hosts
+- [x] Regeln aus Abschnitt 6, aber ohne die Ausnahme für den Zuschauer am Tagesende: Dort klingen beide direkt. Im Hintergrund ist das Mikrofon immer zu
 - [ ] Kopf oder Hand der Figur bewegt sich beim Sprechen (siehe [Animationen](Animationen_Planung.md))
 
 ### V5 – Feinschliff und Veröffentlichung
 
-- [ ] Klang der Räume nach Gehör abstimmen, lange Sitzung, Lizenztexte, Anleitung, Nexus-Seite
+- [x] Lizenztexte, Anleitungen und Installer
+- [ ] Klang der Räume nach Gehör abstimmen, lange Sitzung, Text der Nexus-Seite
 
 ## 10. Prüfplan
 
@@ -329,6 +342,8 @@ Grenzen: Gepackte und sehr lange Töne (über 5 s) und Dauertöne lassen sich ni
 
 ## 12. Offene Entscheidungen
 
+Die ersten beiden sind in 0.20.0 so umgesetzt wie vorgeschlagen und lassen sich nach dem Test noch ändern.
+
 1. **Soll man sich auch quer durchs Haus hören können?** Vorschlag: Der Host wählt, voreingestellt ist **Proximity**.
-2. **Sprechtaste oder freies Sprechen?** Vorschlag: Sprechtaste `V`, sofern das Spiel sie nicht belegt. Auch [Valve rät](https://partner.steamgames.com/doc/features/voice), beides anzubieten und dauerndes Senden nicht voreinzustellen.
+2. **Sprechtaste oder freies Sprechen?** Vorschlag: Sprechtaste `V`, änderbar. Auch [Valve rät](https://partner.steamgames.com/doc/features/voice), beides anzubieten und dauerndes Senden nicht voreinzustellen.
 3. **Walkie-Talkies** als Alternative: nah mit Raumklang, fern mit Funkton auf eigener Taste. Reizvoll, aber erst nach V4.

@@ -11,8 +11,9 @@ REQUIREMENTS (both players)
 
 INSTALL
 1. Install MelonLoader into the Blue Prince folder.
-2. Copy "Mods\BluePrinceMultiplayer.dll" from this archive into the
-   "Mods" folder of the game (create the folder if it is missing).
+2. Copy the folders "Mods" and "UserLibs" from this archive into the
+   game folder. "UserLibs\webrtc-apm.dll" removes echo and noise in the
+   voice chat. Without it the voice chat still works, just unfiltered.
 3. Start the game. The first start with MelonLoader takes a few minutes.
 
 PLAY
@@ -28,10 +29,26 @@ With headphones you can hear where the other player is: through open doors
 or muffled behind walls. MULTIPLAYER, SETTINGS, ROOM ACOUSTICS turns it off.
 /help in the chat lists the test commands.
 
+VOICE CHAT (off until you turn it on)
+Both players choose MULTIPLAYER, SETTINGS, VOICE CHAT, PUSH TO TALK, then
+hold V to talk. OPEN MIC and ONLY LISTEN are available too. You hear the
+other player from where they stand, through doors and walls. The host can
+change that in LOBBY SETTINGS.
+- The microphone stays closed until you turn voice chat on, and an icon
+  shows whenever it is open. Your voice goes to the other player through
+  Steam. Nothing is recorded.
+- Use headphones, and leave the Discord call, or you hear each other twice.
+- Bluetooth headsets often switch the whole game to phone quality while the
+  microphone is open. Choose another microphone under MICROPHONE.
+- An open microphone can cost some frames per second on laptops.
+
 PROBLEMS
 Please send "UserData\BluePrinceMultiplayer.log" from the game folder of
 both players. Save it before you restart the game, and check it for names
 you do not want to share.
 
 UNINSTALL
-Delete "Mods\BluePrinceMultiplayer.dll".
+Delete "Mods\BluePrinceMultiplayer.dll" and "UserLibs\webrtc-apm.dll".
+
+Libraries used: Concentus (Opus) and WebRTC audio processing from SoundFlow,
+see THIRD-PARTY-LICENSES.txt.

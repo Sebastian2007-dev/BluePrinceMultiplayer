@@ -109,6 +109,12 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Außenraum | zieht einer den Raum draußen, liegt die Karte, auf die er zeigt, beim anderen im gestrichelten Feld auf dem Hausplan |
 | Beide draften | wird einer fertig, bleibt die Raumauswahl des anderen offen, auch wenn beide denselben Raum vor sich haben. Der Raum des Schnelleren erscheint, sobald der andere gewählt hat |
 | Raumklang | am besten mit Kopfhörern: Die Schritte des anderen klingen nach seinem Boden. Durch eine offene Tür kommen sie aus der Tür, hinter einer Wand sind sie leise und dumpf. Türen, die er öffnet, und kurze Töne dessen, was er bedient, ebenso. Zu laut, zu leise oder falsche Richtung bitte merken. Abschalten: SETTINGS, ROOM ACOUSTICS |
+| Voice-Chat einschalten | beide unter MULTIPLAYER, SETTINGS, VOICE CHAT, zum Beispiel PUSH TO TALK, oder im Chat `/voice push`. Solange der andere ihn nicht eingeschaltet hat, bleibt das eigene Mikrofon zu, und im Chat steht ein Hinweis. Discord dabei auflegen |
+| Sprechen | **V** halten. Unten links leuchtet das Mikrofon, beim anderen erscheint der Name. Bitte merken: fehlende erste Silben, Aussetzer, Verzögerung |
+| Stimme im Haus | sie kommt von dort, wo der andere steht, aus der offenen Tür oder dumpf durch die Wand, und hallt wie sein Raum. In der Lobby und am Tagesende klingt sie direkt. Stellt der Host VOICE CHAT auf EVERYWHERE, ist sie überall gut zu hören |
+| Echo | einer spielt über Lautsprecher mit lauter Musik: Der andere darf sich selbst nicht hören. Reden beide gleichzeitig, bleiben beide verständlich |
+| Headset | während des Sprechens abziehen und wieder anstecken: kein Absturz, danach geht es weiter |
+| Lange Sitzung | nach einer Stunde darf die Stimme nicht später ankommen als am Anfang |
 | Vestibule | solange jemand darin steht, schließen die Türen nicht neu |
 | Antechamber | jeder Hebel öffnet oder schließt seine Seite für beide, im Chat steht, welche. Öffnet sich eine Seite, sehen beide die Kamerafahrt; wer gerade einen Raum auswählt oder an einem Rätsel sitzt, sieht sie danach |
 | Raum 46, erstes Mal | der Hebel (Throne Room oder Inner Sanctum) schaltet die Tür nur frei. Sie öffnet sich erst, wenn beide in der Antechamber stehen. Dabei schließen sich die anderen Türen, und wer doch hinausgerät, steht gleich wieder im Raum. Dass sie freigeschaltet ist, steht im Chat. Wartet einer schon dort, steht das bei beiden oben in der Mitte |
@@ -135,6 +141,7 @@ Im Chat, mit **T** oder gleich mit **/**. Das geht auch allein, ohne MULTIPLAYER
 | `/items [Text]`, `/rooms [Text]` | suchen die Namen |
 | `/pos` | eigene Position |
 | `/unstuck [Spieler]` | wie F4 |
+| `/voice push`, `open`, `listen`, `off` | Voice-Chat mit Sprechtaste, mit offenem Mikrofon, nur zuhören oder aus. `/voice 120` stellt die Lautstärke des anderen auf 120 % |
 | `/op <Spieler>`, `/deop <Spieler>` | erlaubt dem anderen für diese Sitzung Befehle oder nimmt es zurück. Sonst darf nur der Host |
 
 Was ein Befehl ändert, gehört zum laufenden Spiel und wird am Ende des Tages mitgespeichert. Zum Ausprobieren also ein eigenes Profil nehmen.

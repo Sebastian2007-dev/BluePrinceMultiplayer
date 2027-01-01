@@ -92,7 +92,7 @@ internal sealed class LobbySync
     {
         if (!_session.IsLinked || _session.IsRunningAsGuest) return;
         var rules = ModSettings.Rules;
-        _session.SendGameMessage(new[] { RulesKind, rules.SharedSteps ? (byte)1 : (byte)0, rules.Collision ? (byte)1 : (byte)0, (byte)rules.Trading, rules.SharedInventory ? (byte)1 : (byte)0, rules.SharedResources ? (byte)1 : (byte)0 });
+        _session.SendGameMessage(new[] { RulesKind, rules.SharedSteps ? (byte)1 : (byte)0, rules.Collision ? (byte)1 : (byte)0, (byte)rules.Trading, rules.SharedInventory ? (byte)1 : (byte)0, rules.SharedResources ? (byte)1 : (byte)0, (byte)rules.Voice });
     }
 
     private void OnMessage(byte[] data)
@@ -106,9 +106,9 @@ internal sealed class LobbySync
             _session.SetPeerName(name.Length > 0 ? name : NumberName(_session.IsRunningAsGuest));
             Version++;
         }
-        else if (data[0] == RulesKind && data.Length == 6 && data[3] <= (byte)TradeRule.Both && _session.IsRunningAsGuest)
+        else if (data[0] == RulesKind && data.Length == 7 && data[3] <= (byte)TradeRule.Both && data[6] <= (byte)VoiceRule.Everywhere && _session.IsRunningAsGuest)
         {
-            _hostRules = new LobbyRules(data[1] != 0, data[2] != 0, (TradeRule)data[3], data[4] != 0, data[5] != 0);
+            _hostRules = new LobbyRules(data[1] != 0, data[2] != 0, (TradeRule)data[3], data[4] != 0, data[5] != 0, (VoiceRule)data[6]);
             _hostRulesKnown = true;
             _log.Detail($"Regeln des Hosts: {_hostRules}");
             Version++;
@@ -119,5 +119,6 @@ internal sealed class LobbySync
     public string Describe() =>
         $"Steps: {(Rules.SharedSteps ? "shared" : "full for everyone")}. Player collision: {(Rules.Collision ? "on" : "off")}. "
         + (Rules.SharedInventory ? "Inventory: shared." : Rules.Trading switch { TradeRule.Off => "No item trading.", TradeRule.Anywhere => "Items can be traded anywhere.", _ => $"Items can be traded in the {TradeSync.RoomNames(Rules.Trading)}." })
-        + (Rules.SharedResources ? " Keys, gems and gold: shared." : "");
+        + (Rules.SharedResources ? " Keys, gems and gold: shared." : "")
+        + (Rules.Voice == VoiceRule.Off ? " No voice chat." : "");
 }

@@ -3,6 +3,7 @@ using UnityEngine;
 
 [assembly: MelonInfo(typeof(BluePrinceMultiplayer.Mod), "Blue Prince Multiplayer", BluePrinceMultiplayer.ModInfo.Version, BluePrinceMultiplayer.ModInfo.Author)]
 [assembly: MelonGame("Dogubomb", "BLUE PRINCE")]
+[assembly: MelonOptionalDependencies("Concentus")] // steckt in der Mod, siehe VoiceChat
 
 namespace BluePrinceMultiplayer;
 
@@ -13,7 +14,7 @@ internal static class ModInfo
     public const string Version = "0.1b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.19.0";
+    public const string Version = "0.20.0";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -49,6 +50,7 @@ public sealed class Mod : MelonMod
     private ActionSync _actions;
     private SoundField _sounds;
     private LobbySync _lobby;
+    private VoiceChat _voice;
     private StepShare _steps;
     private MapMarkers _map;
     private TradeSync _trade;
@@ -137,6 +139,8 @@ public sealed class Mod : MelonMod
         _sync.Actions = _actions = new ActionSync(_session, _rooms, _day, _items, _world, LoggerInstance) { OwnPosition = () => _sync.OwnPosition, Body = _sync.Local, IsRiding = () => _boats.IsRiding, IsPushing = () => _movers.IsMoving };
         _chatCommands.Gesture = Gesture;
         _sounds = new SoundField(_rooms, _sync, HarmonyInstance, LoggerInstance);
+        _menu.Voice = _voice = new VoiceChat(_session, _lobby, _sync, _sounds, _dayEnd, _chat, LoggerInstance);
+        _chatCommands.Voice = _voice.Command;
         _sync.Steps = _sounds.Walks;
         _world.PeerSounds = _sounds.Claim;
         _world.SourceTaken = _sounds.Take;
@@ -173,6 +177,7 @@ public sealed class Mod : MelonMod
         _world.SceneLoaded(sceneName == EstateScene);
         _actions.SceneLoaded(sceneName == EstateScene);
         _sounds.SceneLoaded(sceneName == EstateScene);
+        _voice.SceneLoaded(sceneName == EstateScene);
         _screens.SceneLoaded(sceneName == EstateScene);
         _steps.SceneLoaded(sceneName == EstateScene);
         _map.SceneLoaded(sceneName == EstateScene);
@@ -249,6 +254,7 @@ public sealed class Mod : MelonMod
         _world.Update();
         _actions.Update();
         _screens.Update();
+        _voice.Update(typing || _chat.IsTyping || _menu.IsTyping);
         _steps.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
@@ -265,7 +271,7 @@ public sealed class Mod : MelonMod
         if (Input.GetKeyDown(InviteKey) && _session.IsHost && _session.LobbyId != 0) _session.InviteFriend();
         if (!_chat.IsTyping && !_sync.IsFrozen && !_trade.IsOpen)
             foreach (var (key, act) in Gestures)
-                if (Input.GetKeyDown(key) && key != ModSettings.ChatKey) Gesture(act);
+                if (Input.GetKeyDown(key) && key != ModSettings.ChatKey && (key != ModSettings.TalkKey || ModSettings.VoiceMode != VoiceMode.Push)) Gesture(act);
 #if DEV
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
@@ -329,6 +335,7 @@ public sealed class Mod : MelonMod
             case "langsam": RemoteAvatar.Pace = DevCommands.Number(args[0]); return true;
             case "klangquelle": _sounds.TestSources(new Vector3(DevCommands.Number(args[0]), 1f, DevCommands.Number(args[1])), _world.LocalizeSounds); return true;
             case "raumklang": ModSettings.RoomAcoustics = args[0] == "1"; return true;
+            case "stimme": _voice.TestCommand(args); return true;
             case "vertretung": _sounds.LogStands(); return true;
             case "klang": _sounds.Test(new Vector3(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])), args.Length > 3 ? int.Parse(args[3]) : 0); return true;
             case "anfassen": _actions.TestTouch(args[0]); _actions.LogState(); return true;
@@ -353,7 +360,7 @@ public sealed class Mod : MelonMod
             case "hinweis": LoggerInstance.Detail($"Hinweis: '{_day.Notice}', Tag {_day.Day}, Kopie {GuestSave.Active}"); return true;
             case "name": ModSettings.Name = args.Length > 0 ? args[0] : ""; return true;
             case "streamer": ModSettings.StreamerMode = args[0] == "1"; return true;
-            case "regeln": ModSettings.Rules = new LobbyRules(args[0] == "1", args[1] == "1", (TradeRule)int.Parse(args[2]), args[3] == "1", args.Length > 4 && args[4] == "1"); return true; // geteilte Schritte, Kollision, Tauschen, gemeinsames Inventar, gemeinsame Vorräte
+            case "regeln": ModSettings.Rules = new LobbyRules(args[0] == "1", args[1] == "1", (TradeRule)int.Parse(args[2]), args[3] == "1", args.Length > 4 && args[4] == "1", ModSettings.Rules.Voice); return true; // geteilte Schritte, Kollision, Tauschen, gemeinsames Inventar, gemeinsame Vorräte
             case "gib": LoggerInstance.Detail($"Inventar: {args[0]} {(Inventory.Add(args[0]) ? "dabei" : "nicht möglich")}"); return true;
             case "zahl": // Objekt, Variable, neuer Wert: wie eine Änderung durch das Spiel
                 var counter = Fsms.Find(args[0], args[1].Length > 0 ? args[1] : null);
@@ -422,6 +429,7 @@ public sealed class Mod : MelonMod
             Hud.Begin();
             if (_inMainMenu) _day.DrawCover();
             else if (!_intro.DrawCover()) DrawEstate();
+            _voice.Draw(); // wer sein Mikrofon offen hat, soll es immer sehen
             Hud.End();
         }
         catch (System.Exception e)
@@ -476,6 +484,7 @@ public sealed class Mod : MelonMod
     // Beim Beenden kann das Spiel Steam schon heruntergefahren haben, wenn OnDeinitializeMelon läuft.
     public override void OnApplicationQuit()
     {
+        _voice.Stop();
         _session.Stop("game is closing");
 #if DEV
         try { _lobbyTest.LeaveLobby(); }

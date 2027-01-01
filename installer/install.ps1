@@ -82,7 +82,8 @@ try {
     Write-Host ''
 
     $mod = Join-Path $PSScriptRoot 'BluePrinceMultiplayer.dll'
-    if (-not (Test-Path -LiteralPath $mod)) { throw 'Die Mod-Datei fehlt. Bitte die ZIP-Datei zuerst ganz entpacken (Rechtsklick, "Alle extrahieren").' }
+    $filter = Join-Path $PSScriptRoot 'webrtc-apm.dll' # Echo- und Rauschfilter für den Voice-Chat
+    if (-not (Test-Path -LiteralPath $mod) -or -not (Test-Path -LiteralPath $filter)) { throw 'Es fehlen Dateien. Bitte die ZIP-Datei zuerst ganz entpacken (Rechtsklick, "Alle extrahieren").' }
 
     if (-not $GameDir) { $GameDir = Find-Game }
     if (-not $GameDir) { throw 'Blue Prince wurde nicht gefunden. Installiere es zuerst über Steam und starte es einmal.' }
@@ -97,6 +98,10 @@ try {
     if (-not (Test-Path -LiteralPath $mods)) { New-Item -ItemType Directory -Path $mods | Out-Null }
     Copy-Item -LiteralPath $mod -Destination $mods -Force
     Unblock-File -LiteralPath (Join-Path $mods 'BluePrinceMultiplayer.dll')
+    $libs = Join-Path $GameDir 'UserLibs'
+    if (-not (Test-Path -LiteralPath $libs)) { New-Item -ItemType Directory -Path $libs | Out-Null }
+    Copy-Item -LiteralPath $filter -Destination $libs -Force
+    Unblock-File -LiteralPath (Join-Path $libs 'webrtc-apm.dll')
     Write-Host '[OK] Multiplayer-Mod installiert.' -ForegroundColor Green
 
     $others = @(Get-ChildItem -LiteralPath $mods -Filter '*.dll' | Where-Object { $_.Name -ne 'BluePrinceMultiplayer.dll' })

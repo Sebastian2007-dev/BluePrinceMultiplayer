@@ -11,6 +11,7 @@ Benötigt werden Blender 4.3 und [UnityPy](https://github.com/K0lb3/UnityPy), in
 | 3 | `blender -b -P check.py` | misst Überstrecken, Bodenkontakt und Rutschen |
 | 4 | `blender -b -P final.py -- <Ordner>` | `Simon.blend` mit allen Bewegungen und `motions.bin` |
 | 5 | `python props.py`, `blender -b -P vorschau.py -- <Ordner>` | `Vorschau.mp4` mit allen Bewegungen und Handlungen |
+| 5b | `blender -b -P vorschau.py -- neu <Ordner>` | `Vorschau neu.mp4` nur mit den 21 Bewegungen seit 0.18.0, statt `neu` gehen auch Namen wie `Winken,Hebel` |
 
 Die Handlungen (Draften, Greifen, Karte, Hammer, Power Hammer, Presslufthammer, Werkbank, Graben, Terminal, Teleskop, Streicheln, seit 0.18.0 auch Türen, Hebel, Lesen, Essen, Gesten und mehr) stehen in `act.py`. Dort ist auch festgelegt, welches Werkzeug aus dem Spiel dazugehört und wie es in der Hand liegt. `python props.py` holt die Formen der Werkzeuge für die Vorschau, `blender -b -P actshot.py -- alle` rechnet Bilderbögen und meldet, wenn eine Hand ihr Werkzeug nicht erreicht. Neue Handlungen brauchen am Ende von `ACTS` und in `Motions.Act` denselben Platz.
 

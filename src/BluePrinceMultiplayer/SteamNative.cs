@@ -14,6 +14,7 @@ internal static class SteamNative
     private const CallingConvention Cdecl = CallingConvention.Cdecl;
 
     public const int SendUnreliableNoNagle = 1;
+    public const int SendUnreliableNoDelay = 5; // fällt weg, wenn es nicht gleich hinauskann
     public const int SendReliableNoNagle = 9;
     private const int InfoFlagRelayed = 16;
 

@@ -12,7 +12,9 @@ if not exist "%STAGE%\dateien" mkdir "%STAGE%\dateien"
 copy /y "%ROOT%installer\Installieren.bat" "%STAGE%\" >nul || goto failed
 copy /y "%ROOT%installer\LIESMICH.txt" "%STAGE%\" >nul || goto failed
 copy /y "%ROOT%installer\install.ps1" "%STAGE%\dateien\" >nul || goto failed
+copy /y "%ROOT%installer\THIRD-PARTY-LICENSES.txt" "%STAGE%\" >nul || goto failed
 copy /y "%ROOT%src\BluePrinceMultiplayer\bin\Release\net6.0\BluePrinceMultiplayer.dll" "%STAGE%\dateien\" >nul || goto failed
+copy /y "%ROOT%src\BluePrinceMultiplayer\bin\Release\net6.0\webrtc-apm.dll" "%STAGE%\dateien\" >nul || goto failed
 
 set "BPMP_STAGE=%STAGE%"
 set "BPMP_ZIP=%ZIP%"

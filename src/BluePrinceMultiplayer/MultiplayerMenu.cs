@@ -4,6 +4,7 @@ using Il2Cpp;
 using Il2CppBluePrince.Inputs;
 using Il2CppHutongGames.PlayMaker.Actions;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using BluePrinceMultiplayer.Voice;
 using Il2CppTMPro;
 using MelonLoader;
 using UnityEngine;
@@ -44,6 +45,9 @@ internal sealed class MultiplayerMenu
     private TextMeshPro _frame, _status;
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _leave, _return;
     private MenuItem _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
+    private MenuItem _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule;
+    private bool _inVoice, _askTalk;
+    private List<(string Id, string Name)> _microphones = new();
     private MenuItem _invites, _byId;
     private readonly MenuItem[] _from = new MenuItem[SteamInvites.Shown];
     private MenuItem[] _all;
@@ -54,6 +58,9 @@ internal sealed class MultiplayerMenu
     private bool _inSettings, _inRules, _inInvites, _inId; // Unterseiten
     private string _id = ""; // eingetippte Lobby-ID
     private string _typed; // Name während der Eingabe, sonst null
+    /// <summary>Für den Mikrofontest.</summary>
+    public VoiceChat Voice { private get; set; }
+
     private bool _askKey, _keyTaken; // wartet auf die neue Taste für den Chat
     private float _selectorAt;
     private LobbyPanel _panel;
@@ -74,7 +81,7 @@ internal sealed class MultiplayerMenu
     public void SceneLoaded(bool inMenu)
     {
         _inMenu = inMenu;
-        _open = _submenu = _joining = _returning = _starting = _failed = _inSettings = _inRules = _inInvites = _inId = false;
+        _open = _submenu = _joining = _returning = _starting = _failed = _inSettings = _inVoice = _inRules = _inInvites = _inId = false;
         _typed = null;
         _askKey = false;
         _panel = null;
@@ -158,6 +165,15 @@ internal sealed class MultiplayerMenu
         _nameTags = Own("Name Tags Click", "FLOATING NAMES");
         _acoustics = Own("Acoustics Click", "ROOM ACOUSTICS");
         _chatKey = Own("Chat Key Click", "CHAT KEY");
+        _voice = Own("Voice Click", "VOICE CHAT");
+        _voiceMode = Own("Voice Mode Click", "VOICE CHAT");
+        _talkKey = Own("Talk Key Click", "TALK KEY");
+        _microphone = Own("Microphone Click", "MICROPHONE");
+        _voiceVolume = Own("Voice Volume Click", "OTHER PLAYER");
+        _noise = Own("Noise Filter Click", "NOISE FILTER");
+        _echo = Own("Echo Filter Click", "ECHO FILTER");
+        _micTest = Own("Microphone Test Click", "MICROPHONE TEST");
+        _voiceRule = Own("Voice Rule Click", "VOICE CHAT");
         _steps = Own("Steps Click", "STEPS");
         _collision = Own("Collision Click", "PLAYER COLLISION");
         _trading = Own("Trading Click", "ITEM TRADING");
@@ -168,7 +184,7 @@ internal sealed class MultiplayerMenu
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
+        _all = new[] { _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule, _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -302,7 +318,7 @@ internal sealed class MultiplayerMenu
         }
         if (MultiplayerSave.Active && !GuestSave.Active) _currentSave.Fsm.SetState(SaveReadState);
         _open = true;
-        _joining = _starting = _inSettings = _inRules = _inInvites = _inId = false;
+        _joining = _starting = _inSettings = _inVoice = _inRules = _inInvites = _inId = false;
         _typed = null;
         _main.SetActive(false);
         _page.SetActive(true);
@@ -378,7 +394,16 @@ internal sealed class MultiplayerMenu
         else if (_settings.WasClicked()) _inSettings = true;
         else if (_rules.WasClicked()) _inRules = true;
         else if (_name.WasClicked()) _typed = ModSettings.Name;
-        else if (_chatKey.WasClicked()) { _askKey = true; _keyTaken = false; }
+        else if (_chatKey.WasClicked()) { _askKey = true; _askTalk = _keyTaken = false; }
+        else if (_voice.WasClicked()) OpenVoice();
+        else if (_voiceMode.WasClicked()) ModSettings.VoiceMode = ModSettings.VoiceMode switch { VoiceMode.Off => VoiceMode.Push, VoiceMode.Push => VoiceMode.Open, VoiceMode.Open => VoiceMode.Listen, _ => VoiceMode.Off };
+        else if (_talkKey.WasClicked()) { _askKey = _askTalk = true; _keyTaken = false; }
+        else if (_microphone.WasClicked()) NextMicrophone();
+        else if (_voiceVolume.WasClicked()) ModSettings.VoiceVolume = ModSettings.VoiceVolume >= ModSettings.MaxVoiceVolume ? 0 : (ModSettings.VoiceVolume / 25 + 1) * 25;
+        else if (_noise.WasClicked()) ModSettings.NoiseFilter = (NoiseFilter)(((int)ModSettings.NoiseFilter + 1) % 3);
+        else if (_echo.WasClicked()) ModSettings.EchoFilter = !ModSettings.EchoFilter;
+        else if (_micTest.WasClicked()) Voice.Test(!Voice.IsTesting);
+        else if (_voiceRule.WasClicked()) ModSettings.Rules = ModSettings.Rules with { Voice = ModSettings.Rules.Voice switch { VoiceRule.Proximity => VoiceRule.Everywhere, VoiceRule.Everywhere => VoiceRule.Off, _ => VoiceRule.Proximity } };
         else if (_streamer.WasClicked()) ModSettings.StreamerMode = !ModSettings.StreamerMode;
         else if (_acoustics.WasClicked()) ModSettings.RoomAcoustics = !ModSettings.RoomAcoustics;
         else if (_nameTags.WasClicked()) ModSettings.NameTags = ModSettings.NameTags switch { NameTags.Always => NameTags.InSight, NameTags.InSight => NameTags.Off, _ => NameTags.Always };
@@ -392,6 +417,31 @@ internal sealed class MultiplayerMenu
         else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && (!_session.IsRunning || _inSettings || _inRules)) GoBack();
         else if (_inInvites) HandleInvites();
     }
+
+    private void OpenVoice()
+    {
+        _inVoice = true;
+        try { _microphones = AudioDevice.Microphones(); }
+        catch (Exception e) { _microphones.Clear(); _log.Unusual($"Mikrofone: {e.Message}"); }
+    }
+
+    private void NextMicrophone()
+    {
+        var at = _microphones.FindIndex(entry => entry.Id == ModSettings.Microphone);
+        ModSettings.Microphone = at + 1 < _microphones.Count ? _microphones[at + 1].Id : ""; // nach dem letzten wieder das Standardgerät
+    }
+
+    private string MicrophoneName()
+    {
+        if (_microphones.Count == 0) return "NONE FOUND";
+        var at = _microphones.FindIndex(entry => entry.Id == ModSettings.Microphone);
+        if (at < 0) return "DEFAULT";
+        var name = ModSettings.Clean(_microphones[at].Name).ToUpperInvariant();
+        return name.Length == 0 ? $"NUMBER {at + 1}" : name;
+    }
+
+    /// <summary>Es wird gerade getippt, die Sprechtaste gilt dann als Buchstabe.</summary>
+    public bool IsTyping => _inMenu && _open && (_typed != null || _askKey || _inId);
 
     private void HandleInvites()
     {
@@ -465,7 +515,9 @@ internal sealed class MultiplayerMenu
             if (!Input.GetKeyDown(key)) continue;
             _keyTaken = !ModSettings.IsFree(key);
             if (_keyTaken) return;
-            ModSettings.ChatKey = key;
+            if (key == (_askTalk ? ModSettings.ChatKey : ModSettings.VoiceMode == VoiceMode.Off ? KeyCode.None : ModSettings.TalkKey)) { _keyTaken = true; return; }
+            if (_askTalk) ModSettings.TalkKey = key;
+            else ModSettings.ChatKey = key;
             EndAsking();
             return;
         }
@@ -479,7 +531,8 @@ internal sealed class MultiplayerMenu
 
     private void GoBack()
     {
-        if (_inSettings || _inRules) _inSettings = _inRules = false;
+        if (_inVoice) { _inVoice = false; Voice.Test(false); }
+        else if (_inSettings || _inRules) _inSettings = _inRules = false;
         else if (_session.Status.Length > 0) _session.Reset();
         else if (_inInvites || _inId) _inInvites = _inId = false;
         else if (_joining) _joining = false;
@@ -497,18 +550,45 @@ internal sealed class MultiplayerMenu
         string status;
         var items = new List<MenuItem>();
         if (!_session.IsHost) _inRules = false;
-        if (_inSettings)
+        if (_inVoice)
+        {
+            var mode = ModSettings.VoiceMode;
+            _voiceMode.SetLabel($"VOICE CHAT: {mode switch { VoiceMode.Off => "OFF", VoiceMode.Listen => "ONLY LISTEN", VoiceMode.Push => "PUSH TO TALK", _ => "OPEN MIC" }}");
+            _talkKey.SetLabel(_askKey ? "TALK KEY: PRESS A KEY" : $"TALK KEY: {ModSettings.TalkKeyName}");
+            _microphone.SetLabel($"MIC: {MicrophoneName()}");
+            _voiceVolume.SetLabel($"OTHER PLAYER: {ModSettings.VoiceVolume}%");
+            _noise.SetLabel($"NOISE FILTER: {ModSettings.NoiseFilter switch { NoiseFilter.Off => "OFF", NoiseFilter.Low => "LOW", _ => "HIGH" }}");
+            _echo.SetLabel($"ECHO FILTER: {(ModSettings.EchoFilter ? "ON" : "OFF")}");
+            _micTest.SetLabel($"MICROPHONE TEST: {(Voice.IsTesting ? "STOP" : "START")}");
+            items.Add(_voiceMode);
+            if (mode == VoiceMode.Push) items.Add(_talkKey);
+            if (mode != VoiceMode.Off) items.Add(_voiceVolume);
+            if (mode >= VoiceMode.Push)
+            {
+                items.Add(_microphone);
+                items.Add(_noise);
+                items.Add(_echo);
+                items.Add(_micTest);
+            }
+            else if (Voice.IsTesting) Voice.Test(false);
+            items.Add(_return);
+            status = _askKey ? _keyTaken ? "This key is already used. Press another one, or Escape to cancel." : "Press the key you want to hold while talking, or Escape to cancel."
+                : Voice.Trouble.Length > 0 ? Voice.Trouble
+                : "Your voice only goes to the player in your lobby. Nothing is recorded.";
+        }
+        else if (_inSettings)
         {
             var caret = Time.unscaledTime % 1f < 0.5f ? "_" : " ";
             _name.SetLabel(_typed != null ? $"NAME: {_typed.ToUpperInvariant()}{caret}" : ModSettings.Name.Length > 0 ? $"NAME: {ModSettings.Name.ToUpperInvariant()}" : "NAME: FROM STEAM");
             _streamer.SetLabel($"STREAMER MODE: {(ModSettings.StreamerMode ? "ON" : "OFF")}");
             items.Add(_name);
-            _chatKey.SetLabel(_askKey ? "CHAT KEY: PRESS A KEY" : $"CHAT KEY: {ModSettings.ChatKeyName}");
+            _chatKey.SetLabel(_askKey && !_askTalk ? "CHAT KEY: PRESS A KEY" : $"CHAT KEY: {ModSettings.ChatKeyName}");
             _nameTags.SetLabel($"FLOATING NAMES: {ModSettings.NameTags switch { NameTags.Off => "OFF", NameTags.InSight => "IN SIGHT", _ => "ALWAYS" }}");
             items.Add(_streamer);
             items.Add(_nameTags);
             _acoustics.SetLabel($"ROOM ACOUSTICS: {(ModSettings.RoomAcoustics ? "ON" : "OFF")}");
             items.Add(_acoustics);
+            items.Add(_voice);
             items.Add(_chatKey);
             items.Add(_return);
             status = _askKey ? _keyTaken ? "This key cannot be used, the game needs it. Press another one, or Escape to cancel." : "Press the key that should open the chat, or Escape to cancel."
@@ -529,6 +609,8 @@ internal sealed class MultiplayerMenu
             items.Add(_resources);
             items.Add(_inventory);
             if (!rules.SharedInventory) items.Add(_trading); // sonst gibt es nichts zu tauschen
+            _voiceRule.SetLabel($"VOICE CHAT: {rules.Voice switch { VoiceRule.Off => "OFF", VoiceRule.Proximity => "PROXIMITY", _ => "EVERYWHERE" }}");
+            items.Add(_voiceRule);
             items.Add(_access);
             if (_session.IsLinked) items.Add(_kick);
             items.Add(_return);
@@ -603,7 +685,12 @@ internal sealed class MultiplayerMenu
             items.Add(_return);
         }
         var help = _typed == null && !_askKey ? Explain(items) : "";
-        if (help.Length > 0) status = _session.IsRunning && !_inSettings && !_inRules && status.Length > 0 ? status + "\n\n" + help : _session.Status.Length > 0 && !_session.IsRunning ? status : help;
+        if (_inVoice && Voice.IsTesting) // die Anzeige steht fest, auch wenn der Zeiger wandert
+        {
+            help = "";
+            status = Voice.Trouble.Length > 0 ? Voice.Trouble : $"Speak now, you hear yourself a moment later. Level {Mathf.RoundToInt(Voice.Level * 10f) * 10}%. {(Voice.HearsSpeech ? "Your voice is recognized." : "No voice right now.")}";
+        }
+        if (help.Length > 0) status = _session.IsRunning && !_inSettings && !_inVoice && !_inRules && status.Length > 0 ? status + "\n\n" + help : _session.Status.Length > 0 && !_session.IsRunning ? status : help;
         Show(items, status);
         if (_session.IsRunning) _panel.Show(_lobby.Players(), SteamSession.LobbySize);
         else _panel.Hide();
@@ -628,8 +715,8 @@ internal sealed class MultiplayerMenu
         if (item == _new) return "Start a new game in the chosen profile. Everyone in the lobby comes along.";
         if (item == _invite) return "Pick a friend in Steam. With their game running, they find your invite under Join, Invites.";
         if (item == _copyId) return "Copy the number of this lobby. Your friend can join with it, too.";
-        if (item == _settings) return "Your name, streamer mode, floating names, sound and the chat key.";
-        if (item == _rules) return "What the players share, item trading, collision and who can join.";
+        if (item == _settings) return "Your name, streamer mode, floating names, sound, voice chat and the chat key.";
+        if (item == _rules) return "What the players share, item trading, collision, voice chat and who can join.";
         if (item == _leave) return _session.IsHost ? "Close the lobby for everyone." : "Leave the lobby.";
         if (item == _name) return "The name other players see. Without one it is your Steam name.";
         if (item == _streamer) return ModSettings.StreamerMode
@@ -643,6 +730,28 @@ internal sealed class MultiplayerMenu
             NameTags.Off => "Off: No names float above other players.",
             NameTags.InSight => "In sight: Names float above other players, but not through walls.",
             _ => "Always: Names float above other players, even through walls.",
+        };
+        if (item == _voice) return "Talk to the other player. Off until you turn it on.";
+        if (item == _voiceMode) return ModSettings.VoiceMode switch
+        {
+            VoiceMode.Off => "Off: You neither talk nor listen. Your microphone stays closed.",
+            VoiceMode.Listen => "Only listen: You hear the other player. Your microphone stays closed.",
+            VoiceMode.Push => $"Push to talk: The other player hears you while you hold {ModSettings.TalkKeyName}. Headphones work best.",
+            _ => "Open mic: The other player hears you whenever you speak, and anyone else in your room. Headphones work best.",
+        };
+        if (item == _talkKey) return "Hold this key to talk. Click to choose another key.";
+        if (item == _microphone) return Voice.Trouble.Length > 0 ? Voice.Trouble : "Click to choose the next microphone. With Bluetooth headphones a separate microphone keeps the game sounding good.";
+        if (item == _voiceVolume) return "How loud the other player's voice is for you. Applies on top of distance and walls.";
+        if (item == _noise) return "Removes fans and hum from your microphone. Turn it off if another program already does this.";
+        if (item == _echo) return ModSettings.EchoFilter
+            ? "On: Sound from your speakers is removed from your microphone, so others do not hear themselves."
+            : "Off: Only choose this if you wear headphones.";
+        if (item == _micTest) return "Hear how you sound to others. Nothing is sent while the test runs.";
+        if (item == _voiceRule) return rules.Voice switch
+        {
+            VoiceRule.Off => "Off: Nobody in this lobby can use voice chat.",
+            VoiceRule.Proximity => "Proximity: Voices come from where the player stands, through doors and walls, and fade with distance.",
+            _ => "Everywhere: Players always hear each other clearly.",
         };
         if (item == _chatKey) return "Opens the chat while you play. Click to choose another key.";
         if (item == _steps) return rules.SharedSteps

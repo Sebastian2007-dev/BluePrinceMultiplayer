@@ -23,12 +23,13 @@ internal sealed class SteamSession
     private const float MemberGrace = 5f;
     private const int MessageSize = 14; // Typ, zuverlässig, Nummer (int), Zeitstempel (long)
     private const int PoseMessageSize = 1 + PlayerPose.Size;
+    private const int MaxVoiceSize = 400; // ohne Typ
     private const int MaxGameMessageSize = 32 * 1024; // ohne Typ
     private const int MaxMessagesPerPoll = 32;
     private const int MaxPollsPerFrame = 8; // nach einer Ladepause warten viele Nachrichten
 
     private enum Mode { Off, Solo, Host, Guest }
-    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4, Game = 5 }
+    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4, Game = 5, Voice = 6 }
 
     private readonly MelonLogger.Instance _log;
     private readonly IntPtr[] _messages = new IntPtr[MaxMessagesPerPoll];
@@ -84,6 +85,8 @@ internal sealed class SteamSession
     /// <summary>Steam-ID des Mitspielers, 0: unbekannt.</summary>
     public ulong PeerId { get; private set; }
     public event Action<PlayerPose> PoseReceived;
+    /// <summary>Ein Stück Stimme des Mitspielers. Darf fehlen, doppelt kommen oder zu spät sein.</summary>
+    public event Action<byte[]> VoiceReceived;
     /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte.</summary>
     public event Action<byte[]> GameMessageReceived;
     /// <summary>Eine Verbindung wurde geprüft oder beendet.</summary>
@@ -543,7 +546,20 @@ internal sealed class SteamSession
         SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _poseBuffer, PoseMessageSize, SteamNative.SendUnreliableNoNagle, IntPtr.Zero);
     }
 
+    /// <summary>Unzuverlässig und ohne Warten: Ein verspätetes Stück Stimme nützt niemandem mehr.</summary>
+    public void SendVoice(byte[] packet)
+    {
+        var connection = _mode == Mode.Solo ? 0 : _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
+        if (connection == 0 || packet.Length is 0 or > MaxVoiceSize) return;
+        var data = new byte[packet.Length + 1];
+        data[0] = (byte)Msg.Voice;
+        packet.CopyTo(data, 1);
+        SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, data, (uint)data.Length, SteamNative.SendUnreliableNoDelay, IntPtr.Zero);
+    }
+
 #if DEV
+    public void TestVoice(byte[] packet) => VoiceReceived?.Invoke(packet);
+
     private System.IO.StreamWriter _record;
     private readonly System.Collections.Generic.Queue<(float At, byte[] Data)> _replay = new();
 
@@ -675,6 +691,12 @@ internal sealed class SteamSession
             if (type == Msg.Game && size > 1)
             {
                 if (IsLinked) GameMessageReceived?.Invoke(data[1..]);
+                continue;
+            }
+
+            if (type == Msg.Voice && size is > 1 and <= MaxVoiceSize + 1)
+            {
+                if (IsLinked && _mode != Mode.Solo) VoiceReceived?.Invoke(data[1..]);
                 continue;
             }
 

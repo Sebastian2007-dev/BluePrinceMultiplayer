@@ -38,6 +38,16 @@ internal sealed class SoundMap
     /// <summary>Steht auf diesem Feld ein Raum?</summary>
     public Func<int, bool> HasRoom { private get; set; }
 
+    /// <summary>Wie im Raster. Der Vorraum der Entrance Hall ragt daraus hervor und zählt zu ihr.</summary>
+    public static int TileAt(Vector3 position)
+    {
+        var tile = RoomSync.TileAt(position);
+        return tile == 0 && position.x is > 30f and < 40f && position.z is > FrontDoor and < 10f && position.y is > -1f and < 6f ? EntranceHall : tile;
+    }
+
+    private const int EntranceHall = 3;
+    private const float FrontDoor = 0f;
+
     public void Forget()
     {
         Array.Clear(_east, 0, _east.Length);
@@ -82,7 +92,7 @@ internal sealed class SoundMap
 
     public SoundPath Trace(Vector3 source, Vector3 ear)
     {
-        int from = RoomSync.TileAt(source), to = RoomSync.TileAt(ear);
+        int from = TileAt(source), to = TileAt(ear);
         var apart = Vector3.Distance(source, ear);
         if (from != 0 && HasRoom?.Invoke(from) != true) from = 0;
         if (to != 0 && HasRoom?.Invoke(to) != true) to = 0;
@@ -198,6 +208,9 @@ internal sealed class SoundMap
     }
 
     private static float Loud(float loss) => loss >= Unheard ? 0f : Mathf.Pow(10f, -loss / 20f);
+
+    /// <summary>Nur die Entfernung, ohne Wände.</summary>
+    public static float Plain(float distance) => Fade(distance);
 
     /// <summary>Natürlicher Abfall, der am Rand der Hörweite weich auf null geht.</summary>
     private static float Fade(float distance) => distance <= Near ? 1f : distance >= Reach ? 0f : Mathf.Pow(Near / distance, 0.8f) * Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(Reach * 0.6f, Reach, distance));
