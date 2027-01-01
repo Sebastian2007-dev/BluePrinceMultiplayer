@@ -1,14 +1,21 @@
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(BluePrinceMultiplayer.Mod), "Blue Prince Multiplayer", BluePrinceMultiplayer.ModInfo.Version, "Sebastian2007-dev")]
+[assembly: MelonInfo(typeof(BluePrinceMultiplayer.Mod), "Blue Prince Multiplayer", BluePrinceMultiplayer.ModInfo.Version, BluePrinceMultiplayer.ModInfo.Author)]
 [assembly: MelonGame("Dogubomb", "BLUE PRINCE")]
 
 namespace BluePrinceMultiplayer;
 
 internal static class ModInfo
 {
+#if NEXUS
+    // Ausgabe für Nexus Mods, eigene Zählung (nexus-bauen.bat).
+    public const string Version = "0.1b";
+    public const string Author = "Ipnats";
+#else
     public const string Version = "0.17.1";
+    public const string Author = "Sebastian2007-dev";
+#endif
 }
 
 /// <summary>Mehrspieler für zwei: gemeinsames Haus auf Grundlage des Host-Spielstands. Bedienung über den Punkt MULTIPLAYER im Hauptmenü.</summary>

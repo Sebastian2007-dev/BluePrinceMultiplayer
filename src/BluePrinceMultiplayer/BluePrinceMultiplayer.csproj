@@ -14,6 +14,15 @@
     <DefineConstants Condition="'$(Dev)' == 'true'">$(DefineConstants);DEV</DefineConstants>
   </PropertyGroup>
 
+  <!-- Ausgabe für Nexus Mods: eigene Version, eigener Autor, keine lokalen Pfade in der DLL. -->
+  <PropertyGroup Condition="'$(Nexus)' == 'true'">
+    <DefineConstants>$(DefineConstants);NEXUS</DefineConstants>
+    <Version>0.1.0</Version>
+    <Authors>Ipnats</Authors>
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
+  </PropertyGroup>
+
   <!-- Abweichender Installationsort: dotnet build -p:GameDir="D:\...\Blue Prince" oder Directory.Build.local.props -->
   <Import Project="$(MSBuildThisFileDirectory)..\..\Directory.Build.local.props"
           Condition="Exists('$(MSBuildThisFileDirectory)..\..\Directory.Build.local.props')" />
