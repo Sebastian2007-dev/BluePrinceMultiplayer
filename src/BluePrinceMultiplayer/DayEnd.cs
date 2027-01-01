@@ -11,8 +11,8 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Der Tag endet für alle zusammen. Wer "Call it a Day" wählt oder keine Schritte mehr hat, während der andere noch
-/// unterwegs ist, schaut ihm zu. Erst wenn beide fertig sind, geht das normale Tagesende des Spiels weiter.
+/// Der Tag endet für alle zusammen. Wer "Call it a Day" wählt oder keine Schritte mehr hat, während noch jemand
+/// unterwegs ist, schaut zu. Erst wenn alle fertig sind, geht das normale Tagesende des Spiels weiter.
 /// </summary>
 internal sealed class DayEnd
 {
@@ -42,10 +42,13 @@ internal sealed class DayEnd
     private readonly Chat _chat;
     private readonly List<GameObject> _shown = new(); // für den Zuschauer eingeschaltete Räume
 
-    private Stage _own, _peer;
+    private Stage _own;
+    private readonly Stage[] _peers = new Stage[Net.Router.Slots]; // je Platz
+    private readonly int[] _steps = new int[Net.Router.Slots];
+    private int _watched = -1; // Platz dessen, dem man zuschaut
     private bool _inEstate, _dayRan, _finishing, _fell;
     private float _nextCheck, _goAt;
-    private int _sentSteps = -1, _peerSteps = -1;
+    private int _sentSteps = -1;
     private TMP_Text _stepText;
     private string _ownStepText;
     private PlayMakerFSM _bed, _tired;
@@ -61,8 +64,17 @@ internal sealed class DayEnd
     public bool IsResting => _own == Stage.Resting;
     /// <summary>Das Spiel zeigt gerade, dass keine Schritte mehr da sind.</summary>
     public bool IsClosing => _tired != null && _tired.gameObject.activeInHierarchy;
-    /// <summary>Der Mitspieler ist für heute fertig, seine Figur ist nicht mehr da.</summary>
-    public bool PeerIsDone => _peer != Stage.Awake;
+    /// <summary>Dieser Mitspieler ist für heute fertig, seine Figur ist nicht mehr da.</summary>
+    public bool IsDone(int slot) => _peers[slot] != Stage.Awake;
+    /// <summary>Dieser Mitspieler ist heute noch unterwegs.</summary>
+    public bool IsAwake(int slot) => _day.IsPlaying(slot) && !IsDone(slot);
+    public bool SomeoneAwake { get { for (var slot = 0; slot < _peers.Length; slot++) if (IsAwake(slot)) return true; return false; } }
+
+    private void Forget(int slot)
+    {
+        _peers[slot] = Stage.Awake;
+        _steps[slot] = -1;
+    }
 
     public DayEnd(SteamSession session, RoomSync rooms, DaySync day, PlayerSync players, MapMarkers map, Chat chat, MelonLogger.Instance log)
     {
@@ -73,20 +85,23 @@ internal sealed class DayEnd
         _chat = chat;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _peer = Stage.Awake;
+        _session.Joined += Forget;
+        _session.Left += player => Forget(player.Slot);
         rooms.PeerEntered += Send;
     }
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _own = _peer = Stage.Awake;
+        _own = Stage.Awake;
+        for (var slot = 0; slot < _peers.Length; slot++) Forget(slot);
+        _watched = -1;
         _dayRan = _finishing = _fell = false;
         _held = null;
         _bed = _tired = null;
         _camera = null;
         _goAt = 0f;
-        _sentSteps = _peerSteps = -1;
+        _sentSteps = -1;
         _stepText = null;
         _ownStepText = null;
         _shown.Clear();
@@ -114,7 +129,7 @@ internal sealed class DayEnd
         }
         if (_own != Stage.Resting || _finishing) return;
         if (!_session.IsLinked && Steps > 0 && !_fell) WakeUp();
-        else if (!_day.PeerIsPlaying || PeerIsDone) Finish();
+        else if (!SomeoneAwake) Finish();
         else
         {
             KeepFrozen();
@@ -144,7 +159,7 @@ internal sealed class DayEnd
     /// <summary>Läuft, bevor der Zustand beginnt: Er tut nichts und führt nirgends hin, bis klar ist, wie es weitergeht.</summary>
     private void Hold(PlayMakerFSM fsm, string name)
     {
-        if (_finishing || _held != null || !_day.PeerIsPlaying || PeerIsDone || _session.IsSolo) return;
+        if (_finishing || _held != null || !SomeoneAwake || _session.IsSolo) return;
         var state = fsm.Fsm.GetState(name);
         if (state == null) return;
         var actions = new List<FsmStateAction>();
@@ -174,7 +189,7 @@ internal sealed class DayEnd
             foreach (var name in HiddenByYes) overlay?.Find(name)?.gameObject.SetActive(true);
         }
         if (IsResting) return; // noch einmal gewählt
-        _log.Detail($"Für heute fertig ({fsm.gameObject.name}), schaut dem Mitspieler zu.");
+        _log.Detail($"Für heute fertig ({fsm.gameObject.name}), schaut zu.");
         _aimed = false;
         Set(Stage.Resting);
     }
@@ -256,7 +271,7 @@ internal sealed class DayEnd
     /// <summary>Als Zuschauer zählen die Schritte dessen, dem man zusieht.</summary>
     private void ShowPeerSteps()
     {
-        if (_peerSteps < 0) return;
+        if (_watched < 0 || _steps[_watched] < 0) return;
         if (_stepText == null)
         {
             if (Fsms.Find(StepCounter) is not { } counter) return;
@@ -264,7 +279,7 @@ internal sealed class DayEnd
             if (_stepText == null) return;
             _ownStepText = _stepText.text;
         }
-        var steps = _peerSteps.ToString();
+        var steps = _steps[_watched].ToString();
         if (_stepText.text != steps) _stepText.text = steps;
     }
 
@@ -317,6 +332,7 @@ internal sealed class DayEnd
     public void LateUpdate()
     {
         if (!IsResting || _finishing && _goAt == 0f) return;
+        PickWatched();
         ShowPeerSteps();
         var camera = _players.Local.Camera;
         if (camera == null) return;
@@ -326,12 +342,12 @@ internal sealed class DayEnd
             _cameraPosition = _camera.localPosition;
             _cameraRotation = _camera.localRotation;
         }
-        if (_players.AvatarPosition is { } feet)
+        if (_players.AvatarOf(_watched) is { } feet)
         {
             var eyes = feet + Vector3.up * Eyes;
             if (!_aimed || Vector3.Distance(eyes, _target) > 5f) _target = eyes;
             _target = Vector3.Lerp(_target, eyes, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
-            if (!_aimed) (_yaw, _pitch, _aimed) = (_players.PeerYaw, 12f, true);
+            if (!_aimed) (_yaw, _pitch, _aimed) = (_players.YawOf(_watched), 12f, true);
         }
         if (!_aimed) return;
         Turn();
@@ -343,6 +359,23 @@ internal sealed class DayEnd
                 if (hit.distance - Skin < room && !RemoteAvatar.IsBody(hit.transform) && !hit.transform.IsChildOf(_players.Player)) room = hit.distance - Skin;
         _camera.SetPositionAndRotation(_target + back * Mathf.Max(room, Closest), rotation);
     }
+
+    /// <summary>Wer selbst fertig ist, gibt den Blick an den nächsten weiter. Ein Klick wechselt auch so.</summary>
+    private void PickWatched()
+    {
+        var click = Input.GetMouseButtonDown(0) && !_chat.IsTyping && !IsMapOpen;
+        if (_watched >= 0 && IsAwake(_watched) && !click) return;
+        for (var i = 1; i <= _peers.Length; i++)
+        {
+            var slot = (Math.Max(_watched, 0) + i) % _peers.Length;
+            if (slot == _watched || !IsAwake(slot)) continue;
+            _watched = slot;
+            _aimed = false;
+            return;
+        }
+    }
+
+    private int AwakeCount { get { var count = 0; for (var slot = 0; slot < _peers.Length; slot++) if (IsAwake(slot)) count++; return count; } }
 
     /// <summary>Mit der Maus umsehen. Danach schwenkt der Blick wieder hinter den Mitspieler.</summary>
     private void Turn()
@@ -360,11 +393,11 @@ internal sealed class DayEnd
         }
         if (now - _turnedAt < ReturnAfter) return;
         var smooth = 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime);
-        _yaw = Mathf.LerpAngle(_yaw, _players.PeerYaw, smooth);
+        _yaw = Mathf.LerpAngle(_yaw, _players.YawOf(_watched), smooth);
         _pitch = Mathf.Lerp(_pitch, 12f, smooth);
     }
 
-    /// <summary>Das Spiel blendet Räume aus, die der eigene Spieler nicht sehen kann. Der Zuschauer braucht die beim Mitspieler.</summary>
+    /// <summary>Das Spiel blendet Räume aus, die der eigene Spieler nicht sehen kann. Der Zuschauer braucht die bei dem, dem er zuschaut.</summary>
     private void ShowRooms()
     {
         var herd = GameObject.Find(Herd);
@@ -397,10 +430,10 @@ internal sealed class DayEnd
 
     public void Draw()
     {
-        if (!IsResting || _finishing || _map.IsOpen) return;
+        if (!IsResting || _finishing || _map.IsOpen || _watched < 0) return;
         float unit = Hud.Unit, gap = unit * 1.6f, large = 2.6f, small = 1.8f;
-        var name = Hud.Plain($"Watching {_session.PeerName}");
-        const string note = "The day ends when everyone has called it a day.";
+        var name = Hud.Plain($"Watching {_session.NameOf(_watched)}");
+        var note = "The day ends when everyone has called it a day." + (AwakeCount > 1 ? " Click to watch someone else." : "");
         Vector2 first = Hud.Measure(name, large), second = Hud.Measure(note, small);
         var width = Mathf.Max(first.x, second.x) + gap * 2f;
         var panel = new Rect((Screen.width - width) / 2f, unit * 4f, width, first.y + second.y + gap * 1.5f);
@@ -435,14 +468,16 @@ internal sealed class DayEnd
         if (data[0] != Kind || data.Length != 10 || data[5] > (byte)Stage.Over || !_inEstate || _session.IsSolo) return;
         if (_day.Day == 0 || BitConverter.ToInt32(data, 1) != _day.Day) return;
         var stage = (Stage)data[5];
-        _peerSteps = Math.Max(0, BitConverter.ToInt32(data, 6));
-        if (stage == _peer) return;
-        if (_peer == Stage.Awake && _own == Stage.Awake && !_finishing) _chat.Add($"{_session.PeerName} has called it a day{(stage == Stage.Resting ? " and is watching you" : "")}.", 10f);
-        _peer = stage;
-        _log.Detail($"Tagesende des Mitspielers: {stage}");
+        var slot = _session.Sender;
+        _steps[slot] = Math.Max(0, BitConverter.ToInt32(data, 6));
+        if (stage == _peers[slot]) return;
+        var news = _peers[slot] == Stage.Awake && _own == Stage.Awake && !_finishing;
+        _peers[slot] = stage;
+        if (news) _chat.Add($"{_session.SenderName} has called it a day{(stage != Stage.Resting ? "" : SomeoneAwake ? " and is watching" : " and is watching you")}.", 10f);
+        _log.Detail($"Tagesende von Platz {slot}: {stage}");
     }
 
 #if DEV
-    public void LogState() => _log.Detail($"Tagesende: eigen {_own}, Mitspieler {_peer}, Schluss {_finishing}, Schritte {Steps}, Kamera {_players.Local.Camera?.transform.position.ToString()}, Räume eingeblendet {_shown.Count}, Steuerung {_players.Local.Control?.ActiveStateName}, eingefroren {_players.IsFrozen}");
+    public void LogState() => _log.Detail($"Tagesende: eigen {_own}, Mitspieler {string.Join("/", _peers)}, schaut zu bei {_watched}, Schluss {_finishing}, Schritte {Steps}, Kamera {_players.Local.Camera?.transform.position.ToString()}, Räume eingeblendet {_shown.Count}, Steuerung {_players.Local.Control?.ActiveStateName}, eingefroren {_players.IsFrozen}");
 #endif
 }

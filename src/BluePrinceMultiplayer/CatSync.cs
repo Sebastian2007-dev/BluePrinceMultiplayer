@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace BluePrinceMultiplayer;
 
-/// <summary>Höchstens eine Katze am Tag, bei beiden am selben Ort. Es gilt die, die zuerst erscheint; bei Gleichstand die des Hosts.</summary>
+/// <summary>Höchstens eine Katze am Tag, bei allen am selben Ort. Es gilt die, die zuerst erscheint; bei Gleichstand die des Hosts.</summary>
 internal sealed class CatSync
 {
     private const byte Kind = 69;
@@ -96,7 +96,11 @@ internal sealed class CatSync
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || data.Length != 6 || !_inEstate || _session.IsSolo || _day.Day == 0 || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        if (_decided && !_session.IsRunningAsGuest) return;
+        if (_decided && _session.Sender != 0)
+        {
+            if (!_session.IsRunningAsGuest && data[5] != _tile) Send(); // zwei gleichzeitig: Es gilt, was der Host zuerst wusste
+            return;
+        }
         _decided = true;
         _tile = data[5];
         _next = 0f;

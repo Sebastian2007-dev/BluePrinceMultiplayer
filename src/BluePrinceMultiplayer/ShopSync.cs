@@ -10,7 +10,7 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Läden haben für beide dasselbe Angebot, und was einer kauft, fehlt auch beim anderen. Nur in der Küche isst jeder für sich. Das Angebot würfelt das Spiel
+/// Läden haben für alle dasselbe Angebot, und was einer kauft, fehlt auch bei den anderen. Nur in der Küche isst jeder für sich. Das Angebot würfelt das Spiel
 /// beim Bauen des Raums; es gilt das Ergebnis dessen, dem der Raum gehört. Einmalige Gegenstände laufen über die Liste
 /// der noch nicht verteilten Dinge, nach der alle Läden und Fundstellen des Spiels gehen.
 /// </summary>
@@ -20,7 +20,7 @@ internal sealed class ShopSync
     private const float Interval = 0.3f;
     private const float MenuSettles = 0.6f; // vorher richtet sich das Kaufmenü noch ein
     private const float UndrawnSeconds = 1.5f;
-    private const int MaxNames = 200, MaxText = 200, MaxCount = 1000;
+    private const int MaxNames = 200, MaxText = 200, MaxCount = 1000, MaxPlayers = 32;
     private const string Overlay = "UI OVERLAY CAM";
 
     /// <summary>Nicht einmalige Ware, die zur Neige geht: Zähler im Kaufmenü und Ereignis für die sichtbare Ware im Raum.</summary>
@@ -28,7 +28,9 @@ internal sealed class ShopSync
     {
         public string Variable, RoomEvent;
         public int Base = -1; // Stand am Morgen
-        public int Own, Peer, Shown;
+        public int Shown;
+        public readonly Dictionary<ulong, int> Bought = new(); // je Spieler, siehe SteamSession.KeyOf
+        public int Total { get { var total = 0; foreach (var count in Bought.Values) total += count; return total; } }
     }
 
     private sealed class Shop
@@ -40,7 +42,7 @@ internal sealed class ShopSync
         public readonly HashSet<string> Sold = new();
         public string Offer = ""; // Ergebnis des Würfelns
         public string PeerOffer = "";
-        public bool FromPeer; // Angebot des Mitspielers gilt
+        public bool FromPeer; // das Angebot eines Mitspielers gilt
         public bool Applied;
         public bool Changed;
         public Room Object;
@@ -170,12 +172,13 @@ internal sealed class ShopSync
     {
         foreach (var counter in shop.Counters)
         {
-            var bought = shop.MenuFsm.FsmVariables.GetFsmInt(counter.Variable).Value - counter.Base - counter.Own - counter.Peer;
+            var bought = shop.MenuFsm.FsmVariables.GetFsmInt(counter.Variable).Value - counter.Base - counter.Total;
             if (bought <= 0) continue;
-            counter.Own += bought;
+            var self = _session.KeyOf(_session.OwnSlot);
+            counter.Bought[self] = counter.Bought.GetValueOrDefault(self) + bought;
             counter.Shown += bought; // den eigenen Kauf zeigt das Spiel selbst
             shop.Changed = true;
-            _log.Detail($"Laden {shop.Room}: selbst gekauft, {counter.Variable} {counter.Own}");
+            _log.Detail($"Laden {shop.Room}: selbst gekauft, {counter.Variable} {counter.Total}");
         }
     }
 
@@ -198,7 +201,7 @@ internal sealed class ShopSync
         shop.Recheck = false;
     }
 
-    /// <summary>Ein gerade offener Laden zeigt den Kauf des Mitspielers sofort.</summary>
+    /// <summary>Ein gerade offener Laden zeigt den Kauf eines Mitspielers sofort.</summary>
     private static void Remark(Shop shop)
     {
         shop.Marked = false;
@@ -260,8 +263,8 @@ internal sealed class ShopSync
         if (shop.Goods == null || RoomFsm(shop, shop.Goods) is not { } goods) return;
         foreach (var counter in shop.Counters)
         {
-            if (counter.Shown >= counter.Own + counter.Peer || index == Kitchen && goods.ActiveStateName != "Prestate") continue;
-            while (counter.Shown < counter.Own + counter.Peer)
+            if (counter.Shown >= counter.Total || index == Kitchen && goods.ActiveStateName != "Prestate") continue;
+            while (counter.Shown < counter.Total)
             {
                 counter.Shown++;
                 goods.SendEvent(counter.RoomEvent);
@@ -417,11 +420,18 @@ internal sealed class ShopSync
         writer.Write(ShopKind);
         writer.Write(_day.Day);
         writer.Write((byte)index);
-        writer.Write(shop.Offer);
+        // Was hier für einen fremden Raum gewürfelt wurde, gilt nicht und darf bei einem Dritten nicht ankommen.
+        writer.Write(shop.FromPeer || shop.Object != null && !_rooms.IsPeers(RoomSync.TileAt(shop.Object.transform.position)) ? shop.Offer : "");
         foreach (var counter in shop.Counters)
         {
-            writer.Write(counter.Own);
-            writer.Write(counter.Peer);
+            writer.Write((byte)Math.Min(counter.Bought.Count, MaxPlayers));
+            var left = MaxPlayers;
+            foreach (var (player, count) in counter.Bought)
+            {
+                if (left-- <= 0) break;
+                writer.Write(player);
+                writer.Write(count);
+            }
         }
         Write(writer, shop.Sold);
         _session.SendGameMessage(stream.ToArray());
@@ -493,27 +503,29 @@ internal sealed class ShopSync
         var shop = _shops[index];
         var offer = reader.ReadString();
         if (offer.Length > MaxText) return;
-        var numbers = new (int Own, int Known)[shop.Counters.Length];
-        for (var i = 0; i < numbers.Length; i++)
+        var numbers = new List<(Counter Counter, ulong Player, int Count)>();
+        foreach (var counter in shop.Counters)
         {
-            numbers[i] = (reader.ReadInt32(), reader.ReadInt32());
-            if (numbers[i].Own is < 0 or > MaxCount || numbers[i].Known is < 0 or > MaxCount) return;
+            int players = reader.ReadByte();
+            if (players > MaxPlayers) return;
+            for (; players > 0; players--)
+            {
+                numbers.Add((counter, reader.ReadUInt64(), reader.ReadInt32()));
+                if (numbers[^1].Count is < 0 or > MaxCount) return;
+            }
         }
         var sold = ReadNames(reader);
 
-        shop.PeerOffer = offer;
+        if (offer.Length > 0) shop.PeerOffer = offer;
         if (index == Kitchen) return; // dieselben Gerichte, aber jeder kauft seine eigenen
-        for (var i = 0; i < numbers.Length; i++)
+        UpdateCounters(shop); // ein eigener Kauf von eben ginge sonst verloren
+        foreach (var (counter, player, count) in numbers)
         {
-            var counter = shop.Counters[i];
-            var peer = Math.Max(counter.Peer, numbers[i].Own);
-            var own = Math.Max(counter.Own, numbers[i].Known); // nach einem Neustart: was man vorher selbst gekauft hatte
-            if (peer == counter.Peer && own == counter.Own) continue;
-            counter.Peer = peer;
-            counter.Own = own;
-            shop.MenuFsm.FsmVariables.GetFsmInt(counter.Variable).Value = counter.Base + own + peer;
+            if (count <= counter.Bought.GetValueOrDefault(player)) continue; // der eigene Eintrag kommt nach einem Neustart so zurück
+            counter.Bought[player] = count;
+            shop.MenuFsm.FsmVariables.GetFsmInt(counter.Variable).Value = counter.Base + counter.Total;
             Remark(shop);
-            _log.Detail($"Laden {shop.Room}: Mitspieler hat gekauft, {counter.Variable} zusammen {own + peer}");
+            _log.Detail($"Laden {shop.Room}: Mitspieler hat gekauft, {counter.Variable} zusammen {counter.Total}");
         }
         foreach (var slot in sold)
         {

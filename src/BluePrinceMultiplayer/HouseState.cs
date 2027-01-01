@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -38,7 +39,7 @@ internal sealed class HouseState
     private readonly PlayerSync _players;
     private readonly HashSet<(string Manager, string Message)> _own = new(), _peers = new();
     private readonly List<(PlayMakerFSM Fsm, int Tile)> _vestibules = new();
-    private readonly HashSet<IntPtr> _held = new(); // Vestibüle, deren Türen offen bleiben, weil der Mitspieler darin steht
+    private readonly HashSet<IntPtr> _held = new(); // Vestibüle, deren Türen offen bleiben, weil ein Mitspieler darin steht
     private readonly List<(Kennel_DogSwapper Swapper, int Tile)> _kennels = new();
     private bool _inEstate;
     private float _next;
@@ -97,7 +98,7 @@ internal sealed class HouseState
 
     private const string InnerWalls = "_GAMEPLAY/SubWalls", LeverPick = "EAST OR WEST";
 
-    /// <summary>In der Great Hall wird gewürfelt, auf welcher Seite der Hebel für die Antechamber steht. Beide nehmen dieselbe.</summary>
+    /// <summary>In der Great Hall wird gewürfelt, auf welcher Seite der Hebel für die Antechamber steht. Alle nehmen dieselbe.</summary>
     private void PickLever(Transform walls, int tile)
     {
         foreach (var fsm in walls.GetComponents<PlayMakerFSM>())
@@ -130,7 +131,7 @@ internal sealed class HouseState
 
     // ---- Zwinger
 
-    /// <summary>Welche Hunde wo sind, würfelt das Spiel immer wieder neu, solange niemand hinsieht. Zu zweit steht es für den Tag fest.</summary>
+    /// <summary>Welche Hunde wo sind, würfelt das Spiel immer wieder neu, solange niemand hinsieht. Zusammen steht es für den Tag fest.</summary>
     private void UpdateDogs(Kennel_DogSwapper swapper, int tile)
     {
         var shared = _session.IsLinked && !_session.IsSolo;
@@ -220,7 +221,7 @@ internal sealed class HouseState
     private void UpdateVestibule(PlayMakerFSM fsm, int tile)
     {
         if (string.IsNullOrEmpty(fsm.ActiveStateName)) return;
-        var occupied = _players.PeerPose is { } peer && !_session.IsSolo && RoomSync.TileAt(peer.Position) == tile;
+        var occupied = !_session.IsSolo && _players.Poses.Any(peer => RoomSync.TileAt(peer.Pose.Position) == tile);
         if (occupied == _held.Contains(fsm.Pointer) || fsm.ActiveStateName is not (VestibuleIdle or VestibuleClose)) return;
         if (!Fsms.Redirect(fsm, VestibuleIdle, "enter", occupied ? VestibuleClose : VestibuleRoll)) return;
         foreach (var action in fsm.Fsm.GetState(VestibuleClose).Actions)
@@ -292,8 +293,8 @@ internal sealed class HouseState
 
     private void SendAll()
     {
-        foreach (var (manager, message) in _own) Send(Part.Star, manager, message);
-        if (_ownPick.Length > 0) Send(Part.Studio, _ownPick, "");
+        foreach (var (manager, message) in _own.Union(_peers)) Send(Part.Star, manager, message); // auch von jemandem, der nicht mehr da ist
+        if ((_ownPick.Length > 0 ? _ownPick : _peerPick) is { Length: > 0 } pick) Send(Part.Studio, pick, "");
     }
 
     private void Send(Part part, string first, string second)
@@ -319,7 +320,7 @@ internal sealed class HouseState
             if (first.Length is 0 or > MaxText || second.Length > MaxText) return;
             if (part == Part.Star)
             {
-                if (_peers.Add((first, second))) _log.Detail($"Sternbild vom Mitspieler benutzt: {first}, {second}");
+                if (!_own.Contains((first, second)) && _peers.Add((first, second))) _log.Detail($"Sternbild vom Mitspieler benutzt: {first}, {second}");
             }
             else if (part == Part.Studio && _peerPick.Length == 0 && _ownPick.Length == 0) _peerPick = first;
         }

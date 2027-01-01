@@ -26,7 +26,8 @@ internal sealed class InventoryShare
     private readonly HashSet<string> _known = new();
     private readonly HashSet<string> _used = new(); // heute verbraucht: kommt nach einer Unterbrechung nicht vom anderen zurück
     private readonly Dictionary<string, float> _missing = new();
-    private readonly List<byte[]> _waiting = new();
+    private readonly List<(string From, byte[] Data)> _waiting = new();
+    private string _usedBy = "";
     private bool _inEstate, _active, _sendAll;
     private float _next;
 
@@ -35,7 +36,7 @@ internal sealed class InventoryShare
     private PlayMakerFSM _bench; // wird gerade geschlossen
     private float _nextCancel, _cancelUntil, _noticeUntil;
 
-    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} used some of these items. The workbench was closed." : "";
+    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_usedBy} used some of these items. The workbench was closed." : "";
 
     /// <summary>
     /// Die Werkbank liest das Inventar nur beim Öffnen. Hat der andere inzwischen etwas davon verbraucht, ließe es sich hier noch
@@ -119,7 +120,7 @@ internal sealed class InventoryShare
         if (_waiting.Count == 0) return;
         var messages = _waiting.ToArray();
         _waiting.Clear();
-        foreach (var message in messages) Apply(message);
+        foreach (var (from, data) in messages) Apply(from, data);
     }
 
     private void Send(ICollection<string> added, ICollection<string> lost, bool full)
@@ -142,10 +143,10 @@ internal sealed class InventoryShare
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || !_inEstate || _session.IsSolo || data.Length < 8 || _day.Day == 0 || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        if (_waiting.Count < MaxItems) _waiting.Add(data);
+        if (_waiting.Count < MaxItems) _waiting.Add((_session.SenderName, data));
     }
 
-    private void Apply(byte[] data)
+    private void Apply(string from, byte[] data)
     {
         var full = data[5] != 0;
         var lists = new[] { new List<string>(), new List<string>() };
@@ -191,6 +192,7 @@ internal sealed class InventoryShare
             _bench = bench;
             _nextCancel = 0f;
             _cancelUntil = Time.realtimeSinceStartup + CancelInterval * 8f;
+            _usedBy = from;
             _noticeUntil = Time.realtimeSinceStartup + NoticeSeconds;
         }
     }

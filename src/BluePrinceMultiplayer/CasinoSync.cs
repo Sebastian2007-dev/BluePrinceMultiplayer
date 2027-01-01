@@ -12,8 +12,8 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Spielautomaten und Roulette im Casino. An jedem Gerät spielt immer nur einer; der andere sieht Hebel, Walzen und Rad
-/// laufen. Gerechnet und ausgezahlt wird nur bei dem, der spielt. Die Drehungen am Roulette zählen für beide zusammen.
+/// Spielautomaten und Roulette im Casino. An jedem Gerät spielt immer nur einer; die anderen sehen Hebel, Walzen und Rad
+/// laufen. Gerechnet und ausgezahlt wird nur bei dem, der spielt. Die Drehungen am Roulette zählen für alle zusammen.
 /// </summary>
 internal sealed class CasinoSync
 {
@@ -31,7 +31,8 @@ internal sealed class CasinoSync
         public SlotMachineWheel[] Reels = Array.Empty<SlotMachineWheel>(); // die Liste des Automaten füllt sich erst beim Spielen
         public Transform Turning; // Hebel oder Rad
         public string[] Free; // Zustände, in denen niemand spielt
-        public bool Mine, Peers;
+        public bool Mine;
+        public int Holder = -1; // Platz des Mitspielers, der hier spielt
         public float Sent;
         public Quaternion? Target;
         public readonly List<(FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> Blocked = new();
@@ -42,7 +43,8 @@ internal sealed class CasinoSync
     private readonly SteamSession _session;
     private readonly DaySync _day;
     private readonly List<Table> _tables = new();
-    private readonly List<byte[]> _waiting = new();
+    private readonly List<(int From, byte[] Data)> _waiting = new();
+    private string _busy = ""; // wer an dem Gerät spielt, das man zuletzt angeklickt hat
     private bool _inEstate;
     private float _next, _noticeUntil;
     private int _spins;
@@ -52,10 +54,14 @@ internal sealed class CasinoSync
         _session = session;
         _day = day;
         _log = log;
-        _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => { foreach (var table in _tables) Free(table); };
+        _session.GameMessageReceived += data => OnMessage(_session.Sender, data);
+        _session.Left += player => { foreach (var table in _tables) if (table.Holder == player.Slot) Free(table); };
         rooms.RoomBuilt += (room, _) => Collect(room.transform);
-        rooms.PeerEntered += () => { if (_tables.Count > 0 && !_session.IsRunningAsGuest) Send(Part.Spins, 0, writer => writer.Write(_spins)); };
+        rooms.PeerEntered += () =>
+        {
+            if (_tables.Count > 0 && !_session.IsRunningAsGuest) Send(Part.Spins, 0, writer => writer.Write(_spins));
+            for (var i = 0; i < _tables.Count; i++) if (_tables[i].Mine) Send(Part.Use, i, writer => writer.Write(true));
+        };
     }
 
     public void SceneLoaded(bool inEstate)
@@ -66,7 +72,7 @@ internal sealed class CasinoSync
         _noticeUntil = 0f;
     }
 
-    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} is playing here right now." : "";
+    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_busy} is playing here right now." : "";
 
     private void Collect(Transform room)
     {
@@ -92,13 +98,13 @@ internal sealed class CasinoSync
         {
             var messages = _waiting.ToArray();
             _waiting.Clear();
-            foreach (var message in messages) OnMessage(message);
+            foreach (var (from, data) in messages) OnMessage(from, data);
         }
         var clicked = Input.GetMouseButtonDown(0);
         foreach (var table in _tables)
         {
             if (table.Fsm == null) return;
-            if (clicked && table.Blocked.Any(entry => entry.State.Name == table.Fsm.ActiveStateName && entry.State.Name == "State 4")) _noticeUntil = Time.realtimeSinceStartup + NoticeSeconds;
+            if (clicked && table.Blocked.Any(entry => entry.State.Name == table.Fsm.ActiveStateName && entry.State.Name == "State 4")) (_busy, _noticeUntil) = (_session.NameOf(table.Holder), Time.realtimeSinceStartup + NoticeSeconds);
             if (table.Target is { } target && table.Turning != null && !table.Mine) table.Turning.localRotation = Quaternion.Slerp(table.Turning.localRotation, target, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         }
         var now = Time.realtimeSinceStartup;
@@ -153,7 +159,7 @@ internal sealed class CasinoSync
         }
     }
 
-    // ---- Beim anderen
+    // ---- Bei den anderen
 
     private static void Block(Table table)
     {
@@ -170,7 +176,7 @@ internal sealed class CasinoSync
     {
         foreach (var (state, transitions) in table.Blocked) state.Transitions = transitions;
         table.Blocked.Clear();
-        table.Peers = false;
+        table.Holder = -1;
         for (var i = 0; i < table.Wheels.Count; i++)
             if (table.Reels[i] is { IsSpinning: true } wheel && !table.Mine) wheel.StopSpinning();
     }
@@ -210,10 +216,10 @@ internal sealed class CasinoSync
         _session.SendGameMessage(stream.ToArray());
     }
 
-    private void OnMessage(byte[] data)
+    private void OnMessage(int from, byte[] data)
     {
         if (data[0] != Kind || data.Length < 8 || !_inEstate || _session.IsSolo || _day.Day == 0 || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        if (_tables.Count == 0) { if (_waiting.Count < 200) _waiting.Add(data); return; } // das Casino wird hier erst noch gebaut
+        if (_tables.Count == 0) { if (_waiting.Count < 200) _waiting.Add((from, data)); return; } // das Casino wird hier erst noch gebaut
         var index = data[6];
         if (index >= _tables.Count) return;
         var table = _tables[index];
@@ -221,18 +227,19 @@ internal sealed class CasinoSync
         switch ((Part)data[5])
         {
             case Part.Use:
-                if (data[7] != 0 && !(table.Mine && !_session.IsRunningAsGuest))
+                // Zwei zugleich: Das Gerät gehört dem mit dem niedrigeren Platz.
+                if (data[7] == 0) { if (table.Holder == from) Free(table); }
+                else if (!(table.Mine && _session.OwnSlot < from) && !(table.Holder >= 0 && table.Holder < from))
                 {
-                    table.Peers = true;
+                    table.Holder = from;
                     Block(table);
                 }
-                else Free(table);
                 break;
-            case Part.Turn when data.Length == 23 && !table.Mine:
+            case Part.Turn when data.Length == 23 && !table.Mine && table.Holder == from:
                 var turn = new Quaternion(BitConverter.ToSingle(data, 7), BitConverter.ToSingle(data, 11), BitConverter.ToSingle(data, 15), BitConverter.ToSingle(data, 19));
                 if (float.IsFinite(turn.x + turn.y + turn.z + turn.w) && Mathf.Abs(Quaternion.Dot(turn, turn) - 1f) < 0.01f) table.Target = turn;
                 break;
-            case Part.Wheel when data.Length == 10 && table.Brain != null && !table.Mine && data[7] < table.Wheels.Count && data[9] <= (byte)SlotMachineSymbol.KEY:
+            case Part.Wheel when data.Length == 10 && table.Brain != null && !table.Mine && table.Holder == from && data[7] < table.Wheels.Count && data[9] <= (byte)SlotMachineSymbol.KEY:
                 ShowWheel(table, data[7], data[8] != 0, (SlotMachineSymbol)data[9]);
                 break;
             case Part.Spins when data.Length == 11 && index == 0:
@@ -251,7 +258,7 @@ internal sealed class CasinoSync
     public void LogState()
     {
         foreach (var table in _tables)
-            _log.Detail($"Casino {table.Fsm?.name}: '{table.Fsm?.ActiveStateName}', selbst {table.Mine}, Mitspieler {table.Peers}, gesperrt {table.Blocked.Count}, Walzen {string.Join(" ", table.Wheels)} hier {string.Join(" ", table.Reels.Select(reel => reel.IsSpinning + "/" + reel._targetMeshFilter?.sharedMesh?.name))}, Drehung {table.Turning?.localEulerAngles.ToString("0")}");
+            _log.Detail($"Casino {table.Fsm?.name}: '{table.Fsm?.ActiveStateName}', selbst {table.Mine}, Mitspieler {table.Holder}, gesperrt {table.Blocked.Count}, Walzen {string.Join(" ", table.Wheels)} hier {string.Join(" ", table.Reels.Select(reel => reel.IsSpinning + "/" + reel._targetMeshFilter?.sharedMesh?.name))}, Drehung {table.Turning?.localEulerAngles.ToString("0")}");
         _log.Detail($"Casino: Drehungen {_spins}, Hinweis '{Notice}'");
     }
 #endif

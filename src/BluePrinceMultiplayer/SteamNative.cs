@@ -14,7 +14,6 @@ internal static class SteamNative
     private const CallingConvention Cdecl = CallingConvention.Cdecl;
 
     public const int SendUnreliableNoNagle = 1;
-    public const int SendUnreliableNoDelay = 5; // fällt weg, wenn es nicht gleich hinauskann
     public const int SendReliableNoNagle = 9;
     private const int InfoFlagRelayed = 16;
 
@@ -52,6 +51,8 @@ internal static class SteamNative
         [FieldOffset(4)] public int Ping;
         [FieldOffset(8)] public float QualityLocal;
         [FieldOffset(12)] public float QualityRemote;
+        [FieldOffset(40)] public int PendingReliable;
+        [FieldOffset(44)] public int UnackedReliable;
     }
 
     public static IntPtr Sockets => NotNull(GetSockets());
@@ -113,11 +114,28 @@ internal static class SteamNative
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool CloseListenSocket(IntPtr self, uint socket);
 
-    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_SendMessageToConnection", CallingConvention = Cdecl)]
-    public static extern EResult SendMessageToConnection(IntPtr self, uint connection, byte[] data, uint size, int flags, IntPtr messageNumber);
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_CreatePollGroup", CallingConvention = Cdecl)]
+    public static extern uint CreatePollGroup(IntPtr self);
 
-    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_ReceiveMessagesOnConnection", CallingConvention = Cdecl)]
-    public static extern int ReceiveMessagesOnConnection(IntPtr self, uint connection, [Out] IntPtr[] messages, int max);
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_DestroyPollGroup", CallingConvention = Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool DestroyPollGroup(IntPtr self, uint group);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_SetConnectionPollGroup", CallingConvention = Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SetConnectionPollGroup(IntPtr self, uint connection, uint group);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_ReceiveMessagesOnPollGroup", CallingConvention = Cdecl)]
+    public static extern int ReceiveMessagesOnPollGroup(IntPtr self, uint group, [Out] IntPtr[] messages, int max);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_ConfigureConnectionLanes", CallingConvention = Cdecl)]
+    public static extern EResult ConfigureConnectionLanes(IntPtr self, uint connection, int count, int[] priorities, ushort[] weights);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingUtils_AllocateMessage", CallingConvention = Cdecl)]
+    public static extern IntPtr AllocateMessage(IntPtr self, int size);
+
+    [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_SendMessages", CallingConvention = Cdecl)]
+    public static extern void SendMessages(IntPtr self, int count, IntPtr[] messages, [Out] long[] results);
 
     [DllImport(Dll, EntryPoint = "SteamAPI_ISteamNetworkingSockets_GetConnectionInfo", CallingConvention = Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

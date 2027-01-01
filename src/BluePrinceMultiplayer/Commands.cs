@@ -10,13 +10,13 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Befehle im Chat, zum Testen. Ausgeführt werden sie beim Host; betrifft einer den Gast, bekommt der nur die Wirkung.
-/// Der Gast darf selbst keine geben, außer der Host erlaubt es ihm für diese Sitzung.
+/// Befehle im Chat, zum Testen. Ausgeführt werden sie beim Host; betrifft einer einen Gast, bekommt der nur die Wirkung.
+/// Gäste dürfen selbst keine geben, außer der Host erlaubt es ihnen für diese Sitzung.
 /// </summary>
 internal sealed class Commands
 {
     private const byte Kind = 79;
-    private enum Part : byte { Request = 1, Effect = 2, Reply = 3, Allowed = 4, Flying = 5 }
+    private enum Part : byte { Request = 1, Effect = 2, Reply = 3, Allowed = 4, Flying = 5, Done = 6 }
 
     private const int MaxText = 600, MaxListed = 40, MaxAmount = 9999;
     private const float ReplySeconds = 14f, CountTimeout = 8f, MapLimit = 2000f;
@@ -24,11 +24,11 @@ internal sealed class Commands
     private static readonly (string Name, string Use, string Text)[] All =
     {
         ("help", "/help", "Shows all commands."),
-        ("wave", "/wave", "Waves to the other player. Also on key 6."),
+        ("wave", "/wave", "Waves to the others. Also on key 6."),
         ("point", "/point", "Points at what you are looking at. Also on key 7."),
         ("yes", "/yes", "Thumbs up. Also on key 8."),
-        ("come", "/come", "Beckons the other player over. Also on key 9."),
-        ("voice", "/voice <off | listen | push | open | 0-200>", "Voice chat: off, only listen, push to talk, open microphone, or how loud the other is."),
+        ("come", "/come", "Beckons the others over. Also on key 9."),
+        ("voice", "/voice <off | listen | push | open | 0-200>", "Voice chat: off, only listen, push to talk, open microphone, or how loud the others are."),
         ("freecam", "/freecam [player]", "Fly through walls, on or off. Space up, Ctrl down, Shift faster."),
         ("tp", "/tp [player] <player | room | x y z>", "Teleports to a player, a room or a position."),
         ("give", "/give <player> <item> [amount]", "Gives an item, or keys, gems, gold, steps, dice."),
@@ -38,7 +38,7 @@ internal sealed class Commands
         ("rooms", "/rooms [text]", "Lists the names of rooms."),
         ("pos", "/pos", "Shows where you are."),
         ("unstuck", "/unstuck [player]", "Frees a player who can no longer move."),
-        ("op", "/op <player>", "Allows the other player to use commands."),
+        ("op", "/op <player>", "Allows a player to use commands."),
         ("deop", "/deop <player>", "Takes that permission back."),
     };
 
@@ -64,7 +64,7 @@ internal sealed class Commands
     private readonly Action _unstick;
     private readonly List<(int Counter, int Change, float Until)> _counting = new();
     private bool _inEstate, _toldFlying;
-    private bool _peerAllowed; // Host: der Gast darf Befehle geben
+    private readonly bool[] _may = new bool[Net.Router.Slots]; // Host: wer Befehle geben darf
     private bool _allowed; // Gast: der Host hat es erlaubt
 
     public Commands(SteamSession session, RoomSync rooms, DaySync day, LobbySync lobby, PlayerSync players, DayEnd dayEnd, Chat chat, FreeCam freeCam, Action unstick, MelonLogger.Instance log)
@@ -80,7 +80,11 @@ internal sealed class Commands
         _unstick = unstick;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _peerAllowed = _allowed = _toldFlying = _players.PeerFlies = false;
+        _session.Joined += slot =>
+        {
+            _may[slot] = _toldFlying = false;
+            if (slot == 0) _allowed = false;
+        };
         _chat.Command = Enter;
         _freeCam.NoGround = () => Say("There is no ground there. You are back where you were.");
         _chat.Suggest = Suggest;
@@ -100,12 +104,12 @@ internal sealed class Commands
 
     public void Update()
     {
-        // Der andere soll sehen, dass die Figur schwebt und nicht in der Luft läuft.
-        var flies = _freeCam.IsOn && _day.PeerIsPlaying;
+        // Die anderen sollen sehen, dass die Figur schwebt und nicht in der Luft läuft.
+        var flies = _freeCam.IsOn && _day.AnyPlaying;
         if (flies != _toldFlying)
         {
             _toldFlying = flies;
-            Send(Part.Flying, flies ? "1" : "0");
+            Send(null, Part.Flying, flies ? "1" : "0");
         }
         for (var i = 0; i < _counting.Count; i++)
         {
@@ -125,7 +129,7 @@ internal sealed class Commands
     {
         line = line.TrimStart('/').Trim();
         var (name, rest) = Split(line);
-        // Was nur etwas anzeigt, darf jeder und braucht den anderen nicht.
+        // Was nur etwas anzeigt, darf jeder und braucht die anderen nicht.
         switch (name.ToLowerInvariant())
         {
             case "help" or "?" or "": Help(); return;
@@ -138,8 +142,8 @@ internal sealed class Commands
             case "voice": Say(Voice?.Invoke(rest) ?? "Not available right now."); return;
             case "come": Gesture?.Invoke(Motions.Act.Beckon); return;
         }
-        if (!IsGuest) Execute(line, false);
-        else if (_allowed) Send(Part.Request, line);
+        if (!IsGuest) Execute(line, 0);
+        else if (_allowed) Send(0, Part.Request, line);
         else Say($"Only the host can use commands. The host can allow you with /op {_lobby.OwnName}.");
     }
 
@@ -167,70 +171,77 @@ internal sealed class Commands
 
     // ---- Ausführen, nur beim Host
 
-    private void Execute(string line, bool byGuest)
+    /// <param name="by">Platz dessen, der den Befehl gab. 0 ist der Host selbst.</param>
+    private void Execute(string line, int by)
     {
         string answer;
-        try { answer = Run(line, byGuest); }
+        try { answer = Run(line, by); }
         catch (Exception e)
         {
             _log.Fault($"Befehl \"{line}\": {e}");
             answer = "That did not work.";
         }
-        _log.Detail($"Befehl{(byGuest ? " des Gasts" : "")}: /{line} -> {(string.IsNullOrEmpty(answer) ? "an den Gast" : answer)}");
+        _log.Detail($"Befehl von Platz {by}: /{line} -> {(string.IsNullOrEmpty(answer) ? "weitergegeben" : answer)}");
         if (string.IsNullOrEmpty(answer)) return;
-        if (byGuest) Send(Part.Reply, answer);
-        else Say(answer);
+        Answer(by, answer);
+    }
+
+    private void Answer(int by, string text)
+    {
+        if (by == 0) Say(text);
+        else if (_session.Find(by) != null) Send(by, Part.Reply, text);
     }
 
     /// <summary>Liefert die Antwort an den, der den Befehl gab. Leer, wenn sie noch kommt.</summary>
-    private string Run(string line, bool byGuest)
+    private string Run(string line, int by)
     {
         var (name, rest) = Split(line);
         name = name.ToLowerInvariant();
         if (!Array.Exists(All, command => command.Name == name)) return $"There is no command /{name}. Type /help.";
         if (name is "op" or "deop")
         {
-            if (byGuest) return "Only the host can do that.";
+            if (by != 0) return "Only the host can do that.";
             if (!_session.IsLinked) return "Nobody is connected.";
-            if (rest.Length > 0 && (!TakePlayer(ref rest, false, out var opGuest) || rest.Length > 0 || !opGuest)) return $"Use /{name} {_session.PeerName}.";
-            _peerAllowed = name == "op";
-            Send(Part.Allowed, _peerAllowed ? "1" : "0");
-            return $"{_session.PeerName} {(_peerAllowed ? "can now use commands" : "can no longer use commands")}.";
+            var chosen = _session.Others[0].Slot; // ohne Namen klar, wenn nur einer da ist
+            if (rest.Length == 0 ? _session.Others.Count > 1 : !TakePlayer(ref rest, 0, out chosen) || rest.Length > 0 || chosen == 0) return $"Use /{name} with the name of a player: {_session.Names}.";
+            _may[chosen] = name == "op";
+            Send(chosen, Part.Allowed, _may[chosen] ? "1" : "0");
+            return $"{NameOf(chosen)} {(_may[chosen] ? "can now use commands" : "can no longer use commands")}.";
         }
         if (!_inEstate || !RoomBuilder.IsDayRunning) return "Not possible right now, no day is running.";
         var use = "Use " + Array.Find(All, command => command.Name == name).Use + ".";
         switch (name)
         {
             case "freecam" or "unstuck":
-                var target = byGuest;
-                if (rest.Length > 0 && (!TakePlayer(ref rest, byGuest, out target) || rest.Length > 0)) return use;
-                return Do(target, byGuest, name);
-            case "tp": return Teleport(rest, byGuest) ?? use;
-            case "give" or "take": return Give(rest, byGuest, name == "give") ?? use;
-            case "room": return rest.Length == 0 ? use : BuildRoom(rest, byGuest);
+                var target = by;
+                if (rest.Length > 0 && (!TakePlayer(ref rest, by, out target) || rest.Length > 0)) return use;
+                return Do(target, by, name);
+            case "tp": return Teleport(rest, by) ?? use;
+            case "give" or "take": return Give(rest, by, name == "give") ?? use;
+            case "room": return rest.Length == 0 ? use : BuildRoom(rest, by);
             default: return use;
         }
     }
 
-    private string Teleport(string rest, bool byGuest)
+    private string Teleport(string rest, int by)
     {
         if (rest.Length == 0) return null;
         var whole = rest;
-        var who = byGuest;
+        var who = by;
         // "/tp Anna" meint sich selbst, "/tp Anna Ben" Anna.
-        if (TakePlayer(ref rest, byGuest, out var first))
+        if (TakePlayer(ref rest, by, out var first))
         {
             if (rest.Length > 0) who = first;
             else rest = whole;
         }
         string answer;
-        if (TryPosition(rest, out var place)) return Do(who, byGuest, Text("tp", place, null));
+        if (TryPosition(rest, out var place)) return Do(who, by, Text("tp", place, null));
         var single = rest;
-        if (TakePlayer(ref single, byGuest, out var other) && single.Length == 0)
+        if (TakePlayer(ref single, by, out var other) && single.Length == 0)
         {
             if (other == who) return "That is the same player.";
             if (!Position(other, out var feet, out var yaw)) return $"{NameOf(other)} is not in the house right now.";
-            return Do(who, byGuest, Text("tp", feet, yaw));
+            return Do(who, by, Text("tp", feet, yaw));
         }
         var built = new List<Room>();
         var list = GridManager.Instance?.InstantiatedRoomList;
@@ -239,7 +250,7 @@ internal sealed class Commands
         var names = built.ConvertAll(room => CleanName(room.name)).Distinct().ToList();
         if (Match(rest, names, out answer) is not { } wanted) return answer.StartsWith("Several") ? answer : $"There is no player and no built room called \"{rest}\".";
         var goal = built.Find(room => CleanName(room.name) == wanted).transform.position;
-        return Do(who, byGuest, Text("room", new Vector3(goal.x, 0f, goal.z), null));
+        return Do(who, by, Text("room", new Vector3(goal.x, 0f, goal.z), null));
     }
 
     private static string Text(string effect, Vector3 place, float? yaw) =>
@@ -257,26 +268,26 @@ internal sealed class Commands
     private static bool TryNumber(string text, out float number) =>
         float.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && float.IsFinite(number) && Math.Abs(number) < MapLimit;
 
-    private bool Position(bool guest, out Vector3 feet, out float yaw)
+    private bool Position(int slot, out Vector3 feet, out float yaw)
     {
         feet = default;
         yaw = 0f;
-        if (!guest)
+        if (slot == 0)
         {
             if (_players.Player == null) return false;
             feet = _players.OwnPosition;
             yaw = _players.Local.Yaw;
             return true;
         }
-        if (_players.PeerPose is not { } pose) return false;
+        if (_players.PoseOf(slot) is not { } pose) return false;
         feet = pose.Position;
         yaw = pose.Yaw;
         return true;
     }
 
-    private string Give(string rest, bool byGuest, bool give)
+    private string Give(string rest, int by, bool give)
     {
-        if (!TakePlayer(ref rest, byGuest, out var who) || rest.Length == 0) return null;
+        if (!TakePlayer(ref rest, by, out var who) || rest.Length == 0) return null;
         var amount = 1;
         var space = rest.LastIndexOf(' ');
         var item = rest;
@@ -288,16 +299,16 @@ internal sealed class Commands
             (item, amount) = (rest[..space].Trim(), number);
         }
         var counter = Array.FindIndex(Counters, entry => Plain(entry.Name) == Plain(item) || Plain(entry.Name).TrimEnd('S') == Plain(item));
-        if (counter >= 0) return Do(who, byGuest, $"count|{counter}|{(give ? amount : -amount)}");
+        if (counter >= 0) return Do(who, by, $"count|{counter}|{(give ? amount : -amount)}");
         if (Match(item, names, out var answer) is not { } found) return answer;
-        return Do(who, byGuest, (give ? "give|" : "take|") + found);
+        return Do(who, by, (give ? "give|" : "take|") + found);
     }
 
     // ---- Räume
 
     private static readonly (int X, int Y, float Yaw)[] Ways = { (0, 1, 0f), (1, 0, 90f), (0, -1, 180f), (-1, 0, 270f) };
 
-    private string BuildRoom(string text, bool byGuest)
+    private string BuildRoom(string text, int by)
     {
         int? rotation = null;
         var space = text.LastIndexOf(' ');
@@ -312,12 +323,12 @@ internal sealed class Commands
         if (!RoomBuilder.IsReady || _rooms.PlacesPeersRoom) return "A room is being drafted right now. Try again in a moment.";
         if (OuterRooms.Contains(room))
         {
-            if (_rooms.PeerDraftsOuter) return "The outer room is being drafted right now.";
+            if (_rooms.OuterDrafter >= 0) return "The outer room is being drafted right now.";
             var problem = RoomBuilder.BuildOuter(RoomBuilder.TitleOf(room) ?? room, room);
             return problem == null ? $"{room} is now the outer room." : $"Not possible: {problem}.";
         }
         if ((_rooms.IsBuilt(room) || BuiltNames().Contains(room)) && _rooms.IsUnique(room)) return $"{room} is already in the house.";
-        if (!Position(byGuest, out var feet, out var yaw) || TileAt(feet) is not (> 0 and var tile)) return "Stand in a room of the house.";
+        if (!Position(by, out var feet, out var yaw) || TileAt(feet) is not (> 0 and var tile)) return "Stand in a room of the house.";
         int column = (tile - 1) % RoomPlacement.Columns, rank = (tile - 1) / RoomPlacement.Columns;
         var here = RoomAt(tile);
         var free = Ways.Where(way => column + way.X is >= 0 and < RoomPlacement.Columns && rank + way.Y is >= 0 and < RoomPlacement.Ranks
@@ -327,7 +338,7 @@ internal sealed class Commands
         if (free.Count == 0) return "There is no free place next to this room.";
         var (x, y, direction) = free[0];
         var goal = (rank + y) * RoomPlacement.Columns + column + x + 1;
-        if (_rooms.PeerDraftTile == goal) return "The other player is drafting there right now.";
+        if (_session.Others.FirstOrDefault(player => _rooms.DraftTileOf(player.Slot) == goal) is { } drafter) return $"{drafter.Name} is drafting there right now.";
         // So drehen, dass eine Tür zu diesem Raum zeigt.
         if (rotation == null)
         {
@@ -354,18 +365,18 @@ internal sealed class Commands
 
     // ---- Wirkung, bei dem, den sie betrifft
 
-    /// <summary>Führt es hier aus oder schickt es dem Gast. Die Antwort geht an den, der den Befehl gab.</summary>
-    private string Do(bool guest, bool byGuest, string effect)
+    /// <summary>Führt es hier aus oder schickt es dem, den es betrifft. Die Antwort geht an den, der den Befehl gab.</summary>
+    private string Do(int who, int by, string effect)
     {
-        if (guest)
+        if (who != 0)
         {
-            if (!_session.IsLinked || !_day.PeerIsPlaying) return $"{NameOf(true)} is not in the house right now.";
-            Send(Part.Effect, effect);
-            return ""; // die Antwort kommt vom Gast
+            if (!_day.IsPlaying(who)) return $"{NameOf(who)} is not in the house right now.";
+            Send(who, Part.Effect, $"{by}|{effect}");
+            return ""; // die Antwort kommt von dort
         }
         var done = Apply(effect);
-        if (byGuest) Say($"{_session.PeerName}: {done}");
-        return byGuest ? $"{_lobby.OwnName}: {done}" : done;
+        if (by != 0) Say($"{NameOf(by)}: {done}");
+        return by != 0 ? $"{_lobby.OwnName}: {done}" : done;
     }
 
     private string Apply(string effect)
@@ -459,29 +470,28 @@ internal sealed class Commands
         return null;
     }
 
-    private string HostName => IsGuest ? _session.PeerName : _lobby.OwnName;
-    private string GuestName => IsGuest ? _lobby.OwnName : _session.IsLinked ? _session.PeerName : null;
-    private string NameOf(bool guest) => (guest ? GuestName : HostName) ?? "The other player";
+    private string NameOf(int slot) => slot == _session.OwnSlot ? _lobby.OwnName : _session.NameOf(slot);
+    private List<string> PlayerNames() => _session.Others.Select(player => player.Slot).Append(_session.OwnSlot).OrderBy(slot => slot).Select(NameOf).ToList();
 
     /// <summary>Nimmt einen Spielernamen vom Anfang weg. Namen dürfen Leerzeichen enthalten; der Anfang des Namens oder "me" genügt.</summary>
-    private bool TakePlayer(ref string rest, bool byGuest, out bool guest)
+    private bool TakePlayer(ref string rest, int by, out int slot)
     {
-        guest = byGuest;
+        slot = by;
         var (first, after) = Split(rest);
         if (first.Equals("me", StringComparison.OrdinalIgnoreCase)) { rest = after; return true; }
         // Heißt einer wie der Anfang des anderen, gilt der längere Name.
-        var players = new List<(string Name, bool Guest)> { (HostName, false) };
-        if (GuestName != null) players.Add((GuestName, true));
-        foreach (var (name, isGuest) in players.OrderByDescending(player => player.Name.Length))
+        var players = new List<(string Name, int Slot)> { (_lobby.OwnName, _session.OwnSlot) };
+        foreach (var player in _session.Others) players.Add((player.Name, player.Slot));
+        foreach (var (name, number) in players.OrderByDescending(player => player.Name.Length))
         {
             if (name.Length == 0 || !rest.StartsWith(name, StringComparison.OrdinalIgnoreCase) || rest.Length > name.Length && rest[name.Length] != ' ') continue;
-            guest = isGuest;
+            slot = number;
             rest = rest[name.Length..].Trim();
             return true;
         }
         var begin = players.FindAll(player => first.Length >= 2 && player.Name.StartsWith(first, StringComparison.OrdinalIgnoreCase));
         if (begin.Count != 1) return false;
-        guest = begin[0].Guest;
+        slot = begin[0].Slot;
         rest = after;
         return true;
     }
@@ -513,8 +523,7 @@ internal sealed class Commands
         var name = text[..space].ToLowerInvariant();
         var rest = text[(space + 1)..].TrimStart();
         var before = $"/{name} ";
-        var players = new List<string> { HostName };
-        if (GuestName is { } guest) players.Add(guest);
+        var players = PlayerNames();
         void Offer(IEnumerable<string> names, string typed)
         {
             var wanted = Plain(typed);
@@ -553,7 +562,8 @@ internal sealed class Commands
 
     // ---- Übertragung
 
-    private void Send(Part part, string text)
+    /// <param name="to">Platz, oder alle.</param>
+    private void Send(int? to, Part part, string text)
     {
         if (!_session.IsLinked) return;
         var bytes = Encoding.UTF8.GetBytes(text);
@@ -561,22 +571,23 @@ internal sealed class Commands
         message[0] = Kind;
         message[1] = (byte)part;
         bytes.CopyTo(message, 2);
-        _session.SendGameMessage(message);
+        _session.SendTo(to ?? Net.Router.All, message);
     }
 
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || data.Length is < 3 or > MaxText * 3 || _session.IsSolo) return;
         var text = Chat.Clean(Encoding.UTF8.GetString(data, 2, data.Length - 2), MaxText);
+        var from = _session.Sender;
         switch ((Part)data[1])
         {
             case Part.Request when !IsGuest:
-                if (_peerAllowed) Execute(text, true);
-                else Send(Part.Reply, "The host has not allowed you to use commands.");
+                if (_may[from]) Execute(text, from);
+                else Send(from, Part.Reply, "The host has not allowed you to use commands.");
                 break;
-            case Part.Effect when IsGuest: // nur der Host darf hier etwas auslösen
+            case Part.Effect when IsGuest && from == 0 && text.IndexOf('|') is > 0 and var cut: // nur der Host darf hier etwas auslösen
                 string done;
-                try { done = Apply(text); }
+                try { done = Apply(text[(cut + 1)..]); }
                 catch (Exception e)
                 {
                     _log.Fault($"Befehl des Hosts \"{text}\": {e}");
@@ -584,11 +595,15 @@ internal sealed class Commands
                 }
                 _log.Detail($"Befehl des Hosts: {text} -> {done}");
                 Say(done);
-                Send(Part.Reply, $"{_lobby.OwnName}: {done}");
+                Send(0, Part.Done, $"{text[..cut]}|{done}");
                 break;
-            case Part.Reply: Say(text); break;
-            case Part.Flying: _players.PeerFlies = text == "1"; break;
-            case Part.Allowed when IsGuest:
+            case Part.Done when !IsGuest && text.IndexOf('|') is > 0 and var end && int.TryParse(text[..end], out var by) && by is >= 0 and < Net.Router.Slots:
+                if (by == from) Say($"{_session.SenderName}: {text[(end + 1)..]}"); // er selbst hat die Antwort schon gesehen
+                else Answer(by, $"{_session.SenderName}: {text[(end + 1)..]}");
+                break;
+            case Part.Reply when from == 0: Say(text); break;
+            case Part.Flying: _players.SetFlies(from, text == "1"); break;
+            case Part.Allowed when IsGuest && from == 0:
                 _allowed = text == "1";
                 Say(_allowed ? "The host allows you to use commands. Type /help." : "You can no longer use commands.");
                 break;

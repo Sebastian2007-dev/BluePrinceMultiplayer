@@ -10,8 +10,8 @@ using UnityStandardAssets.Characters.FirstPerson;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Lässt Töne des Mitspielers so klingen, wie sie durch das Haus kämen: aus der richtigen Tür, hinter Wänden dumpf und
-/// leise, mit dem Hall des Raums. Darüber laufen seine Schritte und einmalige Töne dessen, was er bedient.
+/// Lässt Töne der Mitspieler so klingen, wie sie durch das Haus kämen: aus der richtigen Tür, hinter Wänden dumpf und
+/// leise, mit dem Hall des Raums. Darüber laufen ihre Schritte und einmalige Töne dessen, was sie bedienen.
 /// </summary>
 internal sealed class SoundField
 {
@@ -60,7 +60,18 @@ internal sealed class SoundField
     private FirstPersonController _walker;
     private bool _inEstate;
     private readonly List<(Vector3 At, float Until)> _claims = new();
-    private int _lastStep = -1;
+
+    /// <summary>Schritte eines Mitspielers.</summary>
+    private sealed class Walk
+    {
+        public int Last = -1;
+        public AudioCollectionAsset Ground;
+        public readonly List<AudioClip> Clips = new(), Next = new();
+        public AudioClip LastClip;
+        public float Volume = 1f, NextVolume = 1f;
+    }
+
+    private readonly Walk[] _walks = new Walk[Net.Router.Slots]; // je Platz
     private readonly System.Random _random = new();
 
     public SoundField(RoomSync rooms, PlayerSync players, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
@@ -89,9 +100,7 @@ internal sealed class SoundField
         _names.Clear();
         _map.Forget();
         _walker = null;
-        _ground = null;
-        _clips.Clear();
-        _next.Clear();
+        Array.Clear(_walks, 0, _walks.Length);
         _mixer = null;
         _claims.Clear();
     }
@@ -263,27 +272,26 @@ internal sealed class SoundField
         return source;
     }
 
-    private SoundPath _speechPath;
-    private Acoustics _speechRoom;
-    private float _nextSpeech, _listening = -10f;
+    private readonly (SoundPath Path, Acoustics Room, float Next, float Used)[] _speech = new (SoundPath, Acoustics, float, float)[Net.Router.Slots]; // je Platz
 
-    /// <summary>Wie die Stimme des Mitspielers von dieser Stelle aus ankommt. Falsch, solange der Spieler keine Ohren hat.</summary>
-    public bool Hear(Vector3 mouth, out SoundPath path, out Acoustics room, out Transform ear)
+    /// <summary>Wie die Stimme dieses Mitspielers von dieser Stelle aus ankommt. Falsch, solange der Spieler keine Ohren hat.</summary>
+    public bool Hear(int slot, Vector3 mouth, out SoundPath path, out Acoustics room, out Transform ear)
     {
-        path = _speechPath;
-        room = _speechRoom;
+        ref var speech = ref _speech[slot];
+        path = speech.Path;
+        room = speech.Room;
         ear = _inEstate && _players.Local.Camera is { } camera && camera != null ? camera.transform : null;
         if (ear == null) return false;
         var now = Time.realtimeSinceStartup;
-        if (now >= _nextSpeech || now - _listening > 1f)
+        if (now >= speech.Next || now - speech.Used > 1f)
         {
-            _nextSpeech = now + TraceInterval;
+            speech.Next = now + TraceInterval;
             var apart = Vector3.Distance(mouth, ear.position);
             if (IsOn) _map.Refresh(now, SoundMap.TileAt(ear.position));
-            path = _speechPath = IsOn ? _map.Trace(mouth, ear.position) : new(SoundMap.Plain(apart), SoundMap.OpenAir, mouth, apart);
-            room = _speechRoom = Acoustics.Mix(AcousticsAt(mouth), AcousticsAt(ear.position), EarReverb);
+            path = speech.Path = IsOn ? _map.Trace(mouth, ear.position) : new(SoundMap.Plain(apart), SoundMap.OpenAir, mouth, apart);
+            room = speech.Room = Acoustics.Mix(AcousticsAt(mouth), AcousticsAt(ear.position), EarReverb);
         }
-        _listening = now;
+        speech.Used = now;
         return true;
     }
 
@@ -300,9 +308,9 @@ internal sealed class SoundField
     {
         if (!_inEstate || _players.Local.Camera is not { } ear) return;
         var now = Time.realtimeSinceStartup;
-        if (IsOn && (_claims.Count > 0 || _players.AvatarPosition != null)) _map.Refresh(now, SoundMap.TileAt(ear.transform.position));
+        if (IsOn && (_claims.Count > 0 || _players.AnyAvatar)) _map.Refresh(now, SoundMap.TileAt(ear.transform.position));
         _baker.Update();
-        if (_voices.Count < Ahead && _players.AvatarPosition != null) Create(); // eine je Bild, damit später nichts stockt
+        if (_voices.Count < Ahead && _players.AnyAvatar) Create(); // eine je Bild, damit später nichts stockt
         Follow();
         foreach (var voice in _voices)
         {
@@ -381,14 +389,15 @@ internal sealed class SoundField
     // ---- Schritte
 
     /// <summary>step läuft je Doppelschritt von 0 bis 1, bei 0 setzt der linke Fuß auf und bei 0,5 der rechte.</summary>
-    public void Walks(Vector3 feet, float step, float pace, bool quiet)
+    public void Walks(int slot, Vector3 feet, float step, float pace, bool quiet)
     {
         var half = step < 0.5f ? 0 : 1;
-        if (half == _lastStep) return;
-        _lastStep = half;
+        var walk = _walks[slot] ??= new Walk();
+        if (half == walk.Last) return;
+        walk.Last = half;
         if (quiet || pace < 0.35f || !_inEstate) return;
         var volume = pace > 1f ? Mathf.Lerp(StepVolume, RunVolume, pace - 1f) : StepVolume * Mathf.Lerp(0.5f, 1f, pace);
-        var clip = StepClip(feet, out var loud);
+        var clip = StepClip(walk, feet, out var loud);
 #if DEV
         var watch = System.Diagnostics.Stopwatch.StartNew();
 #endif
@@ -400,32 +409,27 @@ internal sealed class SoundField
     }
 
     /// <summary>Jeder Boden des Spiels kennt seine Schritte: Teppich, Holz, Fliesen, Stein, Gras.</summary>
-    private AudioClip StepClip(Vector3 feet, out float volume)
+    private AudioClip StepClip(Walk walk, Vector3 feet, out float volume)
     {
         volume = 1f;
         StepSurface ground = null;
         var nearest = float.MaxValue;
         foreach (var hit in Physics.RaycastAll(feet + Vector3.up * 0.6f, Vector3.down, 1.4f, Physics.AllLayers, QueryTriggerInteraction.Collide))
             if (hit.distance < nearest && hit.transform.GetComponent<StepSurface>() is { } surface && surface.FootstepSound != null) { ground = surface; nearest = hit.distance; }
-        if (ground != null && _ground?.Pointer != ground.FootstepSound.Pointer)
+        if (ground != null && walk.Ground?.Pointer != ground.FootstepSound.Pointer)
         {
-            _ground = ground.FootstepSound;
-            _next.Clear();
-            foreach (var clip in _ground.Sounds) { _next.Add(clip); _baker.Prepare(clip); }
-            _nextVolume = ground.Volume;
+            walk.Ground = ground.FootstepSound;
+            walk.Next.Clear();
+            foreach (var clip in walk.Ground.Sounds) { walk.Next.Add(clip); _baker.Prepare(clip); }
+            walk.NextVolume = ground.Volume;
         }
         // Bis die Töne des neuen Bodens fertig sind, klingt es noch wie auf dem alten. Ohne eigenen Boden auch.
-        if (_next.Count > 0 && _next.Exists(_baker.IsReady)) { _clips.Clear(); _clips.AddRange(_next); _next.Clear(); _groundVolume = _nextVolume; }
-        volume = _groundVolume;
-        var ready = _clips.FindAll(clip => _baker.IsReady(clip) && (clip != _lastClip || _clips.Count == 1));
-        if (ready.Count == 0) foreach (var clip in _clips) _baker.Prepare(clip); // der Vorrat wurde geleert
-        return ready.Count == 0 ? null : _lastClip = ready[_random.Next(ready.Count)];
+        if (walk.Next.Count > 0 && walk.Next.Exists(_baker.IsReady)) { walk.Clips.Clear(); walk.Clips.AddRange(walk.Next); walk.Next.Clear(); walk.Volume = walk.NextVolume; }
+        volume = walk.Volume;
+        var ready = walk.Clips.FindAll(clip => _baker.IsReady(clip) && (clip != walk.LastClip || walk.Clips.Count == 1));
+        if (ready.Count == 0) foreach (var clip in walk.Clips) _baker.Prepare(clip); // der Vorrat wurde geleert
+        return ready.Count == 0 ? null : walk.LastClip = ready[_random.Next(ready.Count)];
     }
-
-    private AudioCollectionAsset _ground;
-    private readonly List<AudioClip> _clips = new(), _next = new();
-    private AudioClip _lastClip;
-    private float _groundVolume = 1f, _nextVolume = 1f;
 
 #if DEV
     private AudioClip _noise;

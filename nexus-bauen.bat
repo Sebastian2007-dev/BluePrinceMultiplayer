@@ -3,7 +3,7 @@ rem Baut die Ausgabe fuer Nexus Mods nach dist\nexus. Version und Autor stehen i
 setlocal
 set "ROOT=%~dp0"
 set "OUT=%ROOT%dist\nexus"
-set "ZIP=%OUT%\BluePrinceMultiplayer-0.1b.zip"
+set "ZIP=%OUT%\BluePrinceMultiplayer-0.2b.zip"
 
 dotnet build "%ROOT%src\BluePrinceMultiplayer" -c Release -t:Rebuild -p:Nexus=true -o "%OUT%\bau"
 if errorlevel 1 goto failed

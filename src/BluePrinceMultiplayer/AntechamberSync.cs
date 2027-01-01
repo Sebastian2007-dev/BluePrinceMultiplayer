@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Il2Cpp;
 using MelonLoader;
 using UnityEngine;
@@ -7,9 +8,9 @@ using UnityStandardAssets.Characters.FirstPerson;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Die vier Schiebewände der Antechamber sind bei beiden gleich. Beim ersten Mal öffnet sich der Weg zu Raum 46 erst, wenn
+/// Die vier Schiebewände der Antechamber sind bei allen gleich. Beim ersten Mal öffnet sich der Weg zu Raum 46 erst, wenn
 /// alle dort stehen, die noch spielen; dann schließen sich die anderen Türen, und keiner kann mehr hinaus. Wer nur noch
-/// zuschaut, muss nicht dort sein. Den Schluss des Spiels sehen immer beide.
+/// zuschaut, muss nicht dort sein. Den Schluss des Spiels sehen immer alle.
 /// </summary>
 internal sealed class AntechamberSync
 {
@@ -49,11 +50,11 @@ internal sealed class AntechamberSync
     private readonly Chat _chat;
     private readonly bool[] _known = new bool[Sides.Length];
 
-    private bool _inEstate, _ready, _first, _held, _ending, _ownInside, _peerInside, _wasInside;
+    private bool _inEstate, _ready, _first, _held, _ending, _ownInside, _peersInside, _wasInside; // _peersInside: alle, die noch spielen
     private Phase _phase;
     private float _next, _aloneSince, _togetherSince, _newsUntil, _hintUntil, _endingUntil;
     private Vector3 _center, _northShut;
-    private readonly float[] _scenes = new float[Sides.Length]; // Kamerafahrten, die der Hebel des Mitspielers auslöst: so lange wird auf eine Gelegenheit gewartet
+    private readonly float[] _scenes = new float[Sides.Length]; // Kamerafahrten, die der Hebel eines Mitspielers auslöst: so lange wird auf eine Gelegenheit gewartet
     private float _quietUntil;
     private const float SceneWait = 25f;
 
@@ -73,7 +74,7 @@ internal sealed class AntechamberSync
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _ready = _first = _held = _ending = _ownInside = _peerInside = _wasInside = false;
+        _ready = _first = _held = _ending = _ownInside = _peersInside = _wasInside = false;
         _phase = Phase.Closed;
         _aloneSince = _togetherSince = _newsUntil = _hintUntil = _endingUntil = 0f;
         Array.Clear(_known, 0, _known.Length);
@@ -86,7 +87,16 @@ internal sealed class AntechamberSync
 
     /// <summary>Der Weg ist freigeschaltet, aber noch zu.</summary>
     private bool IsUnlocked => _held && _known[North];
-    private bool PeerPlays => _day.PeerIsPlaying && !_dayEnd.PeerIsDone;
+    private bool PeerPlays => _dayEnd.SomeoneAwake;
+
+    /// <summary>Mitspieler, die noch unterwegs sind: alle, nur die in der Antechamber oder nur die anderen.</summary>
+    private List<string> Awake(bool? inside = null)
+    {
+        var names = new List<string>();
+        foreach (var player in _session.Others)
+            if (_dayEnd.IsAwake(player.Slot) && (inside == null || inside == (_players.PoseOf(player.Slot) is { } pose && IsInside(pose.Position)))) names.Add(player.Name);
+        return names;
+    }
 
     public void Update()
     {
@@ -110,9 +120,9 @@ internal sealed class AntechamberSync
 
         // Steht der Weg schon offen, etwa weil der Host allein begonnen hat, bleibt es dabei.
         if (_first && _phase == Phase.Closed && !_held && Wall(North) is { ActiveStateName: not (WallShut or null or "") }) _phase = Phase.Open;
-        if (_day.PeerIsPlaying) _aloneSince = 0f;
+        if (_day.AnyPlaying) _aloneSince = 0f;
         else if (_aloneSince == 0f) _aloneSince = now;
-        Hold(doors, _first && _phase == Phase.Closed && (_day.PeerIsPlaying || _held && now - _aloneSince < Absence)); // ein kurzer Aussetzer der Verbindung zählt nicht
+        Hold(doors, _first && _phase == Phase.Closed && (_day.AnyPlaying || _held && now - _aloneSince < Absence)); // ein kurzer Aussetzer der Verbindung zählt nicht
         if (_first && _phase == Phase.Closed && !_held && _known[North])
         {
             _phase = Phase.Open; // allein weiter
@@ -144,12 +154,12 @@ internal sealed class AntechamberSync
         if (_held && !scene && LastDoorObject is { activeSelf: true } hidden) hidden.SetActive(false); // ließe sich sonst durch die Wand anklicken
 
         _ownInside = !_dayEnd.IsResting && !_dayEnd.IsClosing && _players.Player is { } own && IsInside(own.position);
-        _peerInside = PeerPlays && _players.PeerPose is { } pose && IsInside(pose.Position);
+        _peersInside = PeerPlays && Awake(false).Count == 0;
         if (_ownInside && !_wasInside) _hintUntil = now + HintSeconds;
         _wasInside = _ownInside;
 
-        var together = IsUnlocked && !scene && _scenes[North] == 0f && _day.PeerIsPlaying && (_ownInside || _dayEnd.IsResting) && (_peerInside || !PeerPlays) && (_ownInside || _peerInside)
-                       && !RoomBuilder.IsDraftOpen && _rooms.PeerDraftTile == 0;
+        var together = IsUnlocked && !scene && _scenes[North] == 0f && _day.AnyPlaying && (_ownInside || _dayEnd.IsResting) && (_peersInside || !PeerPlays) && (_ownInside || _peersInside)
+                       && !RoomBuilder.IsDraftOpen && !_rooms.AnyPeerDrafting;
         if (!together) _togetherSince = 0f;
         else if (_togetherSince == 0f) _togetherSince = now;
         else if (now - _togetherSince > Settle && !_session.IsRunningAsGuest)
@@ -191,7 +201,7 @@ internal sealed class AntechamberSync
         _log.Detail("Nordwand nach der Kamerafahrt wieder geschlossen.");
     }
 
-    /// <summary>Legt der andere einen Hebel um, sehen beide, welche Wand sich öffnet. Mitten in einer Auswahl oder einem Rätsel wartet die Szene.</summary>
+    /// <summary>Legt jemand einen Hebel um, sehen alle, welche Wand sich öffnet. Mitten in einer Auswahl oder einem Rätsel wartet die Szene.</summary>
     private void PlayScenes(PlayMakerFSM doors, float now)
     {
         for (var i = 0; i < Sides.Length; i++)
@@ -257,7 +267,7 @@ internal sealed class AntechamberSync
     /// <summary>Nach dem Schließen gibt es kein Zurück: Wer doch hinausgerät, steht gleich wieder im Raum.</summary>
     private void KeepInside()
     {
-        if (_dayEnd.IsResting || !_day.PeerIsPlaying || _players.Player is not { } player || IsInside(player.position)) return;
+        if (_dayEnd.IsResting || !_day.AnyPlaying || _players.Player is not { } player || IsInside(player.position)) return;
         if (player.GetComponent<FirstPersonController>() is not { } controller) return;
         var offset = player.position - _center;
         var near = Mathf.Abs(offset.x) < Inner + Near && Mathf.Abs(offset.z) < Inner + Near && Mathf.Abs(offset.y) < 4f && (Mathf.Abs(offset.x) < NicheWidth || Mathf.Abs(offset.z) < NicheWidth);
@@ -292,7 +302,7 @@ internal sealed class AntechamberSync
 
     private bool _entering, _musicFromPeer;
 
-    /// <summary>Der Hebel zur Nordwand startet ein eigenes Musikstück. Es gehört zum gemeinsamen Moment, also hören es beide, wo sie auch sind.</summary>
+    /// <summary>Der Hebel zur Nordwand startet ein eigenes Musikstück. Es gehört zum gemeinsamen Moment, also hören es alle, wo sie auch sind.</summary>
     private void WatchMusic()
     {
         if (Fsms.Find(MusicPath) is not { } music || WorldSync.Watched.ContainsKey(music.Fsm.Pointer)) return;
@@ -300,7 +310,7 @@ internal sealed class AntechamberSync
         {
             if (state != MusicStart || _musicFromPeer || _session.IsSolo) return;
             Send(Part.Music);
-            _log.Detail("Musik zum Hebel der Nordwand: an beide.");
+            _log.Detail("Musik zum Hebel der Nordwand: an alle.");
         };
     }
 
@@ -313,7 +323,7 @@ internal sealed class AntechamberSync
         _log.Detail($"Musik zum Hebel der Nordwand vom Mitspieler: {music.ActiveStateName}");
     }
 
-    /// <summary>Nach dem ersten Mal ist Raum 46 begehbar: Wer die Tür öffnet, öffnet sie für beide.</summary>
+    /// <summary>Nach dem ersten Mal ist Raum 46 begehbar: Wer die Tür öffnet, öffnet sie für alle.</summary>
     private void EnterRoom46()
     {
         if (Fsms.Find(Room, Clicker) is not { ActiveStateName: "Off" or "Hover" or "Prestate 2" } clicker) return;
@@ -380,7 +390,7 @@ internal sealed class AntechamberSync
                         Levers(doors, i, open);
                     }
                     if (i == North && _held) AnnounceUnlock(open);
-                    else _chat.Add($"{_session.PeerName} {(open ? "opened" : "closed")} the {Sides[i].Name} door of the Antechamber.", 10f);
+                    else _chat.Add($"{_session.SenderName} {(open ? "opened" : "closed")} the {Sides[i].Name} door of the Antechamber.", 10f);
                 }
                 if ((Phase)data[8] > _phase) OpenWay(doors, (Phase)data[8]);
                 break;
@@ -403,34 +413,35 @@ internal sealed class AntechamberSync
     private void AnnounceUnlock(bool unlocked)
     {
         _chat.Add(!unlocked ? "The lever was pushed back. The door to Room 46 is locked again."
-            : _dayEnd.IsResting ? $"The door to Room 46 is unlocked. It opens once {_session.PeerName} is in the Antechamber."
-            : PeerPlays ? "The door to Room 46 is unlocked. It opens once you are both in the Antechamber."
+            : _dayEnd.IsResting ? $"The door to Room 46 is unlocked. It opens once {(Awake() is { Count: 1 } one ? one[0] : "everyone still playing")} is in the Antechamber."
+            : PeerPlays ? $"The door to Room 46 is unlocked. It opens once you are {All} in the Antechamber."
             : "The door to Room 46 is unlocked. It opens once you are in the Antechamber.", 14f);
     }
+
+    private string All => _session.Others.Count == 1 ? "both" : "all";
 
     /// <summary>Was als Nächstes zu tun ist, null wenn es gerade nichts zu sagen gibt.</summary>
     private (string Title, string Text)? Advice()
     {
         var now = Time.realtimeSinceStartup;
-        var peer = _session.PeerName;
-        if (_ending || !_first || !_ready || !_day.PeerIsPlaying) return null;
+        if (_ending || !_first || !_ready || !_day.AnyPlaying) return null;
         if (_phase != Phase.Closed)
         {
             var open = Wall(North)?.ActiveStateName == WallOpen;
             if (open && _newsUntil == 0f) _newsUntil = now + NewsSeconds;
             if (open && now > _newsUntil) return null;
-            if (_dayEnd.IsResting) return ("The door to Room 46 is opening", $"You will see the ending together with {peer}.");
+            if (_dayEnd.IsResting) return ("The door to Room 46 is opening", $"You will see the ending together with {_session.Names}.");
             if (!open) return ("The way to Room 46 is opening", _phase == Phase.Sealed ? "The other doors are closing. There is no way back now." : "Go to the north side of the Antechamber.");
-            return ("The way to Room 46 is open", "Open the door at the end. The ending then starts for both of you.");
+            return ("The way to Room 46 is open", "Open the door at the end. The ending then starts for everyone.");
         }
         if (IsUnlocked)
         {
             if (_dayEnd.IsResting) return null;
-            if (_ownInside) return PeerPlays && !_peerInside ? ($"Waiting for {peer}", $"The door to Room 46 opens as soon as {peer} is in the Antechamber too.") : null;
-            return _peerInside ? ($"{peer} is waiting in the Antechamber", "Go there too. The door to Room 46 only opens when you are both inside.") : null;
+            if (_ownInside) return PeerPlays && !_peersInside && Awake(false) is var missing ? ($"Waiting for {SteamSession.List(missing)}", $"The door to Room 46 opens as soon as {SteamSession.List(missing)} {(missing.Count == 1 ? "is" : "are")} in the Antechamber too.") : null;
+            return Awake(true) is { Count: > 0 } waiting ? ($"{SteamSession.List(waiting)} {(waiting.Count == 1 ? "is" : "are")} waiting in the Antechamber", $"Go there too. The door to Room 46 only opens when you are {All} inside.") : null;
         }
         if (_ownInside && now < _hintUntil)
-            return ("The door to Room 46 is locked", PeerPlays ? "A lever unlocks it. After that, you both have to be in this room." : "A lever unlocks it.");
+            return ("The door to Room 46 is locked", PeerPlays ? $"A lever unlocks it. After that, you {All} have to be in this room." : "A lever unlocks it.");
         return null;
     }
 
@@ -442,7 +453,7 @@ internal sealed class AntechamberSync
         string title = Hud.Plain(advice.Title), text = Hud.Plain(advice.Text);
         Vector2 first = Hud.Measure(title, large), second = Hud.Measure(text, small);
         var width = Mathf.Max(first.x, second.x) + gap * 2.5f;
-        var panel = new Rect((Screen.width - width) / 2f, unit * (_dayEnd.IsResting ? 21f : 11f), width, first.y + second.y + gap * 1.6f); // darüber steht, was der andere draftet
+        var panel = new Rect((Screen.width - width) / 2f, unit * (_dayEnd.IsResting ? 21f : 11f), width, first.y + second.y + gap * 1.6f); // darüber steht, was die anderen draften
         Hud.Panel(panel);
         Hud.Text(new Rect(panel.x, panel.y + gap * 0.6f, width, first.y), title, large, Hud.White, Il2CppTMPro.TextAlignmentOptions.Top);
         Hud.Text(new Rect(panel.x, panel.y + gap * 0.9f + first.y, width, second.y), text, small, Hud.Soft, Il2CppTMPro.TextAlignmentOptions.Top);
@@ -454,7 +465,7 @@ internal sealed class AntechamberSync
         if (later) _first = false; // wie an einem Tag nach dem Schluss
         var walls = "";
         for (var i = 0; i < Sides.Length; i++) walls += $" {Sides[i].Name} {_known[i]}/{Doors?.FsmVariables.GetFsmBool(Sides[i].Variable).Value} '{Wall(i)?.ActiveStateName}' {Wall(i)?.transform.localPosition.ToString("0.00")};";
-        _log.Detail($"Antechamber: {_phase}, erstes Mal {_first}, hält {_held}, drin {_ownInside}/{_peerInside}, Schluss {_ending}, Türen '{Doors?.ActiveStateName}', Tür 46 '{Fsms.Find(Room, Clicker)?.ActiveStateName}' {LastDoorObject?.activeInHierarchy}, Film '{Fsms.Find("VIDEO CAM")?.ActiveStateName}',{walls} Hinweis: {Advice()?.ToString().Replace("\n", " / ")}");
+        _log.Detail($"Antechamber: {_phase}, erstes Mal {_first}, hält {_held}, drin {_ownInside}/{_peersInside}, Schluss {_ending}, Türen '{Doors?.ActiveStateName}', Tür 46 '{Fsms.Find(Room, Clicker)?.ActiveStateName}' {LastDoorObject?.activeInHierarchy}, Film '{Fsms.Find("VIDEO CAM")?.ActiveStateName}',{walls} Hinweis: {Advice()?.ToString().Replace("\n", " / ")}");
     }
 #endif
 }

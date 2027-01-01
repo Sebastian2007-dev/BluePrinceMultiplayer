@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\src\BluePrinceMultiplayer\Voice\*.cs" LinkBase="Voice" />
+    <Compile Include="..\..\src\BluePrinceMultiplayer\Voice\*.cs;..\..\src\BluePrinceMultiplayer\Net\Router.cs;..\..\src\BluePrinceMultiplayer\Net\ShortRest.cs" LinkBase="Voice" />
     <PackageReference Include="Concentus" Version="[2.2.3]" />
     <PackageReference Include="SoundFlow.Extensions.WebRtc.Apm" Version="[1.4.2]" GeneratePathProperty="true" ExcludeAssets="all" />
     <None Include="$(PkgSoundFlow_Extensions_WebRtc_Apm)\runtimes\win-x64\native\webrtc-apm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />

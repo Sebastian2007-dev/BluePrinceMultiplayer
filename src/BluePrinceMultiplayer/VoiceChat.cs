@@ -10,7 +10,7 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Voice-Chat mit dem Mitspieler. Entscheidet, wann das Mikrofon offen ist und wie die Stimme des anderen klingt.
+/// Voice-Chat mit den Mitspielern. Entscheidet, wann das Mikrofon bereit ist und wie die Stimmen der anderen klingen.
 /// Aufnehmen, Packen und Abspielen erledigt <see cref="VoiceEngine"/> neben dem Spiel her. Gespeichert wird nichts.
 /// </summary>
 internal sealed class VoiceChat
@@ -18,7 +18,6 @@ internal sealed class VoiceChat
     private const byte Kind = 101; // ob man mithört
     private const float MouthHeight = 1.55f;
     private const float LogInterval = 60f;
-    private const int MaxPacketsPerSecond = 120;
     private const string FilterHash = "30C90398DCB482280C3852111485567864D20C3D3FEB1D26F8B37A244271C297"; // webrtc-apm.dll aus SoundFlow.Extensions.WebRtc.Apm 1.4.2
 
     private readonly SteamSession _session;
@@ -31,12 +30,14 @@ internal sealed class VoiceChat
 
     private VoiceEngine _engine;
     private bool _inEstate, _failed, _prepared, _steamKnows;
-    private bool _peerKnown, _peerListens, _told, _toldListens, _hinted;
+    private readonly bool[] _known = new bool[Net.Router.Slots], _listening = new bool[Net.Router.Slots]; // je Platz: hat sich gemeldet, hört mit
+    private readonly float[] _shown = new float[Net.Router.Slots];
+    private bool _told, _toldListens, _hinted;
+    private volatile bool _allowed;
+    private int _sent;
     private AudioTrouble _toldTrouble;
     private string _loggedProblem = "";
-    private float _nextLog, _second;
-    private int _inSecond, _sent;
-    private float _peerShown, _ownShown;
+    private float _nextLog, _ownShown;
 
     /// <summary>Im Menü: Man hört sich selbst.</summary>
     public bool IsTesting { get; private set; }
@@ -56,8 +57,25 @@ internal sealed class VoiceChat
         _log = log;
         _session.VoiceReceived += OnVoice;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _peerKnown = _peerListens = _told = _hinted = false;
+        _session.Joined += slot =>
+        {
+            Forget(slot);
+            _told = false; // wer neu ist, weiß noch von nichts
+        };
+        _session.Left += player =>
+        {
+            Forget(player.Slot);
+            if (!_session.IsLinked) _hinted = false;
+        };
     }
+
+    private void Forget(int slot)
+    {
+        _known[slot] = _listening[slot] = false;
+        _shown[slot] = 0f;
+    }
+
+    private bool AnyoneListens => Array.IndexOf(_listening, true) >= 0;
 
     public void SceneLoaded(bool inEstate)
     {
@@ -87,59 +105,80 @@ internal sealed class VoiceChat
 #if DEV
         _longest = Mathf.Max(_longest * 0.998f, Time.unscaledDeltaTime);
 #endif
-        var active = IsAllowed && mode != VoiceMode.Off;
+        var active = _allowed = IsAllowed && mode != VoiceMode.Off;
         Tell(active);
         if (_engine == null)
         {
             if (!active && !IsTesting) return;
             Prepare();
-            _engine = new VoiceEngine();
+            _engine = new VoiceEngine { Outgoing = OnOwnVoice };
             _log.Detail("Voice-Chat gestartet.");
         }
 
-        var speaks = active && mode >= VoiceMode.Push && _peerListens;
+        var speaks = active && mode >= VoiceMode.Push && AnyoneListens;
         var here = Application.isFocused;
 #if DEV
         here = true; // die Testfassung läuft hinter anderen Fenstern
 #endif
-        // Das Mikrofon ist nur offen, wenn jemand zuhört und das Spiel im Vordergrund ist.
+        // Das Mikrofon ist nur bereit, wenn jemand zuhört und das Spiel im Vordergrund ist.
         _engine.Device = ModSettings.Microphone;
         _engine.Echo = ModSettings.EchoFilter;
         _engine.Noise = ModSettings.NoiseFilter;
-        _engine.Volume = ModSettings.VoiceVolume / 100f;
         _engine.Free = mode == VoiceMode.Open;
-        _engine.Key = !typing && here && (Input.GetKey(ModSettings.TalkKey)
+        _engine.MayKey = !typing && here;
+        _engine.KeyCode = WindowsKey(ModSettings.TalkKey);
 #if DEV
-            || _testKey
+        _engine.Key = _testKey;
+#else
+        _engine.Key = WindowsKey(ModSettings.TalkKey) == 0 && Input.GetKey(ModSettings.TalkKey);
 #endif
-            );
         _engine.Test = IsTesting;
         _engine.Sends = speaks && here;
         _engine.Listens = active;
         _engine.UsesMicrophone = speaks && here || IsTesting;
-        if (active) _engine.Scene = Place();
-
-        while (_engine.TryTake(out var packet))
-        {
-            if (!active) continue;
-            _session.SendVoice(packet);
-            _sent++;
-#if DEV
-            _testEcho?.Enqueue((Time.realtimeSinceStartup + 0.05f, packet));
-#endif
-        }
-#if DEV
-        while (_testEcho is { Count: > 0 } && _testEcho.Peek().At <= Time.realtimeSinceStartup) _session.TestVoice(_testEcho.Dequeue().Packet);
-#endif
+        if (active)
+            foreach (var player in _session.Others) _engine.Set(player.Slot, Place(player.Slot), ModSettings.VoiceVolume / 100f);
         TellSteam(_engine.IsTalking && _engine.IsOpen && !IsTesting);
         Report(active, speaks);
     }
 
-    /// <summary>Wo die Stimme im Haus sitzt. In der Lobby, am Tagesende und in Filmen klingt sie direkt.</summary>
-    private VoiceScene Place()
+    /// <summary>Aus dem Mikrofon-Thread gleich weiter ins Netz, ohne auf das nächste Bild zu warten.</summary>
+    private void OnOwnVoice(byte[] packet)
     {
-        if (!_inEstate || _lobby.Rules.Voice == VoiceRule.Everywhere || _dayEnd.IsResting || _dayEnd.PeerIsDone || !RoomBuilder.IsDayRunning
-            || _players.PeerPose is not { } peer || !_sounds.Hear(peer.Position + Vector3.up * MouthHeight, out var path, out var room, out var ear)) return VoiceScene.Direct;
+        if (!_allowed) return;
+        _session.SendVoice(packet);
+        _sent++;
+#if DEV
+        if (_testEcho) _ = EchoLater(packet);
+#endif
+    }
+
+#if DEV
+    private async System.Threading.Tasks.Task EchoLater(byte[] packet)
+    {
+        await System.Threading.Tasks.Task.Delay(50);
+        foreach (var slot in _testSlots) _session.TestVoice(slot, packet);
+    }
+#endif
+
+    /// <summary>Tastennummer von Windows, 0: unbekannt.</summary>
+    private static int WindowsKey(KeyCode key) => key switch
+    {
+        >= KeyCode.A and <= KeyCode.Z => 'A' + (key - KeyCode.A),
+        >= KeyCode.Alpha0 and <= KeyCode.Alpha9 => '0' + (key - KeyCode.Alpha0),
+        >= KeyCode.F1 and <= KeyCode.F12 => 0x70 + (key - KeyCode.F1),
+        KeyCode.LeftAlt => 0xA4,
+        KeyCode.CapsLock => 0x14,
+        KeyCode.Mouse3 => 0x05,
+        KeyCode.Mouse4 => 0x06,
+        _ => 0,
+    };
+
+    /// <summary>Wo die Stimme im Haus sitzt. In der Lobby, am Tagesende und in Filmen klingt sie direkt.</summary>
+    private VoiceScene Place(int slot)
+    {
+        if (!_inEstate || _lobby.Rules.Voice == VoiceRule.Everywhere || _dayEnd.IsResting || _dayEnd.IsDone(slot) || !RoomBuilder.IsDayRunning
+            || _players.PoseOf(slot) is not { } peer || !_sounds.Hear(slot, peer.Position + Vector3.up * MouthHeight, out var path, out var room, out var ear)) return VoiceScene.Direct;
         var way = path.From - ear.position;
         var side = Vector3.SignedAngle(Vector3.ProjectOnPlane(ear.forward, Vector3.up), Vector3.ProjectOnPlane(way, Vector3.up), Vector3.up);
         var near = Mathf.Clamp01(new Vector2(way.x, way.z).magnitude / 1.2f); // ganz nah springt die Richtung sonst
@@ -148,12 +187,10 @@ internal sealed class VoiceChat
         return new VoiceScene(path.Gain, Mathf.Clamp(path.Cutoff, 200f, 20000f), side, near, reverb, room.Decay, room.Highs, room.Delay);
     }
 
-    private void OnVoice(byte[] packet)
+    /// <summary>Aus dem Netz-Thread: Auch wenn das Spiel lädt, hört man die anderen weiter.</summary>
+    private void OnVoice(int slot, byte[] packet)
     {
-        var now = Time.realtimeSinceStartup;
-        if (now - _second > 1f) { _second = now; _inSecond = 0; }
-        if (++_inSecond > MaxPacketsPerSecond || !IsAllowed) return; // nach einer Ladepause reicht auch das
-        _engine?.Receive(packet);
+        if (_allowed) _engine?.Receive(slot, packet);
     }
 
     // ---- Wer hört mit?
@@ -169,12 +206,14 @@ internal sealed class VoiceChat
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || data.Length != 2) return;
-        var first = !_peerKnown;
+        if (_session.Find(_session.Sender) is not { } player) return;
+        var first = !_known[player.Slot];
         var listens = data[1] != 0;
-        if (!first && listens == _peerListens) return;
-        _peerKnown = true;
-        _peerListens = listens;
-        if (_inEstate && !first && _lobby.Rules.Voice != VoiceRule.Off) _chat.Add($"{_session.PeerName} turned voice chat {(listens ? "on" : "off")}.");
+        _session.SetListens(player.Slot, listens);
+        if (!first && listens == _listening[player.Slot]) return;
+        _known[player.Slot] = true;
+        _listening[player.Slot] = listens;
+        if (_inEstate && !first && _lobby.Rules.Voice != VoiceRule.Off) _chat.Add($"{player.Name} turned voice chat {(listens ? "on" : "off")}.");
     }
 
     /// <summary>Der Sprachchat von Steam schweigt so lange, sonst hört man sich doppelt.</summary>
@@ -197,10 +236,10 @@ internal sealed class VoiceChat
             _toldTrouble = _engine.Trouble;
             if (_inEstate && Explain(_toldTrouble) is { Length: > 0 } text) _chat.Add(text, 12f);
         }
-        if (active && _inEstate && !_hinted && _peerKnown)
+        if (active && _inEstate && !_hinted && Array.IndexOf(_known, true) >= 0)
         {
             _hinted = true;
-            _chat.Add(!_peerListens ? $"{_session.PeerName} has voice chat turned off."
+            _chat.Add(!AnyoneListens ? (_session.Others.Count == 1 ? $"{_session.Others[0].Name} has voice chat turned off." : "Nobody else has turned voice chat on.")
                 : ModSettings.VoiceMode switch { VoiceMode.Push => $"Voice chat is on. Hold {ModSettings.TalkKeyName} to talk.", VoiceMode.Open => "Voice chat is on. Your microphone is open.", _ => "Voice chat is on. You only listen." }, 10f);
         }
         if (!active || now < _nextLog) return;
@@ -211,12 +250,20 @@ internal sealed class VoiceChat
     public void LogState()
     {
         if (_engine == null) { _log.Detail($"Voice-Chat: aus, Einstellung {ModSettings.VoiceMode}, erlaubt {IsAllowed}"); return; }
-        var b = _engine.Buffer;
-        _log.Detail($"Voice-Chat: Mikrofon {(_engine.IsOpen ? "offen" : "zu")}, Filter {_engine.IsFiltered}, {_engine.Blocks / 100f:0.0} s aufgenommen, davon {_engine.Filled} ms aufgefüllt, {_sent} gesendet, {_engine.Dropped} veraltet, {b.Received} empfangen, {b.Lost} verloren, {b.Repaired} geflickt, {b.Late} verspätet, {b.Skipped} übersprungen, {b.Stretched} überbrückt, Puffer {b.Depth}/{b.Target}, Störung {_engine.Trouble}"
+        _log.Detail($"Voice-Chat: Mikrofon {(_engine.IsOpen ? "offen" : _engine.IsReady ? "bereit" : "zu")}{(_engine.StaysOpen ? " (bleibt an)" : "")}, Filter {_engine.IsFiltered}, {_engine.Starts}-mal gestartet, zuletzt nach {_engine.StartTook} ms Ton, {_engine.Blocks / 100f:0.0} s aufgenommen, davon {_engine.Filled} ms aufgefüllt, {_sent} gesendet, Störung {_engine.Trouble}"
 #if DEV
-            + $", Pegel {_engine.Level:0.000}, am Ohr {_engine.Heard:0.0000}, Uhr {Time.realtimeSinceStartup:0.00}, Bilder {Time.frameCount}, längstes {_longest * 1000f:0} ms, Ort {Place()}"
+            + $", Pegel {_engine.Level:0.000}, Uhr {Time.realtimeSinceStartup:0.00}, Bilder {Time.frameCount}, längstes {_longest * 1000f:0} ms"
 #endif
             );
+        foreach (var player in _session.Others)
+        {
+            var b = _engine.Buffer(player.Slot);
+            _log.Detail($"Stimme von Platz {player.Slot}: {b.Received} empfangen, {b.Restored} aus dem nächsten ergänzt, {b.Lost} verloren, {b.Repaired} geflickt, {b.Late} verspätet, {b.Skipped} übersprungen, {b.Stretched} überbrückt, Puffer {b.Depth}/{b.Target}"
+#if DEV
+                + $", am Ohr {_engine.Heard(player.Slot):0.0000}, Ort {Place(player.Slot)}"
+#endif
+                );
+        }
     }
 
     private static string Explain(AudioTrouble trouble) => trouble switch
@@ -236,7 +283,7 @@ internal sealed class VoiceChat
         if (int.TryParse(text, out var volume) && volume is >= 0 and <= ModSettings.MaxVoiceVolume)
         {
             ModSettings.VoiceVolume = volume;
-            return $"The other player's voice is at {volume}%.";
+            return $"Other players' voices are at {volume}%.";
         }
         VoiceMode? wanted = text switch { "off" => VoiceMode.Off, "listen" => VoiceMode.Listen, "push" or "on" => VoiceMode.Push, "open" => VoiceMode.Open, _ => null };
         if (wanted is { } mode) ModSettings.VoiceMode = mode;
@@ -255,7 +302,7 @@ internal sealed class VoiceChat
 
     private static Texture2D _icon, _waves;
 
-    /// <summary>Unten links: das eigene Mikrofon, solange es offen ist, und wer gerade zu hören ist.</summary>
+    /// <summary>Unten links: das eigene Mikrofon, solange es bereit oder offen ist, und wer gerade zu hören ist.</summary>
     public void Draw()
     {
         if (_engine == null || _failed) return;
@@ -264,11 +311,11 @@ internal sealed class VoiceChat
 #endif
         float unit = Hud.Unit, size = unit * 3.2f, left = unit * 3.4f, top = Screen.height * 0.965f - size;
         var now = Time.realtimeSinceStartup;
-        if (_engine.IsOpen)
+        if (_engine.IsReady)
         {
             if (_engine.IsTalking) _ownShown = now + 0.15f;
             var talks = now < _ownShown;
-            Mark(new Rect(left, top, size, size), Icon(), Hud.Fade(talks ? Hud.Player(!_session.IsRunningAsGuest) : Hud.Soft, talks ? 1f : 0.5f));
+            Mark(new Rect(left, top, size, size), Icon(), Hud.Fade(talks ? Hud.Player(_session.OwnSlot) : Hud.Soft, talks ? 1f : 0.5f));
             left += size + unit * 0.5f;
             if (!talks && ModSettings.VoiceMode == VoiceMode.Push && !IsTesting)
             {
@@ -276,11 +323,16 @@ internal sealed class VoiceChat
             }
             left += unit * 3f;
         }
-        if (_engine.Buffer.IsPlaying && _engine.Heard > 0.002f && !IsTesting) _peerShown = now + 0.3f;
-        if (now >= _peerShown || !_session.IsLinked) return;
-        var color = Hud.Player(_session.IsRunningAsGuest);
-        Mark(new Rect(left, top, size, size), Waves(), color);
-        Hud.Text(new Rect(left + size + unit * 0.5f, top, unit * 50f, size), Hud.Plain(_session.PeerName), 2f, color, Il2CppTMPro.TextAlignmentOptions.Left);
+        if (IsTesting) return;
+        foreach (var player in _session.Others)
+        {
+            if (_engine.Heard(player.Slot) > 0.002f) _shown[player.Slot] = now + 0.3f;
+            if (now >= _shown[player.Slot]) continue;
+            var color = Hud.Player(player.Slot);
+            Mark(new Rect(left, top, size, size), Waves(), color);
+            Hud.Text(new Rect(left + size + unit * 0.5f, top, unit * 50f, size), Hud.Plain(player.Name), 2f, color, Il2CppTMPro.TextAlignmentOptions.Left);
+            top -= size + unit * 0.4f; // die nächste Stimme steht darüber
+        }
     }
 
     /// <summary>Zeichen mit Schatten, damit es auch vor hellen Wänden auffällt.</summary>
@@ -364,7 +416,8 @@ internal sealed class VoiceChat
 #if DEV
     private bool _testKey, _testHidden;
     private float _longest;
-    private System.Collections.Generic.Queue<(float At, byte[] Packet)> _testEcho;
+    private volatile bool _testEcho;
+    private int[] _testSlots = Array.Empty<int>();
 
     /// <summary>taste 0/1, echo 0/1: Der nachgestellte Mitspieler spricht die eigenen Pakete nach. ton 0/1: wirklich hörbar.</summary>
     public void TestCommand(string[] args)
@@ -373,7 +426,11 @@ internal sealed class VoiceChat
             switch (args[0])
             {
                 case "taste": _testKey = args[1] == "1"; break;
-                case "echo": _testEcho = args[1] == "1" ? new() : null; OnMessage(new[] { Kind, (byte)1 }); break;
+                case "echo":
+                    _testEcho = args[1] == "1";
+                    _testSlots = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(_session.Others, player => player.Slot));
+                    foreach (var slot in _testSlots) _known[slot] = _listening[slot] = true;
+                    break;
                 case "modus": ModSettings.VoiceMode = (VoiceMode)int.Parse(args[1]); break;
                 case "regel": ModSettings.Rules = ModSettings.Rules with { Voice = (VoiceRule)int.Parse(args[1]) }; break;
                 case "ton": if (_engine != null) _engine.Mute = args[1] != "1"; break;

@@ -5,10 +5,13 @@ using Concentus.Structs;
 
 namespace BluePrinceMultiplayer.Voice;
 
-/// <summary>Aufbau eines Sprachpakets: Nummer (2), Merkmale (1), danach Opus.</summary>
+/// <summary>
+/// Aufbau eines Sprachpakets: Nummer (2), Länge des Anhangs (1), Merkmale (1), Opus, Anhang.
+/// Der Anhang ist das vorige Paket (Merkmale, Opus) noch einmal: Geht eines verloren, steckt es vollständig im nächsten.
+/// </summary>
 internal static class VoicePacket
 {
-    public const int Head = 3, MaxSize = 400;
+    public const int Head = 4, MaxSize = 400;
     public const int Frame = AudioDevice.Rate / 50; // 20 ms
     public const byte First = 1, Last = 2;
 }
@@ -29,6 +32,7 @@ internal sealed class VoiceSender : IDisposable
     private readonly float[] _frame = new float[VoicePacket.Frame];
     private readonly byte[] _packed = new byte[VoicePacket.MaxSize];
     private int _filled, _keyHold;
+    private byte[] _previous = Array.Empty<byte>();
     private ushort _number;
     private bool _first, _fadeIn;
 
@@ -109,11 +113,15 @@ internal sealed class VoiceSender : IDisposable
         _filled = 0;
         var size = _encoder.Encode(new ReadOnlySpan<float>(_frame), _frame.Length, new Span<byte>(_packed), _packed.Length - VoicePacket.Head);
         if (size <= 0) return;
-        var packet = new byte[size + VoicePacket.Head];
+        var extra = _first || _previous.Length > byte.MaxValue || VoicePacket.Head + size + _previous.Length > VoicePacket.MaxSize ? 0 : _previous.Length;
+        var packet = new byte[VoicePacket.Head + size + extra];
         packet[0] = (byte)_number;
         packet[1] = (byte)(_number >> 8);
-        packet[2] = (byte)((_first ? VoicePacket.First : 0) | (last ? VoicePacket.Last : 0));
+        packet[2] = (byte)extra;
+        packet[3] = (byte)((_first ? VoicePacket.First : 0) | (last ? VoicePacket.Last : 0));
         Array.Copy(_packed, 0, packet, VoicePacket.Head, size);
+        Array.Copy(_previous, 0, packet, VoicePacket.Head + size, extra);
+        _previous = packet[3..(VoicePacket.Head + size)];
         _number++;
         _first = false;
         _send(packet);

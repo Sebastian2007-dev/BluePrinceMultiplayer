@@ -30,7 +30,8 @@ internal sealed class Movers
     {
         public string Path;
         public float Shown, Target, NextSend, LastSent, PeerAt, ActiveSince = -1f;
-        public bool Mine, Peers, HasTarget; // Peers: der Mitspieler hält es gerade
+        public bool Mine, HasTarget;
+        public int Holder = -1; // Platz des Mitspielers, der es gerade hält
         public Collider Blocked;
         public PlayMakerFSM Fsm => Fsms.Find(Root, Path);
     }
@@ -68,7 +69,11 @@ internal sealed class Movers
         _players = players;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += Release;
+        _session.Left += player =>
+        {
+            foreach (var mover in _movers) if (mover.Holder == player.Slot) LetGo(mover);
+            _peersOnBridge[player.Slot] = false;
+        };
         rooms.PeerEntered += () => { if (_onBridge) SendBridge(); };
     }
 
@@ -77,26 +82,30 @@ internal sealed class Movers
         _inEstate = inEstate;
         foreach (var mover in _movers)
         {
-            mover.Mine = mover.Peers = mover.HasTarget = false;
+            mover.Mine = mover.HasTarget = false;
+            mover.Holder = -1;
             mover.ActiveSince = -1f;
             mover.Blocked = null;
         }
-        _onBridge = _peerOnBridge = false;
+        _onBridge = false;
+        Array.Clear(_peersOnBridge, 0, _peersOnBridge.Length);
         _blocked.Clear();
         _bridgeMoved = _bridgeActive = _noticeUntil = 0f;
         _bridgeWasActive = false;
     }
 
-    private void Release()
-    {
-        foreach (var mover in _movers) LetGo(mover);
-        _peerOnBridge = false;
-    }
-
     /// <summary>Schiebt der eigene Spieler gerade etwas? Er fährt dann mit.</summary>
     public bool IsMoving { get; private set; }
 
-    public string Notice => Time.realtimeSinceStartup < _noticeUntil ? $"{_session.PeerName} is standing on the bridge. It can't move right now." : "";
+    public string Notice
+    {
+        get
+        {
+            if (Time.realtimeSinceStartup >= _noticeUntil) return "";
+            var names = _session.Others.Where(player => _peersOnBridge[player.Slot]).Select(player => player.Name).ToList();
+            return names.Count == 0 ? "" : $"{SteamSession.List(names)} {(names.Count == 1 ? "is" : "are")} standing on the bridge. It can't move right now.";
+        }
+    }
 
     public void Update()
     {
@@ -122,10 +131,10 @@ internal sealed class Movers
             return;
         }
         if (mover.ActiveSince < 0f) mover.ActiveSince = now;
-        if (mover.Peers && now - mover.PeerAt > Lost) LetGo(mover);
+        if (mover.Holder >= 0 && now - mover.PeerAt > Lost) LetGo(mover);
 
         // Alles außer Ruhe: Kamerafahrt, warten auf eine Taste, schieben und nachsehen, ob etwas im Weg steht.
-        var mine = !mover.Peers && fsm.ActiveStateName is not (null or "" or "State 1" or "State 2" or "State 5");
+        var mine = mover.Holder < 0 && fsm.ActiveStateName is not (null or "" or "State 1" or "State 2" or "State 5");
         if (mine) IsMoving = true;
         if (mine || mover.Mine)
         {
@@ -142,7 +151,7 @@ internal sealed class Movers
             return;
         }
         if (!mover.HasTarget) return;
-        var settled = now - mover.ActiveSince > Settles && !mover.Peers && Mathf.Abs(mover.Shown - mover.Target) < 0.0002f;
+        var settled = now - mover.ActiveSince > Settles && mover.Holder < 0 && Mathf.Abs(mover.Shown - mover.Target) < 0.0002f;
         if (settled) { mover.HasTarget = false; Apply(fsm, MovesUp, track, mover.Target); return; }
         mover.Shown = now - mover.ActiveSince < 1f ? mover.Target : Mathf.Lerp(mover.Shown, mover.Target, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         Apply(fsm, MovesUp, track, mover.Shown);
@@ -161,7 +170,7 @@ internal sealed class Movers
 
     private static void LetGo(Mover mover)
     {
-        mover.Peers = false;
+        mover.Holder = -1;
         if (mover.Blocked != null) mover.Blocked.enabled = true;
         mover.Blocked = null;
     }
@@ -195,16 +204,19 @@ internal sealed class Movers
                 var mover = _movers[data[6]];
                 var value = BitConverter.ToSingle(data, 7);
                 if (!float.IsFinite(value) || value is < -0.5f or > 1.5f) return;
-                if (mover.Mine && _session.IsRunningAsGuest == false) return; // beide zugleich: der Host behält es
+                // Mehrere zugleich: Wer den niedrigeren Platz hat, behält es. Der andere lässt los, seine letzte Stellung zählt nicht.
+                var from = _session.Sender;
+                if (mover.Mine && _session.OwnSlot < from || mover.Holder >= 0 && (mover.Holder < from || data[11] == 0 && mover.Holder != from)) return;
                 if (!mover.HasTarget) mover.Shown = mover.Fsm?.FsmVariables.FindFsmFloat(Track)?.Value ?? value;
                 mover.Target = value;
                 mover.HasTarget = true;
                 mover.PeerAt = Time.realtimeSinceStartup;
                 if (data[11] == 0) LetGo(mover);
-                else if (!mover.Peers)
+                else if (mover.Holder != from)
                 {
-                    mover.Peers = true;
-                    if (mover.Fsm?.transform.parent.GetComponent<Collider>() is { enabled: true } handle && handle != null)
+                    var taken = mover.Holder >= 0;
+                    mover.Holder = from;
+                    if (!taken && mover.Fsm?.transform.parent.GetComponent<Collider>() is { enabled: true } handle && handle != null)
                     {
                         handle.enabled = false; // solange er schiebt, kann man es ihm nicht aus der Hand nehmen
                         mover.Blocked = handle;
@@ -212,7 +224,7 @@ internal sealed class Movers
                 }
                 break;
             case Part.OnBridge:
-                _peerOnBridge = data[6] != 0;
+                _peersOnBridge[_session.Sender] = data[6] != 0;
                 break;
         }
     }
@@ -233,7 +245,8 @@ internal sealed class Movers
 
     // ---- Die Brücke im Gear Room
 
-    private bool _onBridge, _peerOnBridge, _bridgeWasActive;
+    private bool _onBridge, _bridgeWasActive;
+    private readonly bool[] _peersOnBridge = new bool[Net.Router.Slots]; // je Platz
     private float _bridgeMoved, _bridgeActive, _noticeUntil, _knownTurn;
     private bool _knownUp;
     private readonly List<(PlayMakerFSM Fsm, FsmState State, Il2CppReferenceArray<FsmTransition> Transitions)> _blocked = new();
@@ -255,7 +268,7 @@ internal sealed class Movers
         if (!active) { if (_blocked.Count > 0) Unblock(); return; }
 
         if (!WorldSync.Watched.ContainsKey(bridge.Fsm.Pointer)) WorldSync.Watched[bridge.Fsm.Pointer] = _ => _bridgeMoved = Time.realtimeSinceStartup;
-        if (_peerOnBridge && _session.IsLinked) Block(); else if (_blocked.Count > 0) Unblock();
+        if (Array.IndexOf(_peersOnBridge, true) >= 0) Block(); else if (_blocked.Count > 0) Unblock();
         Correct(bridge, now);
     }
 
@@ -267,7 +280,7 @@ internal sealed class Movers
         return false;
     }
 
-    /// <summary>Steht der andere auf der Brücke, bewegt sie sich nicht: Er fiele herunter oder stünde plötzlich in der Luft.</summary>
+    /// <summary>Steht ein anderer auf der Brücke, bewegt sie sich nicht: Er fiele herunter oder stünde plötzlich in der Luft.</summary>
     private void Block()
     {
         if (_blocked.Count > 0) return;
@@ -297,7 +310,7 @@ internal sealed class Movers
     }
 
     /// <summary>
-    /// Jeder Klick dreht die Brücke um 45 Grad weiter, gerechnet ab der Stellung im selben Moment. Klicken beide zugleich oder
+    /// Jeder Klick dreht die Brücke um 45 Grad weiter, gerechnet ab der Stellung im selben Moment. Klicken zwei zugleich oder
     /// fehlt einem ein Klick, stünde sie verschieden. Kommt sie zur Ruhe, gilt deshalb der gemeinsame Stand.
     /// </summary>
     private void Correct(PlayMakerFSM bridge, float now)
@@ -343,10 +356,10 @@ internal sealed class Movers
     public void LogState()
     {
         foreach (var mover in _movers)
-            _log.Detail($"Schieber {mover.Path[(mover.Path.LastIndexOf('/') + 1)..]}: '{mover.Fsm?.ActiveStateName}' {mover.Fsm?.FsmVariables.FindFsmFloat(Track)?.Value:0.0000} bei {mover.Fsm?.transform.position.ToString("0.00")}, sichtbar {mover.Fsm?.gameObject.activeInHierarchy}, Mitspieler {mover.Peers} Ziel {mover.HasTarget} {mover.Target:0.0000}");
+            _log.Detail($"Schieber {mover.Path[(mover.Path.LastIndexOf('/') + 1)..]}: '{mover.Fsm?.ActiveStateName}' {mover.Fsm?.FsmVariables.FindFsmFloat(Track)?.Value:0.0000} bei {mover.Fsm?.transform.position.ToString("0.00")}, sichtbar {mover.Fsm?.gameObject.activeInHierarchy}, Mitspieler {mover.Holder} Ziel {mover.HasTarget} {mover.Target:0.0000}");
         foreach (var (path, flag) in Lifts) _log.Detail($"Bühne {flag}: '{Fsms.Find(Root, path)?.ActiveStateName}' {Fsms.Find(Persistent)?.FsmVariables.FindFsmBool(flag)?.Value}");
         var bridge = Fsms.Find(Root, Gears + "GEARS");
-        _log.Detail($"Brücke: '{bridge?.ActiveStateName}' {bridge?.transform.eulerAngles.y:0.0} Höhe {bridge?.transform.localPosition.y:0.00}, gespeichert {Fsms.Find(Persistent)?.FsmVariables.FindFsmFloat("GEAR ROTATE")?.Value} {Fsms.Find(Persistent)?.FsmVariables.FindFsmBool("GEAR UP")?.Value}, darauf {_onBridge}/{_peerOnBridge}, gesperrt {_blocked.Count}, Hinweis '{Notice}'");
+        _log.Detail($"Brücke: '{bridge?.ActiveStateName}' {bridge?.transform.eulerAngles.y:0.0} Höhe {bridge?.transform.localPosition.y:0.00}, gespeichert {Fsms.Find(Persistent)?.FsmVariables.FindFsmFloat("GEAR ROTATE")?.Value} {Fsms.Find(Persistent)?.FsmVariables.FindFsmBool("GEAR UP")?.Value}, darauf {_onBridge}/{string.Join(",", _peersOnBridge)}, gesperrt {_blocked.Count}, Hinweis '{Notice}'");
     }
 #endif
 }

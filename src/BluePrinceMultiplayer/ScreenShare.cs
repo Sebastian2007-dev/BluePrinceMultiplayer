@@ -8,7 +8,7 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Was jemand am Computer tut, sieht der andere auf dessen Monitor. Das Spiel zeichnet die Seiten vor den echten Bildschirm;
+/// Was jemand am Computer tut, sehen die anderen auf dessen Monitor. Das Spiel zeichnet die Seiten vor den echten Bildschirm;
 /// übertragen wird nur diese Schrift, klein und in vier Helligkeiten, und nur wenn sie sich ändert.
 /// </summary>
 internal sealed class ScreenShare
@@ -38,9 +38,9 @@ internal sealed class ScreenShare
     private Texture2D _read;
     private byte[] _sent;
 
-    private Texture2D _picture;
-    private GameObject _screen;
-    private Material _material;
+    private sealed class Display { public Texture2D Picture; public GameObject Screen; public Material Material; }
+
+    private readonly Display[] _shown = new Display[Net.Router.Slots]; // je Platz
 
     public ScreenShare(SteamSession session, DaySync day, PlayerSync players, ActionSync actions, MelonLogger.Instance log)
     {
@@ -57,7 +57,7 @@ internal sealed class ScreenShare
         _inEstate = inEstate;
         _overlay = null;
         _sent = null;
-        Remove();
+        for (var slot = 0; slot < _shown.Length; slot++) Remove(slot);
         Drop(ref _target);
         Drop(ref _read);
     }
@@ -68,17 +68,20 @@ internal sealed class ScreenShare
         item = null;
     }
 
-    private void Remove()
+    private void Remove(int slot)
     {
-        Drop(ref _screen);
-        Drop(ref _material);
-        Drop(ref _picture);
+        if (_shown[slot] is not { } display) return;
+        Drop(ref display.Screen);
+        Drop(ref display.Material);
+        Drop(ref display.Picture);
+        _shown[slot] = null;
     }
 
     public void Update()
     {
         if (!_inEstate) return;
-        if (_screen != null && (_actions.PeerAction != Motions.Act.Terminal || !_session.IsLinked)) Remove();
+        for (var slot = 0; slot < _shown.Length; slot++)
+            if (_shown[slot] != null && _actions.Of(slot).Act != Motions.Act.Terminal) Remove(slot);
         var now = Time.realtimeSinceStartup;
         if (!_actions.IsAtTerminal || !_session.IsLinked || _day.Day == 0) { _sent = null; _since = now; return; }
         if (_failed || now < _next || now - _since < Settle) return;
@@ -165,8 +168,12 @@ internal sealed class ScreenShare
 
     private void OnMessage(byte[] data)
     {
-        if (data[0] != Kind) return;
-        if (!_inEstate || data.Length <= Header || BitConverter.ToInt32(data, 1) != _day.Day || _actions.PeerAction != Motions.Act.Terminal) return;
+        if (data[0] == Kind) Show(_session.Sender, data);
+    }
+
+    private void Show(int slot, byte[] data)
+    {
+        if (!_inEstate || data.Length <= Header || BitConverter.ToInt32(data, 1) != _day.Day || _actions.Of(slot).Act != Motions.Act.Terminal) return;
         var values = new float[8];
         for (var i = 0; i < values.Length; i++) values[i] = BitConverter.ToSingle(data, 5 + i * 4);
         var packed = new byte[Pixels / 4];
@@ -182,22 +189,23 @@ internal sealed class ScreenShare
             _log.Unusual($"Bildschirm des Mitspielers verworfen: {e.Message}");
             return;
         }
-        Show(packed);
+        var screen = Paint(slot, packed).transform;
         var rotation = new Quaternion(values[3], values[4], values[5], values[6]).normalized;
         var half = Mathf.Tan(Mathf.Clamp(values[7], 10f, 120f) * 0.5f * Mathf.Deg2Rad) * Depth;
         var center = new Vector3((Left + Right) / 2f * half, (Bottom + Top) / 2f * half, Depth);
-        _screen.transform.SetPositionAndRotation(new Vector3(values[0], values[1], values[2]) + rotation * center, rotation);
-        _screen.transform.localScale = new Vector3((Right - Left) * half, (Top - Bottom) * half, 1f);
+        screen.SetPositionAndRotation(new Vector3(values[0], values[1], values[2]) + rotation * center, rotation);
+        screen.localScale = new Vector3((Right - Left) * half, (Top - Bottom) * half, 1f);
     }
 
-    private void Show(byte[] packed)
+    private GameObject Paint(int slot, byte[] packed)
     {
-        if (_screen == null)
+        if (_shown[slot]?.Screen == null)
         {
-            Remove();
-            _picture = new Texture2D(Width, Height, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
-            _material = new Material(Shader.Find("Sprites/Default")) { mainTexture = _picture };
-            _screen = new GameObject("Peer Screen");
+            Remove(slot);
+            var fresh = _shown[slot] = new Display();
+            fresh.Picture = new Texture2D(Width, Height, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
+            fresh.Material = new Material(Shader.Find("Sprites/Default")) { mainTexture = fresh.Picture };
+            fresh.Screen = new GameObject("Peer Screen");
             var mesh = new Mesh
             {
                 vertices = new Il2CppStructArray<Vector3>(new[] { new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(-0.5f, 0.5f), new Vector3(0.5f, 0.5f) }),
@@ -205,8 +213,8 @@ internal sealed class ScreenShare
                 colors = new Il2CppStructArray<Color>(new[] { Color.white, Color.white, Color.white, Color.white }),
                 triangles = new Il2CppStructArray<int>(new[] { 0, 2, 1, 2, 3, 1 }),
             };
-            _screen.AddComponent<MeshFilter>().mesh = mesh;
-            _screen.AddComponent<MeshRenderer>().sharedMaterial = _material;
+            fresh.Screen.AddComponent<MeshFilter>().mesh = mesh;
+            fresh.Screen.AddComponent<MeshRenderer>().sharedMaterial = fresh.Material;
         }
         var colors = new byte[Pixels * 4];
         for (var i = 0; i < Pixels; i++)
@@ -218,16 +226,18 @@ internal sealed class ScreenShare
             colors[i * 4 + 2] = 150;
             colors[i * 4 + 3] = (byte)(light * 85);
         }
-        _picture.SetPixelData(new Il2CppStructArray<byte>(colors), 0);
-        _picture.Apply(true);
+        var display = _shown[slot];
+        display.Picture.SetPixelData(new Il2CppStructArray<byte>(colors), 0);
+        display.Picture.Apply(true);
+        return display.Screen;
     }
 
 #if DEV
     /// <summary>Zeigt das eigene Bild wie das eines Mitspielers.</summary>
     public void TestShow()
     {
-        if (_sent != null) OnMessage(_sent);
-        _log.Detail($"Bildschirm: gesendet {_sent?.Length}, gezeigt {_screen != null} {_screen?.transform.position.ToString()}, gescheitert {_failed}");
+        if (_sent != null && _session.IsLinked) Show(_session.Others[0].Slot, _sent);
+        _log.Detail($"Bildschirm: gesendet {_sent?.Length}, gezeigt {string.Join("/", Array.ConvertAll(_shown, display => display?.Screen?.transform.position.ToString()))}, gescheitert {_failed}");
     }
 #endif
 }

@@ -1,3 +1,4 @@
+using System.Linq;
 using MelonLoader;
 using UnityEngine;
 
@@ -58,12 +59,12 @@ internal sealed class StepShare
         if (change.Value != 0) return;
         _done = true;
         var total = steps.FsmVariables.GetFsmInt("STEPS").Value;
-        var own = Share(total, _day.Day, !_session.IsRunningAsGuest);
+        var own = Share(total, _day.Day, _session.Others.Count(player => player.Slot < _session.OwnSlot), _session.Others.Count + 1);
         change.Value = own - total;
         steps.SendEvent("Update");
         _log.Detail($"Schritte aufgeteilt: {own} von {total}, Zähler steht auf {steps.FsmVariables.GetFsmInt("STEPS").Value}");
     }
 
-    /// <summary>Beide rechnen für sich und kommen zusammen auf die volle Zahl. Der übrige Schritt wechselt mit der Tagesnummer.</summary>
-    public static int Share(int total, int day, bool host) => total / 2 + (total % 2 != 0 && (day % 2 == 0) == host ? 1 : 0);
+    /// <summary>Jeder rechnet für sich, zusammen kommen alle auf die volle Zahl. Übrige Schritte wandern mit der Tagesnummer reihum.</summary>
+    public static int Share(int total, int day, int index, int count) => total / count + ((index + day) % count < total % count ? 1 : 0);
 }

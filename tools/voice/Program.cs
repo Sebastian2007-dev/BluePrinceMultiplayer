@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using BluePrinceMultiplayer.Net;
 using BluePrinceMultiplayer.Voice;
 
 // Prüft die Stimme ohne Spiel. Es kommt nie Ton aus den Lautsprechern, und vom Mikrofon bleiben nur Zahlen.
@@ -11,6 +13,7 @@ var what = args.Length > 1 ? args[1] : "alles";
 float[] a = Load("a"), b = Load("b");
 Console.WriteLine($"Sprache: {a.Length / (float)Rate:0.0} s und {b.Length / (float)Rate:0.0} s, Pegel {Db(Rms(a)):0} und {Db(Rms(b)):0} dB");
 if (what is "alles" or "kette") { Chain(); Detector(); }
+if (what is "alles" or "netz") { Routes(); Crowded(); Frozen(); }
 if (what is "alles" or "echo") { Echo(); Noise(); }
 if (what is "alles" or "raum") { Space(); Load_(); }
 if (what is "alles" or "geraete") Devices();
@@ -110,7 +113,7 @@ void Chain()
         var quality = Likeness(speech, heard, delay);
         Check($"Kette, Verlust {loss:0%}, Schwankung {jitter * 1000:0} ms, Uhr {(drift - 1) * 1e6:+0;-0;0} ppm, {speech.Length / Rate} s",
             quality > (loss > 0.1 || drift > 1.1 ? 0.75 : 0.85) && delay < (loss > 0.1 || drift > 1.1 ? 0.25 : 0.2) && worst < 16,
-            $"Verzögerung {delay * 1000:0} ms, Ähnlichkeit {quality:0.00}, {packets} Pakete, {bytes * 8 / (packets * 0.02) / 1000:0} kbit/s, verloren {buffer.Lost}, geflickt {buffer.Repaired}, verspätet {buffer.Late}, übersprungen {buffer.Skipped}, überbrückt {buffer.Stretched}, Puffer im Mittel {depth / Math.Max(1, reads):0.0}, höchstens {worst}, Ziel {buffer.Target}");
+            $"Verzögerung {delay * 1000:0} ms, Ähnlichkeit {quality:0.00}, {packets} Pakete, {bytes * 8 / (packets * 0.02) / 1000:0} kbit/s, ergänzt {buffer.Restored}, verloren {buffer.Lost}, geflickt {buffer.Repaired}, verspätet {buffer.Late}, übersprungen {buffer.Skipped}, überbrückt {buffer.Stretched}, Puffer im Mittel {depth / Math.Max(1, reads):0.0}, höchstens {worst}, Ziel {buffer.Target}");
     });
 
     // Ladepause: eine Sekunde Pakete kommt auf einmal
@@ -141,6 +144,129 @@ void Chain()
     }
     catch (Exception e) { problem = e.ToString(); }
     Check("Zufällige Daten", problem == "", problem == "" ? "kein Fehler" : problem);
+}
+
+// ---- Netz: vier Spieler an einem nachgestellten Draht
+
+(Net Wire, Router[] All) Meet(int players, Func<int, int> capacity = null)
+{
+    var wire = new Net(players, capacity ?? (_ => int.MaxValue));
+    var all = Enumerable.Range(0, players).Select(i => new Router(wire.End(i), i == 0) { OwnSlot = i }).ToArray();
+    for (var i = 1; i < players; i++) { all[0].Open(i, (uint)i); all[i].Open(0, 0); all[0].Link(i); }
+    return (wire, all);
+}
+
+static List<(int From, string Text)> Games(Router router)
+{
+    var list = new List<(int, string)>();
+    while (router.TryTake(out var m)) if (m.Type == Msg.Game) list.Add((m.From, System.Text.Encoding.UTF8.GetString(m.Data)));
+    return list;
+}
+
+static byte[] Bytes(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+
+void Routes()
+{
+    var (_, all) = Meet(4);
+    for (var n = 0; n < 200; n++)
+        for (var i = 0; i < 4; i++) all[i].Send(Msg.Game, Router.All, Bytes($"{i}:{n}"), Lane.Game, true);
+    all[1].Send(Msg.Game, 2, Bytes("nur 2"), Lane.Game, true);
+    all[3].Send(Msg.Game, 0, Bytes("nur Host"), Lane.Game, true);
+    all[0].Send(Msg.Game, 3, Bytes("nur 3"), Lane.Game, true);
+    Thread.Sleep(300);
+    var got = all.Select(Games).ToArray();
+    var ok = true;
+    for (var i = 0; i < 4; i++)
+        for (var j = 0; j < 4; j++)
+        {
+            var texts = got[i].Where(x => x.From == j && x.Text.Contains(':')).Select(x => x.Text);
+            ok &= texts.SequenceEqual(i == j ? Array.Empty<string>() : Enumerable.Range(0, 200).Select(n => $"{j}:{n}"));
+        }
+    Check("Alle bekommen alles in Reihenfolge", ok, string.Join(", ", got.Select(x => x.Count)) + " Nachrichten");
+    var single = string.Join(" | ", got.Select((x, i) => i + ": " + string.Join(",", x.Where(y => !y.Text.Contains(':')).Select(y => y.From + " " + y.Text))));
+    Check("Einzelne Empfänger", single == "0: 3 nur Host | 1:  | 2: 1 nur 2 | 3: 0 nur 3", single);
+
+    // Ein Gast gibt sich als jemand anders aus
+    all[2].OwnSlot = 0;
+    all[2].Send(Msg.Game, Router.All, Bytes("gefälscht"), Lane.Game, true);
+    Thread.Sleep(50);
+    Check("Falscher Absender wird berichtigt", Games(all[1]) is [(2, "gefälscht")], "kommt als Platz 2 an");
+
+    Games(all[3]);
+    all[0].Close(3);
+    all[1].Send(Msg.Game, Router.All, Bytes("ohne 3"), Lane.Game, true);
+    Thread.Sleep(50);
+    Check("Wer weg ist, bekommt nichts mehr", Games(all[3]).Count == 0 && Games(all[2]).Any(x => x.Text == "ohne 3"), "");
+    foreach (var router in all) router.Dispose();
+}
+
+// Der Spielstand verstopft eine langsame Leitung, Nachrichten und Stimme müssen trotzdem durch
+void Crowded()
+{
+    var (wire, all) = Meet(3, _ => 400_000); // Bytes je Sekunde
+    all[0].SetListens(1, true);
+    all[0].SetListens(2, true);
+    var arrivals = new List<double>();
+    all[1].VoiceReceived = (_, packet) => { lock (arrivals) arrivals.Add(Router.Now - BitConverter.ToDouble(packet, 0)); };
+    var save = new byte[30000];
+    var random = new Random(3);
+    random.NextBytes(save);
+    for (var i = 0; i < 40; i++) { save[0] = (byte)i; all[0].Send(Msg.Game, 1, save, Lane.Bulk, true); }
+    var game = new List<double>();
+    int order = 0, count = 0;
+    var right = true;
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    for (var i = 0; watch.Elapsed.TotalSeconds < 5; i++)
+    {
+        if (i < 150) all[2].Send(Msg.Voice, Router.All, BitConverter.GetBytes(Router.Now).Concat(new byte[120]).ToArray(), Lane.Live, false);
+        if (i < 150 && i % 5 == 0) all[2].Send(Msg.Game, Router.All, BitConverter.GetBytes(Router.Now), Lane.Game, true);
+        while (all[1].TryTake(out var m))
+            if (m.Type == Msg.Game && m.Data.Length == 30000) { right &= m.Data[0] == order++ && m.Data.Skip(1).SequenceEqual(save.Skip(1)); count++; }
+            else if (m.Type == Msg.Game) game.Add(m.At - BitConverter.ToDouble(m.Data, 0));
+        Thread.Sleep(15);
+    }
+    Check("Spielstand kommt vollständig an", right && count == 40, $"{count} von 40 Stücken");
+    Check("Stimme wartet nicht auf den Spielstand", arrivals.Count == 150 && arrivals.Max() < 0.12, $"{arrivals.Count} von 150 Paketen, im Mittel {arrivals.Average() * 1000:0} ms, höchstens {arrivals.Max() * 1000:0} ms");
+    Check("Nachrichten auch nicht", game.Count == 30 && game.Max() < 0.2, $"{game.Count} von 30, höchstens {game.Max() * 1000:0} ms");
+
+    // Nimmt Steam eine Weile nichts an, darf nichts fehlen
+    wire.Refuse = true;
+    for (var i = 0; i < 500; i++) all[1].Send(Msg.Game, 0, Bytes(i.ToString()), Lane.Game, true);
+    Thread.Sleep(100);
+    wire.Refuse = false;
+    Thread.Sleep(300);
+    Check("Volle Warteschlange", Games(all[0]).Where(x => x.From == 1).Select(x => x.Text).SequenceEqual(Enumerable.Range(0, 500).Select(i => i.ToString())), "500 Nachrichten, in Reihenfolge");
+    foreach (var router in all) router.Dispose();
+}
+
+// Beim Host und beim Hörer hängt das Spiel. Die Stimme eines Gasts muss den anderen trotzdem flüssig erreichen.
+void Frozen()
+{
+    var (_, all) = Meet(3);
+    all[0].SetListens(2, true);
+    List<float> heard = new(), straight = new(); // straight: dasselbe ohne Netz, als Maßstab
+    VoiceBuffer buffer = new(), near = new();
+    all[2].VoiceReceived = (_, packet) => buffer.Push(packet, VoiceEngine.Now);
+    var silence = new float[Block];
+    using var sender = new VoiceSender(false, NoiseFilter.Off, packet => { all[1].Send(Msg.Voice, Router.All, packet, Lane.Live, false); near.Push(packet, VoiceEngine.Now); });
+    var into = new float[Frame];
+    using (var warm = new VoiceSender(false, NoiseFilter.Off, packet => { var first = new VoiceBuffer(); first.Push(packet, 0); first.Read(into); })) // der erste Aufruf dauert 0,2 s
+        foreach (var block in Blocks(a.Take(Rate).ToArray())) warm.Push(block, silence, 0, true, true);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    double next = 0, read = 0;
+    foreach (var block in Blocks(a.Take(Rate * 6).ToArray())) // niemand ruft TryTake auf
+    {
+        while (watch.Elapsed.TotalSeconds < next) Thread.Sleep(1);
+        next += 0.01;
+        sender.Push(block, silence, 0, true, true);
+        while (read < next) { read += 0.02; if (!buffer.Read(into)) Array.Clear(into); heard.AddRange(into); if (!near.Read(into)) Array.Clear(into); straight.AddRange(into); }
+    }
+    var said = a.Take(Rate * 6).ToArray();
+    float delay = Delay(said, heard), plain = Delay(said, straight);
+    float like = Likeness(said, heard, delay), best = Likeness(said, straight, plain);
+    Check("Stimme, während die Spiele hängen", like > best - 0.05 && delay - plain < 0.08 && buffer.Lost == 0 && buffer.Late == 0 && buffer.Stretched == 0,
+        $"Verzögerung {delay * 1000:0} ms (ohne Netz {plain * 1000:0}), Ähnlichkeit {like:0.00} (ohne Netz {best:0.00}), {buffer.Received} Pakete, verloren {buffer.Lost}, verspätet {buffer.Late}, überbrückt {buffer.Stretched}, übersprungen {buffer.Skipped} (ohne Netz {near.Skipped})");
+    foreach (var router in all) router.Dispose();
 }
 
 // Lautstärkeverlauf in 20-ms-Schritten vergleichen, das ist unempfindlich gegen Opus
@@ -334,12 +460,104 @@ void Devices()
         System.Threading.Thread.Sleep(100);
         loudest = Math.Max(loudest, engine.Level);
         if (engine.IsTalking) talking++;
-        sent = engine.Buffer.Received;
+        sent = engine.TestBuffer.Received;
     }
     var whole = (engine.Blocks - blocks) / 100.0 / watch.Elapsed.TotalSeconds;
     Check("Aufnahme ohne Lücken", whole > 0.97 && engine.Openings == 1, $"{whole:0.0%} der Zeit, {engine.Openings}-mal geöffnet");
-    Check("Mikrofon über Windows", engine.IsOpen && engine.Trouble == AudioTrouble.None, $"offen {engine.IsOpen}, gefiltert {engine.IsFiltered}, lautester Pegel {Db(loudest):0} dB, Sprache erkannt {talking * 100 / 80} % der Zeit, {sent} Pakete, Puffer {engine.Buffer.Depth}, übersprungen {engine.Buffer.Skipped}, Meldung '{engine.Problem}' {engine.Trouble}");
+    Check("Mikrofon über Windows", engine.IsOpen && engine.Trouble == AudioTrouble.None, $"offen {engine.IsOpen}, gefiltert {engine.IsFiltered}, lautester Pegel {Db(loudest):0} dB, Sprache erkannt {talking * 100 / 80} % der Zeit, {sent} Pakete, Puffer {engine.TestBuffer.Depth}, übersprungen {engine.TestBuffer.Skipped}, Meldung '{engine.Problem}' {engine.Trouble}");
     engine.UsesMicrophone = false;
     System.Threading.Thread.Sleep(300);
-    Check("Mikrofon wieder zu", !engine.IsOpen, $"offen {engine.IsOpen}");
+    Check("Mikrofon wieder zu", !engine.IsReady, $"bereit {engine.IsReady}");
+
+    // Mit Sprechtaste steht das Mikrofon bereit und läuft nur, solange man sie hält
+    engine.Free = engine.Test = false;
+    engine.MayKey = engine.Sends = engine.UsesMicrophone = true;
+    var packets = 0;
+    engine.Outgoing = _ => Interlocked.Increment(ref packets);
+    Thread.Sleep(3000);
+    var (idle, count) = (!engine.IsOpen && engine.IsReady, engine.Blocks);
+    Thread.Sleep(1000);
+    Check("Mikrofon ruht ohne Taste", idle && engine.Blocks == count && packets == 0, $"bereit {engine.IsReady}, offen {engine.IsOpen}, {engine.Blocks - count} Blöcke aufgenommen, {packets} Pakete");
+    var took = new List<int>();
+    for (var i = 0; i < 4; i++)
+    {
+        packets = 0;
+        engine.Key = true;
+        Thread.Sleep(1000);
+        engine.Key = false;
+        Thread.Sleep(900);
+        took.Add(engine.StartTook);
+        Check($"Taste {i + 1}", packets is > 50 and < 66 && !engine.IsOpen, $"erster Ton nach {engine.StartTook} ms, {packets} Pakete in 1,2 s, danach offen {engine.IsOpen}");
+    }
+    Check("Start auf Tastendruck", took.Max() < 100 && !engine.StaysOpen, $"{string.Join(", ", took)} ms");
+}
+
+/// <summary>Nachgestelltes Netz: Verbindung 0 führt zum Host, 1 bis 3 vom Host zu den Gästen. 15 ms unterwegs, drei Spuren, begrenzte Leitung.</summary>
+internal sealed class Net
+{
+    private readonly object _lock = new();
+    private readonly List<(double At, uint Via, byte[] Data)>[] _arriving;
+    private readonly Dictionary<(int, int), Line> _lines = new();
+    private readonly Func<int, int> _speed;
+    public volatile bool Refuse;
+
+    private sealed class Line
+    {
+        public readonly Queue<byte[]>[] Lanes = { new(), new(), new() };
+        public double Free;
+        public int Waiting;
+    }
+
+    public Net(int players, Func<int, int> speed)
+    {
+        _speed = speed;
+        _arriving = Enumerable.Range(0, players).Select(_ => new List<(double, uint, byte[])>()).ToArray();
+    }
+
+    public ITransport End(int who) => new Side(this, who);
+
+    private sealed class Side : ITransport
+    {
+        private readonly Net _net;
+        private readonly int _who;
+        public Side(Net net, int who) { _net = net; _who = who; }
+        private int Other(uint connection) => _who == 0 ? (int)connection : 0;
+        public void Add(uint connection) { lock (_net._lock) _net._lines[(_who, Other(connection))] = new Line(); }
+        public void Dispose() { }
+        public int Pending(uint connection) { lock (_net._lock) return _net._lines[(_who, Other(connection))].Waiting; }
+
+        public bool Send(uint connection, byte[] data, Lane lane, bool reliable)
+        {
+            lock (_net._lock)
+            {
+                var line = _net._lines[(_who, Other(connection))];
+                if (reliable && (_net.Refuse || line.Waiting > 512 * 1024)) return false;
+                line.Lanes[(int)lane].Enqueue((byte[])data.Clone());
+                line.Waiting += data.Length;
+                return true;
+            }
+        }
+
+        public int Receive(Action<uint, byte[]> take)
+        {
+            List<(double At, uint Via, byte[] Data)> here;
+            lock (_net._lock)
+            {
+                var now = Router.Now;
+                foreach (var ((from, to), line) in _net._lines)
+                    while (line.Free <= now && Array.Find(line.Lanes, lane => lane.Count > 0) is { } first)
+                    {
+                        // in Stücken von 1200 Bytes: So lange hält ein großes Paket die anderen auf
+                        var data = first.Dequeue();
+                        line.Waiting -= data.Length;
+                        line.Free = Math.Max(line.Free, now - 0.02) + data.Length / (double)_net._speed(to);
+                        _net._arriving[to].Add((line.Free + 0.015, (uint)(to == 0 ? from : 0), data));
+                    }
+                here = _net._arriving[_who].Where(x => x.At <= now).OrderBy(x => x.At).ToList();
+                _net._arriving[_who].RemoveAll(x => x.At <= now);
+            }
+            foreach (var (_, via, data) in here) take(via, data);
+            return here.Count;
+        }
+    }
 }

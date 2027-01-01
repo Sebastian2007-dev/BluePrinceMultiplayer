@@ -1,6 +1,6 @@
 # Raumklang und Voice-Chat: Planung
 
-**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod, der Voice-Chat (V2 bis V4) seit 0.20.0. Beides ist auf einem Rechner geprüft, aber noch nicht zu zweit und nicht nach Gehör. Was anders gebaut wurde als geplant, steht in Abschnitt 8.
+**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod, der Voice-Chat (V2 bis V4) seit 0.20.0, seit 0.21.0 für bis zu vier Spieler und mit eigenem Netz-Thread. Beides ist auf einem Rechner geprüft, aber noch nicht zu zweit und nicht nach Gehör. Was anders gebaut wurde als geplant, steht in Abschnitt 8.
 
 **Ziel:** Zuerst eine Klang-Engine, die weiß, wo Wände, Türen und Räume sind. Darauf ein Voice-Chat, bei dem man den anderen so hört, als stünde er wirklich im Haus.
 
@@ -223,9 +223,9 @@ Sind beide zusätzlich in Discord, hört man jeden doppelt, und der Raumklang is
 ## 7. Datenschutz und Sicherheit
 
 - Der Voice-Chat ist **aus**, bis jeder ihn für sich einschaltet. Vorher wird das Mikrofon nicht geöffnet.
-- Ist das Mikrofon offen, sieht man das immer.
+- Wird gesprochen, sieht man das immer. Mit der Sprechtaste nimmt das Mikrofon schon vorher auf, damit die erste Silbe nicht fehlt. Diese Zehntelsekunden bleiben im Arbeitsspeicher und gehen erst auf Tastendruck hinaus.
 - Nichts wird gespeichert, auch nicht im Protokoll. Dort stehen nur Zahlen wie Pegel, Verluste und Verzögerung.
-- Stimme geht ausschließlich über Steam an den verbundenen Mitspieler.
+- Stimme geht ausschließlich über Steam an die verbundenen Mitspieler. Bei mehr als zweien reicht der Host sie weiter.
 - Stummschalten des anderen wirkt sofort und örtlich.
 - Empfangene Pakete werden auf Größe und Anzahl geprüft, bevor sie an den Codec gehen.
 - Streamer-Modus: Stimme des anderen auf Wunsch stumm, weil sie sonst im Stream landet.
@@ -245,11 +245,13 @@ Sind beide zusätzlich in Discord, hört man jeden doppelt, und der Raumklang is
 | `Voice/VoiceSender`, `VoiceBuffer` | Opus, Reihenfolge, Lücken, Zeitausgleich |
 | `Voice/VoiceSpace` | Dämpfung, Richtung und Hall der Stimme |
 
-Aufnahme und Packen laufen in einem eigenen Thread, Auspacken und Wiedergabe in einem zweiten, damit ein Ruckler im Spiel keine Aussetzer erzeugt. Unity-Objekte werden nur im Hauptthread angefasst. Fehlt `webrtc-apm.dll` oder lädt sie nicht, fallen nur Echo- und Rauschfilter weg.
+Aufnahme und Packen laufen in einem eigenen Thread, Auspacken und Wiedergabe in einem zweiten, das Netz in einem dritten, damit ein Ruckler im Spiel keine Aussetzer erzeugt. Unity-Objekte werden nur im Hauptthread angefasst. Fehlt `webrtc-apm.dll` oder lädt sie nicht, fallen nur Echo- und Rauschfilter weg.
 
 **Anders als geplant:** Aufnahme und Wiedergabe gehen direkt über Windows statt über Unity. Das spart Verzögerung, kommt ohne Ton-Code unter IL2CPP aus, und der Vergleichston gegen Echo musste ohnehin von dort kommen. Dafür rechnet der Mod Dämpfung, Richtung und Hall der Stimme selbst, mit den Werten aus `SoundField`. Alles im Ordner `Voice` kennt Unity nicht und lässt sich deshalb mit [tools/voice](../tools/voice/README.md) ohne Spiel prüfen.
 
 **Bildrate:** Ein offenes Mikrofon kostet auf dem Entwicklungsrechner (Laptop, Spiel verdeckt im Hintergrund) etwa 3 von 25 Bildern je Sekunde. Das liegt nicht am Mod: Öffnet ein fremdes Programm das Mikrofon bei abgeschaltetem Voice-Chat, ist der Verlust gleich groß, auch mit abgeschalteten Klangeffekten von Windows. Reines Zuhören kostet nichts Messbares. Deshalb bleibt das Mikrofon zu, solange der andere nicht mithört. Der Mod selbst braucht beim Sprechen 2 % eines Prozessorkerns, neben dem laufenden Spiel bis zu 7 %.
+
+**Verluste (0.21.0):** Jedes Paket trägt das vorige noch einmal mit. Im Prüfstand fehlen bei 5 % verlorenen Paketen danach 4 von 999, bei 15 % sind es 25 von 999. Auch diese Lücken werden überblendet.
 
 ## 9. Phasen
 
@@ -342,7 +344,7 @@ Auf dem Prüfstand liegt die Verzögerung samt nachgestelltem Netz von 30 ms bei
 
 ## 12. Offene Entscheidungen
 
-Die ersten beiden sind in 0.20.0 so umgesetzt wie vorgeschlagen und lassen sich nach dem Test noch ändern.
+Die ersten beiden sind seit 0.20.0 so umgesetzt wie vorgeschlagen und lassen sich nach dem Test noch ändern.
 
 1. **Soll man sich auch quer durchs Haus hören können?** Vorschlag: Der Host wählt, voreingestellt ist **Proximity**.
 2. **Sprechtaste oder freies Sprechen?** Vorschlag: Sprechtaste `V`, änderbar. Auch [Valve rät](https://partner.steamgames.com/doc/features/voice), beides anzubieten und dauerndes Senden nicht voreinzustellen.

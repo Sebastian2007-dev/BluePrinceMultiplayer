@@ -256,7 +256,11 @@ internal sealed class ExperimentSync
     private void Start(PlayMakerFSM engine, int cause, int effect, bool news, string[] texts)
     {
         if (cause is < 1 or > 40 || effect is < 1 or > 40 || cause == _cause && effect == _effect) return;
-        if (_cause != 0 && !_session.IsRunningAsGuest) { SendStart(false); return; } // beide gleichzeitig: der Host gilt
+        if (_cause != 0 && _session.Sender != 0) // zwei gleichzeitig: Es gilt, was der Host zuerst wusste
+        {
+            if (!_session.IsRunningAsGuest) SendStart(false);
+            return;
+        }
         var restart = _cause != 0;
         _cause = cause;
         _effect = effect;
@@ -269,7 +273,7 @@ internal sealed class ExperimentSync
         _log.Detail($"Experiment des Mitspielers: Bedingung {cause}, Wirkung {effect}, {text}");
         PinNote(texts);
         if (restart || engine.ActiveStateName == Idle) engine.Fsm.SetState(Begins);
-        if (news && text.Length > 0) _chat.Add($"{_session.PeerName} started an experiment: {Hud.Plain(text)}", 14f);
+        if (news && text.Length > 0) _chat.Add($"{_session.SenderName} started an experiment: {Hud.Plain(text)}", 14f);
     }
 
     /// <summary>Erfolge zählen für beide, ebenso Bedingungen, die nur einige Male gelten.</summary>

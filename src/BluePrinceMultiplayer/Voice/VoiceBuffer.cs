@@ -31,6 +31,8 @@ internal sealed class VoiceBuffer
     public int Received { get; private set; }
     public int Lost { get; private set; }
     public int Repaired { get; private set; }
+    /// <summary>Verlorene Pakete, die vollständig im nächsten steckten.</summary>
+    public int Restored { get; private set; }
     public int Late { get; private set; }
     public int Skipped { get; private set; }
     /// <summary>So oft war der Puffer leer und wurde überbrückt.</summary>
@@ -43,13 +45,14 @@ internal sealed class VoiceBuffer
     /// <param name="now">Sekunden einer gleichmäßigen Uhr.</param>
     public void Push(ReadOnlySpan<byte> packet, double now)
     {
-        if (packet.Length is <= VoicePacket.Head or > VoicePacket.MaxSize) return;
+        if (packet.Length is <= VoicePacket.Head or > VoicePacket.MaxSize || packet[2] >= packet.Length - VoicePacket.Head) return;
+        var own = packet.Length - packet[2];
         lock (_lock)
         {
             var number = Unwrap(packet[0] | packet[1] << 8);
             Received++;
             // Schwankt die Ankunft, wartet der Puffer etwas länger
-            if (_newest >= 0 && (packet[2] & VoicePacket.First) == 0 && number > _lastNumber && number - _lastNumber < 10)
+            if (_newest >= 0 && (packet[3] & VoicePacket.First) == 0 && number > _lastNumber && number - _lastNumber < 10)
             {
                 var off = Math.Min(0.2, Math.Abs(now - _lastArrival - (number - _lastNumber) * 0.02));
                 _jitter += (off - _jitter) * (off > _jitter ? 0.15 : 0.01);
@@ -58,7 +61,12 @@ internal sealed class VoiceBuffer
             _lastArrival = now;
             _lastNumber = number;
             if (_playing && number < _at || !_playing && number < _at && _at - number < 200) { Late++; return; }
-            _waiting[number] = packet[2..].ToArray();
+            _waiting[number] = packet[3..own].ToArray();
+            if (packet[2] > 1 && !_waiting.ContainsKey(number - 1) && (_playing ? number - 1 >= _at : number - 1 >= _at || _at - number > 200))
+            {
+                _waiting[number - 1] = packet[own..].ToArray();
+                Restored++;
+            }
             _newest = Math.Max(_newest, number);
             while (_waiting.Count > MaxWaiting) RemoveFirst();
         }
@@ -157,7 +165,11 @@ internal sealed class VoiceBuffer
         {
             // Noch nichts da: kurz überbrücken und auf dasselbe Paket warten. Wer hier weiterzählt, käme nie mehr nach.
             Stretched++;
-            _missing++;
+            if (_missing++ == 0) // zu knapp bemessen: gleich etwas länger warten
+            {
+                _jitter = Math.Min(0.06, _jitter + 0.01);
+                Target = Math.Clamp(Least + (int)(_jitter * 2 / 0.02), Least, Most);
+            }
             Decode(default, into, false);
             _gain = Ramp(into, _gain, 1f - (float)_missing / GiveUp);
             return _missing >= GiveUp;

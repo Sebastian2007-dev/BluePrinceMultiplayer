@@ -246,8 +246,8 @@ internal sealed class RoomPuzzles
     {
         foreach (var entry in _entries.Values)
         {
-            if (!entry.Peers && entry.Lineup != null) SendLineup(entry);
-            if (!entry.Peers && entry.Riddle != null) SendRiddle(entry);
+            if (entry.Lineup != null) SendLineup(entry);
+            if (entry.Riddle != null) SendRiddle(entry);
             if (entry.Reached != 0) SendStage(entry);
         }
     }

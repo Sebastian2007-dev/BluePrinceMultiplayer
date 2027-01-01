@@ -7,7 +7,7 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Die Türen, hinter denen Räume gezogen werden. Sperrt sie, solange der Mitspieler oder das Spiel an ihrem Feld arbeitet,
+/// Die Türen, hinter denen Räume gezogen werden. Sperrt sie, solange ein Mitspieler oder das Spiel an ihrem Feld arbeitet,
 /// und öffnet sie, wenn dahinter ein Raum des Mitspielers steht.
 /// </summary>
 internal sealed class Doors
@@ -31,12 +31,9 @@ internal sealed class Doors
         public float LostSince; // seit wann sie erledigt ist oder hängt, obwohl hinter ihr nichts steht
         public List<(FsmTransition Click, FsmState Normal, FsmState Wait)> Clicks;
 
-        public bool LeadsTo(int tile)
-        {
-            if (Outer) return tile == RoomBuilder.OuterTile;
-            var target = Target?.Value;
-            return target != null && target.name == "Tile " + tile;
-        }
+        /// <summary>Feld hinter der Tür, 0: noch unbekannt.</summary>
+        public int Tile => Outer ? RoomBuilder.OuterTile : Target?.Value is { } target && target != null && target.name.StartsWith("Tile ") && int.TryParse(target.name[5..], out var tile) ? tile : 0;
+        public bool LeadsTo(int tile) => tile != 0 && Tile == tile;
     }
 
     private readonly List<Door> _doors = new();
@@ -66,13 +63,13 @@ internal sealed class Doors
     }
 
     /// <summary>Gesperrte Türen führen den Klick in ihren Wartezustand zurück. Regelmäßig aufrufen, neue Türen kennen ihr Feld erst später.</summary>
-    public void Block(int tile, bool all)
+    public void Block(HashSet<int> tiles, bool all)
     {
         for (var i = _doors.Count - 1; i >= 0; i--)
         {
             var door = _doors[i];
             if (door.Fsm == null) { _doors.RemoveAt(i); continue; }
-            var blocked = all || tile != 0 && door.LeadsTo(tile);
+            var blocked = all || tiles.Count > 0 && tiles.Contains(door.Tile);
             if (door.Clicks is { Count: > 0 } known && door.Fsm.Fsm.GetState(known[0].Normal.Name)?.Pointer != known[0].Normal.Pointer)
             {
                 door.Clicks = null; // das Spiel hat den Automaten der Tür ausgetauscht
@@ -234,10 +231,10 @@ internal sealed class Doors
     }
 
     /// <summary>Hat dieser Klick eine gesperrte Tür getroffen? Null: Es ist keine dieser Türen.</summary>
-    public (bool Blocked, string Place)? Clicked(Fsm fsm)
+    public (bool Blocked, string Place, int Tile)? Clicked(Fsm fsm)
     {
         foreach (var door in _doors)
-            if (door.Fsm != null && door.Fsm.Fsm.Pointer == fsm.Pointer) return (door.Blocked, door.Outer ? "outside" : door.Target?.Value?.name ?? "?");
+            if (door.Fsm != null && door.Fsm.Fsm.Pointer == fsm.Pointer) return (door.Blocked, door.Outer ? "outside" : door.Target?.Value?.name ?? "?", door.Tile);
         return null;
     }
 

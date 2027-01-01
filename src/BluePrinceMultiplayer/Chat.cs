@@ -24,11 +24,11 @@ internal sealed class Chat
     private readonly LobbySync _lobby;
     private readonly List<Entry> _entries = new();
     private readonly StringBuilder _typed = new();
-    private bool _inEstate, _justOpened, _wasLinked;
-    private string _peer = "", _lastNotice = "", _lastDayNotice = "";
+    private bool _inEstate, _justOpened;
+    private string _lastNotice = "", _lastDayNotice = "";
     private int _releaseKeyboard;
 
-    /// <summary>Zeilen, die mit / beginnen, gehen hierhin statt an den Mitspieler.</summary>
+    /// <summary>Zeilen, die mit / beginnen, gehen hierhin statt an die Mitspieler.</summary>
     public Action<string> Command { private get; set; }
 
     /// <summary>Liefert zu einer angefangenen Befehlszeile die möglichen ganzen Zeilen.</summary>
@@ -49,7 +49,18 @@ internal sealed class Chat
         _day = day;
         _lobby = lobby;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += OnLinkChanged;
+        _session.Named += slot =>
+        {
+            if (!_inEstate) return;
+            if (_session.IsRunningAsGuest && !_session.Others[^1].IsNamed) return; // selbst eben erst dazugekommen, die übrigen Namen folgen noch
+            if (_session.IsRunningAsGuest && slot == 0 || _session.Others.Count == 1) Welcome();
+            else Add($"{_session.NameOf(slot)} joined the game.");
+        };
+        _session.Left += player =>
+        {
+            if (!_session.IsLinked) Close();
+            if (_inEstate) Add($"{player.Name} is no longer connected.");
+        };
     }
 
     public void SceneLoaded(bool inEstate)
@@ -61,23 +72,7 @@ internal sealed class Chat
         else if (_session.IsLinked) Welcome();
     }
 
-    private void Welcome() => Add($"You are playing with {_session.PeerName}. Press {ModSettings.ChatKeyName} to chat.", 10f);
-
-    private void OnLinkChanged()
-    {
-        if (_session.IsLinked == _wasLinked) return;
-        _wasLinked = _session.IsLinked;
-        if (_wasLinked)
-        {
-            _peer = _session.PeerName;
-            if (_inEstate) Welcome();
-        }
-        else
-        {
-            Close();
-            if (_inEstate) Add($"{_peer} is no longer connected.");
-        }
-    }
+    private void Welcome() => Add($"You are playing with {_session.Names}. Press {ModSettings.ChatKeyName} to chat.", 10f);
 
     /// <summary>Meldung der Mod.</summary>
     public void Add(string text, float seconds = 7f) => Add(null, text, seconds, Rule);
@@ -93,7 +88,6 @@ internal sealed class Chat
     /// <summary>Hinweise anderer Teile, jeder nur einmal, wenn er neu ist.</summary>
     public void Follow(string dayNotice, string notice)
     {
-        if (_session.IsLinked) _peer = _session.PeerName; // auch nach einer Umbenennung
         if (dayNotice != _lastDayNotice)
         {
             _lastDayNotice = dayNotice;
@@ -210,16 +204,16 @@ internal sealed class Chat
         message[0] = Kind;
         bytes.CopyTo(message, 1);
         _session.SendGameMessage(message);
-        Add(_lobby.OwnName, text, 10f, Hud.Player(!_session.IsRunningAsGuest));
+        Add(_lobby.OwnName, text, 10f, Hud.Player(_session.OwnSlot));
     }
 
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || data.Length < 2 || data.Length > MaxBytes + 1 || _session.IsSolo) return;
-        if (Clean(Encoding.UTF8.GetString(data, 1, data.Length - 1), MaxLength) is { Length: > 0 } clean) Add(_session.PeerName, clean, 10f, Hud.Player(_session.IsRunningAsGuest));
+        if (Clean(Encoding.UTF8.GetString(data, 1, data.Length - 1), MaxLength) is { Length: > 0 } clean) Add(_session.SenderName, clean, 10f, Hud.Player(_session.Sender));
     }
 
-    /// <summary>Was vom Mitspieler kommt, ohne unlesbare Zeichen und nicht länger als erlaubt.</summary>
+    /// <summary>Was von den Mitspielern kommt, ohne unlesbare Zeichen und nicht länger als erlaubt.</summary>
     public static string Clean(string received, int length)
     {
         var text = new StringBuilder();

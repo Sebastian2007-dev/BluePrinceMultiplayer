@@ -28,7 +28,6 @@ internal sealed class ActionSync
     private float _timedUntil;
     private byte _sequence;
     private PlayMakerFSM _workshop; // Werkbank, die der eigene Spieler zuletzt angeklickt hat
-    private Prop _grabbed;
     private RemoteAvatar.Spot? _spot;
     private RemoteAvatar.Spot? _terminal; // zuletzt angeklickter Computer
     private readonly ItemSync _items;
@@ -56,13 +55,28 @@ internal sealed class ActionSync
     private static readonly Regex Screens = new(@"^(UI OVERLAY CAM|VIDEO CAM|DRAFT UI|DAY|Global |MENU|NEW GAME|FPS)");
     private const float TouchDistance = 3.5f, ReadGrace = 1.2f;
 
-    private readonly List<Collider> _locked = new(); // Handräder, solange der Mitspieler durch das Teleskop schaut
+    private readonly List<Collider> _locked = new(); // Handräder, solange ein Mitspieler durch das Teleskop schaut
 
-    /// <summary>Was der Mitspieler gerade tut. <see cref="PeerSequence"/> ändert sich mit jeder neuen Handlung.</summary>
-    public Motions.Act PeerAction { get; private set; }
-    public int PeerSequence { get; private set; }
-    /// <summary>Wo er es tut, falls es eine feste Stelle gibt.</summary>
-    public RemoteAvatar.Spot? PeerSpot { get; private set; }
+    /// <summary>Was ein Mitspieler gerade tut. <see cref="Sequence"/> ändert sich mit jeder neuen Handlung.</summary>
+    public sealed class Doing
+    {
+        public Motions.Act Act;
+        public int Sequence;
+        /// <summary>Wo er es tut, falls es eine feste Stelle gibt.</summary>
+        public RemoteAvatar.Spot? Spot;
+        public Prop Grabbed;
+
+        /// <summary>Der Gegenstand, den er gerade genommen hat. Gehört danach dem Aufrufer.</summary>
+        public Prop TakeGrabbed()
+        {
+            var item = Grabbed;
+            Grabbed = null;
+            return item;
+        }
+    }
+
+    private readonly Doing[] _peers = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(new int[Net.Router.Slots], _ => new Doing()));
+    public Doing Of(int slot) => _peers[slot];
     /// <summary>Der eigene Spieler sitzt gerade an einem Computer.</summary>
     public bool IsAtTerminal => _sent == Motions.Act.Terminal;
     /// <summary>Der eigene Spieler mit Kamera und Steuerung.</summary>
@@ -80,7 +94,8 @@ internal sealed class ActionSync
         _items = items;
         _world = world;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += Reset;
+        _session.Joined += Reset;
+        _session.Left += player => Reset(player.Slot);
         rooms.PeerEntered += Send;
         items.PickedUp += () =>
         {
@@ -89,8 +104,10 @@ internal sealed class ActionSync
         };
         items.TakenByPeer += item =>
         {
-            _grabbed?.Destroy();
-            _grabbed = Prop.FromItem(item);
+            if (_session.Sender < 0) return; // kam schon vor dem Tagesbeginn
+            var by = _peers[_session.Sender];
+            by.Grabbed?.Destroy();
+            by.Grabbed = Prop.FromItem(item);
         };
         world.Used += OnUsed;
         world.ItemUsed += OnItemUsed;
@@ -106,25 +123,20 @@ internal sealed class ActionSync
         _reading = false;
         _touched = null;
         _last = IntPtr.Zero;
-        Reset();
-    }
-
-    private void Reset()
-    {
-        _sent = PeerAction = Motions.Act.None;
-        _spot = PeerSpot = null;
+        _sent = Motions.Act.None;
+        _spot = null;
+        for (var slot = 0; slot < _peers.Length; slot++) Reset(slot);
         LockTelescope(false);
-        PeerSequence++;
-        _grabbed?.Destroy();
-        _grabbed = null;
     }
 
-    /// <summary>Der Gegenstand, den der Mitspieler gerade genommen hat. Gehört danach dem Aufrufer.</summary>
-    public Prop TakeGrabbed()
+    private void Reset(int slot)
     {
-        var item = _grabbed;
-        _grabbed = null;
-        return item;
+        var peer = _peers[slot];
+        peer.Act = Motions.Act.None;
+        peer.Spot = null;
+        peer.Sequence++;
+        peer.Grabbed?.Destroy();
+        peer.Grabbed = null;
     }
 
     private void Start(Motions.Act action, float seconds, Vector3? at = null)
@@ -254,9 +266,10 @@ internal sealed class ActionSync
     public void Update()
     {
         var now = Time.realtimeSinceStartup;
-        if (!_inEstate || now < _nextCheck || !_session.IsLinked || _day.Day == 0) return;
+        if (!_inEstate || now < _nextCheck) return;
         _nextCheck = now + CheckInterval;
-        LockTelescope(PeerAction == Motions.Act.Telescope && _session.IsLinked);
+        LockTelescope(Array.Exists(_peers, peer => peer.Act == Motions.Act.Telescope));
+        if (!_session.IsLinked || _day.Day == 0) return;
         var action = now < _timedUntil && _timed != Motions.Act.None ? _timed : Ongoing();
         if (action == _sent) return;
         if (action != _timed) _spot = action switch { Motions.Act.Terminal => _terminal, Motions.Act.Telescope => FindEyepiece(), Motions.Act.Tinker => _world.HeldBox is { } box ? ToSpot(box) : _touched, _ => null };
@@ -353,23 +366,24 @@ internal sealed class ActionSync
             return;
         }
         if (!_inEstate || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        PeerSpot = null;
+        var peer = _peers[_session.Sender];
+        peer.Spot = null;
         if (data.Length > MessageSize)
         {
             var values = new float[4];
             for (var i = 0; i < 4; i++) values[i] = BitConverter.ToSingle(data, MessageSize + i * 4);
-            if (Array.TrueForAll(values, value => float.IsFinite(value) && Mathf.Abs(value) < 100000f)) PeerSpot = new(new Vector3(values[0], values[1], values[2]), values[3]);
+            if (Array.TrueForAll(values, value => float.IsFinite(value) && Mathf.Abs(value) < 100000f)) peer.Spot = new(new Vector3(values[0], values[1], values[2]), values[3]);
         }
-        PeerAction = (Motions.Act)data[5];
-        if (PeerAction == Motions.Act.Telescope && PeerSpot is { } seat && FindTelescope()?.Find(Eyepiece) is { } tube) PeerSpot = seat with { Along = (tube.parent.position - tube.position).normalized };
-        PeerSequence++;
+        peer.Act = (Motions.Act)data[5];
+        if (peer.Act == Motions.Act.Telescope && peer.Spot is { } seat && FindTelescope()?.Find(Eyepiece) is { } tube) peer.Spot = seat with { Along = (tube.parent.position - tube.position).normalized };
+        peer.Sequence++;
 #if DEV
-        _log.Detail($"Mitspieler: {PeerAction}");
+        _log.Detail($"Platz {_session.Sender}: {peer.Act}");
 #endif
     }
 
 #if DEV
-    public void LogState() => _log.Detail($"Handlung: eigene {_sent} (Nr. {_sequence}), Mitspieler {PeerAction} bei {PeerSpot}, Räder gesperrt {_locked.Count}, eigener Ort {_spot}");
+    public void LogState() => _log.Detail($"Handlung: eigene {_sent} (Nr. {_sequence}), Mitspieler {string.Join(", ", Array.ConvertAll(_peers, peer => $"{peer.Act} bei {peer.Spot}"))}, Räder gesperrt {_locked.Count}, eigener Ort {_spot}");
     public void TestStart(int action) => Start((Motions.Act)action, 3f);
     public void TestTouch(string name) => Touch(GameObject.Find(name).transform);
 #endif

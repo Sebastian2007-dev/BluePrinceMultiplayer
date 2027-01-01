@@ -8,7 +8,7 @@ namespace BluePrinceMultiplayer;
 
 /// <summary>
 /// Gemeinsamer Vorspann am ersten Tag. Wer zuerst da ist, wartet hinter einem Ladebildschirm, dann beginnt
-/// der Film für beide zugleich. Der Host gibt die Stelle vor; überspringt er ihn, endet er für beide.
+/// der Film für alle zugleich. Der Host gibt die Stelle vor; überspringt er ihn, endet er für alle.
 /// </summary>
 internal sealed class IntroSync
 {
@@ -27,7 +27,8 @@ internal sealed class IntroSync
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
     private readonly DaySync _day;
-    private bool _inEstate, _wasIntro, _over, _peerReady, _holding, _skipHidden;
+    private bool _inEstate, _wasIntro, _over, _holding, _skipHidden;
+    private readonly bool[] _ready = new bool[Net.Router.Slots], _awaited = new bool[Net.Router.Slots]; // Hostseite, je Platz
     private float _nextCheck, _nextSend, _nextSeek, _holdUntil;
     private Phase? _hostPhase;
     private float _hostTime, _hostTimeAt;
@@ -40,16 +41,35 @@ internal sealed class IntroSync
         _day = day;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => { _hostPhase = null; _peerReady = false; };
+        _session.Joined += Forget;
+        _session.Left += player => Forget(player.Slot);
     }
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
         EndHold();
-        _wasIntro = _over = _peerReady = _skipHidden = false;
-        _hostPhase = null;
+        _wasIntro = _over = _skipHidden = false;
+        for (var slot = 0; slot < _ready.Length; slot++) Forget(slot);
         Notice = "";
+    }
+
+    private void Forget(int slot)
+    {
+        _ready[slot] = _awaited[slot] = false;
+        if (slot == 0) _hostPhase = null;
+    }
+
+    /// <summary>Hostseite: Gäste, die gleich nachkommen und den Film noch nicht vor sich haben.</summary>
+    private System.Collections.Generic.List<string> Missing()
+    {
+        var names = new System.Collections.Generic.List<string>();
+        foreach (var player in _session.Others)
+        {
+            _awaited[player.Slot] |= _day.IsComing(player.Slot);
+            if (_awaited[player.Slot] && !_ready[player.Slot]) names.Add(player.Name);
+        }
+        return names;
     }
 
     private static VideoPlayer Player
@@ -77,7 +97,7 @@ internal sealed class IntroSync
         var phase = (Phase)data[5];
         if (_session.IsRunningAsGuest)
         {
-            if (phase == Phase.Ready) return;
+            if (phase == Phase.Ready || _session.Sender != 0) return;
             _hostPhase = phase;
             _hostTime = BitConverter.ToSingle(data, 6);
             _hostTimeAt = Time.realtimeSinceStartup;
@@ -86,7 +106,7 @@ internal sealed class IntroSync
 
         if (phase != Phase.Ready) return;
         _nextSend = 0f;
-        _peerReady = true;
+        _ready[_session.Sender] = true;
         if (_over) Send(Phase.Skipped); // läuft der Film schon, springt der Gast an seine Stelle
     }
 
@@ -115,12 +135,12 @@ internal sealed class IntroSync
         {
             _wasIntro = true;
             if (guest) Send(Phase.Ready);
-            if (guest || _day.PeerIsComing && !_peerReady)
+            if (guest || Missing().Count > 0)
             {
                 _holding = true;
                 _holdUntil = now + (guest ? GuestWait : HostWait);
                 AudioListener.pause = true;
-                _log.Detail("Vorspann wartet auf den Mitspieler.");
+                _log.Detail("Vorspann wartet auf die Mitspieler.");
             }
         }
         else if (!intro && (_wasIntro || RoomBuilder.IsDayRunning))
@@ -155,7 +175,7 @@ internal sealed class IntroSync
             return;
         }
         if (!_skipHidden) ShowSkip(false);
-        Notice = $"{_session.PeerName} can skip the intro for both of you.";
+        Notice = $"{_session.HostName} can skip the intro for everyone.";
         var player = Player;
         if (_hostPhase != Phase.Running || player == null || now < _nextSeek) return;
         var target = _hostTime + now - _hostTimeAt;
@@ -167,7 +187,7 @@ internal sealed class IntroSync
     {
         if (!_skipHidden) ShowSkip(false);
         var player = Player;
-        var waiting = _session.IsLinked && now < _holdUntil && (guest ? _hostPhase == null : !_peerReady);
+        var waiting = _session.IsLinked && now < _holdUntil && (guest ? _hostPhase == null : Missing().Count > 0);
         if (waiting || player == null && now < _holdUntil)
         {
             if (player != null && player.isPlaying) player.Pause();
@@ -195,11 +215,11 @@ internal sealed class IntroSync
     public bool DrawCover()
     {
         if (!_holding) return false;
-        Cover.Draw($"Waiting for {_session.PeerName}");
+        Cover.Draw($"Waiting for {(_session.IsRunningAsGuest ? _session.HostName : SteamSession.List(Missing()))}");
         return true;
     }
 
-    /// <summary>Der Vorspann wartet auf den Mitspieler.</summary>
+    /// <summary>Der Vorspann wartet auf jemanden.</summary>
     public bool IsHolding => _holding;
 
     private void ShowSkip(bool show)

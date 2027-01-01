@@ -13,9 +13,9 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Gleiche Türschlösser und Sicherheitstüren in beiden Häusern. Wer den Raum zieht, würfelt; spätere Änderungen gelten für
-/// beide. Beim anderen würfelt das Spiel nicht: Es täte das erst, wenn der Raum eingeblendet wird, also lange nach der Nachricht.
-/// Ob eine Tür wirklich abgeschlossen ist, entscheidet das Spiel erst beim ersten Anklicken. Dieses Ergebnis gilt ebenfalls für beide.
+/// Gleiche Türschlösser und Sicherheitstüren in allen Häusern. Wer den Raum zieht, würfelt; spätere Änderungen gelten für
+/// alle. Bei den anderen würfelt das Spiel nicht: Es täte das erst, wenn der Raum eingeblendet wird, also lange nach der Nachricht.
+/// Ob eine Tür wirklich abgeschlossen ist, entscheidet das Spiel erst beim ersten Anklicken. Dieses Ergebnis gilt ebenfalls für alle.
 /// </summary>
 internal sealed class LockSync
 {
@@ -195,7 +195,8 @@ internal sealed class LockSync
         string name;
         try { name = reader.ReadString(); }
         catch (Exception) { return; }
-        if (_session.IsRunningAsGuest || !_verdicts.ContainsKey(name)) _verdicts[name] = locked; // beide gleichzeitig: der Host gilt
+        if (_session.Sender == 0 || !_verdicts.TryGetValue(name, out var known)) _verdicts[name] = locked;
+        else if (!_session.IsRunningAsGuest && known != locked) SendVerdict(name, known); // zwei gleichzeitig: Es gilt, was der Host zuerst wusste
     }
 
     private void AddDoors(Room room, bool peers)

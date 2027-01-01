@@ -16,9 +16,10 @@ BLUE PRINCE MULTIPLAYER - TESTVERSION
    Profil lädt, startet dein Spiel von selbst.
 8. Du spielst in einer Kopie seines Profils. Deine eigenen Profile werden
    dabei nicht verändert, und du bekommst keine Erfolge.
-9. Der Tag endet erst, wenn ihr beide fertig seid. Wer vorher "Call it
-   a Day" wählt oder keine Schritte mehr hat, schaut dem anderen zu.
-   Danach wählst du "Continue", dein Mitspieler "Save & Continue".
+9. Ihr könnt bis zu viert spielen. Der Tag endet erst, wenn alle fertig
+   sind. Wer vorher "Call it a Day" wählt oder keine Schritte mehr hat,
+   schaut den anderen zu. Danach wählst du "Continue", der Host
+   "Save & Continue".
 10. Mit T öffnest du den Chat (Taste änderbar unter MULTIPLAYER,
     SETTINGS). Zum Tauschen den anderen ansehen und anklicken, wenn der
     Host das Tauschen erlaubt hat.

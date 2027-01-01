@@ -11,10 +11,10 @@ internal static class ModInfo
 {
 #if NEXUS
     // Ausgabe für Nexus Mods, eigene Zählung (nexus-bauen.bat).
-    public const string Version = "0.1b";
+    public const string Version = "0.2b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.20.0";
+    public const string Version = "0.21.0";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -202,7 +202,7 @@ public sealed class Mod : MelonMod
         _casino.SceneLoaded(sceneName == EstateScene);
         _elevators.SceneLoaded(sceneName == EstateScene);
         _chat.SceneLoaded(sceneName == EstateScene);
-        _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich beim Mitspieler an
+        _rooms.SceneLoaded(sceneName == EstateScene); // zuletzt: meldet sich bei den Mitspielern an
         _sceneProbeAt = Time.realtimeSinceStartup + SceneProbeDelay;
     }
 
@@ -289,7 +289,7 @@ public sealed class Mod : MelonMod
     private void Gesture(Motions.Act act)
     {
         if (!_actions.Gesture(act)) return;
-        var peer = _session.PeerName;
+        var peer = _session.Names;
         _chat.Add(act switch { Motions.Act.Wave => $"You wave to {peer}.", Motions.Act.Point => "You point there.", Motions.Act.ThumbsUp => $"Thumbs up to {peer}.", _ => $"You beckon {peer} over." }, 3f); // die eigene Figur sieht man nicht
     }
 
@@ -312,10 +312,12 @@ public sealed class Mod : MelonMod
             case "fern": // wie "raum", aber über die Steam-Verbindung
                 _rooms.SendTest(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : ""));
                 return true;
-            case "wahl": _rooms.TestPeerDraft(int.Parse(args[0])); return true;
-            case "rolle": // gast oder host, Datei für ausgehende Nachrichten
-                _session.StartFake(args[0] == "gast", System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, args[1]));
+            case "wahl": _rooms.TestPeerDraft(int.Parse(args[0]), args.Length > 1 ? int.Parse(args[1]) : _session.Others[0].Slot); return true;
+            case "rolle": // gast oder host, Datei für ausgehende Nachrichten, Zahl der Mitspieler
+                _session.StartFake(args[0] == "gast", System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, args[1]), args.Length > 2 ? int.Parse(args[2]) : 1);
                 return true;
+            case "geht": _session.TestLeave(int.Parse(args[0])); return true;
+            case "kommt": _session.TestJoin(int.Parse(args[0])); return true;
             case "trennen": _session.Stop("Test", "Connection ended (test)"); return true;
             case "einladung": _session.Invites.Add(ulong.Parse(args[0]), args.Length > 1 ? ulong.Parse(args[1]) : Il2CppSteamworks.SteamUser.GetSteamID().m_SteamID); return true;
             case "abspielen": // Datei mit aufgezeichneten Nachrichten
@@ -470,7 +472,7 @@ public sealed class Mod : MelonMod
         _chat.Draw(_showChat && !_trade.IsOpen && !_map.IsDraftMapOpen, _map.IsOpen);
     }
 
-    /// <summary>Am Ende des Tages, bis beide fertig sind.</summary>
+    /// <summary>Am Ende des Tages, bis alle fertig sind.</summary>
     private static void DrawWaiting(string text)
     {
         float unit = Hud.Unit, gap = unit * 2f, size = 2.6f;

@@ -1,41 +1,46 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using BluePrinceMultiplayer.Net;
 using Il2CppSteamworks;
 using MelonLoader;
 using UnityEngine;
 
 namespace BluePrinceMultiplayer;
 
+/// <summary>Ein anderer Spieler in der Sitzung. Platz 0 ist der Host.</summary>
+internal sealed class NetPlayer
+{
+    public const string Unknown = "Another player"; // bis er gemeldet hat, wie er heißen möchte
+
+    public int Slot { get; init; }
+    /// <summary>Steam-ID, 0: unbekannt.</summary>
+    public ulong Id { get; init; }
+    public string Name { get; set; } = Unknown;
+    public bool IsNamed { get; set; }
+    public bool IsHost => Slot == 0;
+}
+
 /// <summary>
-/// P2P-Verbindung zu einem Mitspieler. Zuerst prüft der Gast sie mit Pings, die der Host beantwortet.
-/// Danach bleibt sie offen und überträgt die Positionen beider Spieler.
+/// Lobby und Verbindungen. Alle Gäste sind mit dem Host verbunden, <see cref="Router"/> reicht zwischen ihnen weiter.
+/// Ein neuer Gast prüft die Verbindung zuerst mit Pings. Danach teilt ihm der Host einen Platz zu und nennt ihm die anderen.
 /// Im Solo-Modus übernimmt ein einzelnes Spiel beide Rollen, dann ohne Lobby.
 /// </summary>
 internal sealed class SteamSession
 {
     private const int VirtualPort = 0;
-    public const int LobbySize = 2;
-    private const int PingsPerMode = 50;
-    private const float PingInterval = 0.1f;
+    public const int LobbySize = Router.Slots;
+    private const int Pings = 40;
+    private const float PingInterval = 0.05f;
     private const float WaitForLastPongs = 3f;
     private const float LobbyTimeout = 20f;
     private const float MemberGrace = 5f;
-    private const int MessageSize = 14; // Typ, zuverlässig, Nummer (int), Zeitstempel (long)
-    private const int PoseMessageSize = 1 + PlayerPose.Size;
-    private const int MaxVoiceSize = 400; // ohne Typ
-    private const int MaxGameMessageSize = 32 * 1024; // ohne Typ
-    private const int MaxMessagesPerPoll = 32;
-    private const int MaxPollsPerFrame = 8; // nach einer Ladepause warten viele Nachrichten
+    private const float RosterTimeout = 10f;
+    private const int RosterEntry = 9; // Platz, Steam-ID
 
     private enum Mode { Off, Solo, Host, Guest }
-    private enum Msg : byte { Ping = 1, Pong = 2, Done = 3, Pose = 4, Game = 5, Voice = 6 }
 
     private readonly MelonLogger.Instance _log;
-    private readonly IntPtr[] _messages = new IntPtr[MaxMessagesPerPoll];
-    private readonly byte[] _buffer = new byte[MessageSize];
-    private readonly byte[] _poseBuffer = new byte[PoseMessageSize];
-
     private SteamCallback _statusCallback;
     private SteamCallback _joinCallback;
     private SteamCallResult _pendingLobby;
@@ -45,23 +50,30 @@ internal sealed class SteamSession
     private CSteamID _lobby;
 
     // Hostseite
+    private sealed class Guest
+    {
+        public uint Connection;
+        public ulong Id;
+        public int Slot, Pings;
+        public float Deadline;
+        public bool Accepted, Linked;
+    }
+
     private uint _listenSocket;
-    private uint _hostConnection;
-    private uint _candidate;
-    private ulong _candidateId;
-    private float _candidateDeadline;
-    private int _hostPings;
-    private bool _hostLinked;
+    private readonly List<Guest> _guests = new();
+    private Router _hostRouter;
 
     // Gastseite
     private uint _guestConnection;
-    private bool _guestConnected, _guestLinked;
-    private float _connectStarted;
-    private float _nextPing;
+    private bool _guestConnected, _tested;
+    private float _connectStarted, _nextPing, _rosterDeadline;
     private int _sent;
-    private readonly bool[] _pongSeen = new bool[PingsPerMode * 2];
+    private readonly bool[] _pongSeen = new bool[Pings];
     private int _reliablePongs, _unreliablePongs;
     private double _rttSum, _rttMax;
+    private Router _guestRouter;
+
+    private readonly List<NetPlayer> _others = new();
 
     public SteamSession(MelonLogger.Instance log)
     {
@@ -75,29 +87,61 @@ internal sealed class SteamSession
     public bool IsSolo => _mode == Mode.Solo;
     /// <summary>Tritt einem Host bei. Allein, als Host und im Solo-Modus gilt das eigene Spiel.</summary>
     public bool IsRunningAsGuest => _mode == Mode.Guest;
-    /// <summary>Verbindung geprüft und offen: Positionen werden übertragen.</summary>
-    public bool IsLinked => _guestLinked || _hostLinked || _fakeLink;
-    private bool _fakeLink; // nur für Tests im Entwickler-Build
-    private const string UnknownPeer = "The other player"; // bis er gemeldet hat, wie er heißen möchte
+    /// <summary>Mindestens ein anderer ist da.</summary>
+    public bool IsLinked => _others.Count > 0;
+    /// <summary>Alle anderen, nach Platz geordnet.</summary>
+    public IReadOnlyList<NetPlayer> Others => _others;
+    public int OwnSlot { get; private set; }
+    /// <summary>Von wem die Nachricht kommt, die gerade verarbeitet wird.</summary>
+    public int Sender { get; private set; } = -1;
+    public NetPlayer Find(int slot) => _others.Find(player => player.Slot == slot);
+#if DEV
+    private bool _fakeLink;
+#endif
     private const int KickCode = 1001; // eigener Bereich von Steam: 1000 bis 1999
     private readonly HashSet<ulong> _kicked = new();
-    public string PeerName { get; private set; } = UnknownPeer;
-    /// <summary>Steam-ID des Mitspielers, 0: unbekannt.</summary>
-    public ulong PeerId { get; private set; }
-    public event Action<PlayerPose> PoseReceived;
-    /// <summary>Ein Stück Stimme des Mitspielers. Darf fehlen, doppelt kommen oder zu spät sein.</summary>
-    public event Action<byte[]> VoiceReceived;
-    /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte.</summary>
+    private int? _only;
+
+    public string NameOf(int slot) => Find(slot)?.Name ?? NetPlayer.Unknown;
+    /// <summary>So heißt der Absender der laufenden Nachricht.</summary>
+    public string SenderName => NameOf(Sender);
+    public string HostName => NameOf(0);
+    /// <summary>Alle anderen in einem Satz: "Anna, Ben and Carl".</summary>
+    public string Names => List(_others.ConvertAll(player => player.Name));
+
+    public static string List(List<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        _ => string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[^1],
+    };
+
+    /// <summary>Kennzeichen eines Spielers, das auch nach einem Neustart dasselbe ist.</summary>
+    public ulong KeyOf(int slot) => slot != OwnSlot ? Find(slot) is { Id: not 0 } player ? player.Id : (ulong)slot + 1 :
+#if DEV
+        _fakeLink ? (ulong)slot + 1 :
+#endif
+        SteamUser.GetSteamID().m_SteamID;
+
+    /// <summary>Platz, Position und wie viele Sekunden sie schon hier liegt.</summary>
+    public event Action<int, PlayerPose, float> PoseReceived;
+    /// <summary>Ein Stück Stimme, direkt aus dem Netz-Thread. Darf fehlen, doppelt kommen oder zu spät sein.</summary>
+    public event Action<int, byte[]> VoiceReceived;
+    /// <summary>Zuverlässige Nachricht des Spielabgleichs, mindestens ein Byte. Absender: <see cref="Sender"/>.</summary>
     public event Action<byte[]> GameMessageReceived;
-    /// <summary>Eine Verbindung wurde geprüft oder beendet.</summary>
-    public event Action LinkChanged;
+    /// <summary>Jemand ist da, sein Name kommt gleich nach (<see cref="Named"/>).</summary>
+    public event Action<int> Joined;
+    /// <summary>Jemand ist gegangen. Zu finden ist er schon nicht mehr.</summary>
+    public event Action<NetPlayer> Left;
+    /// <summary>Ein neuer Spieler hat zum ersten Mal gemeldet, wie er heißt.</summary>
+    public event Action<int> Named;
     public ulong LobbyId => _lobby.m_SteamID;
     public string Status { get; private set; } = "";
     /// <summary>null: noch kein Ergebnis.</summary>
     public bool? Success { get; private set; }
     /// <summary>Ergebnis ohne persönliche Daten, zum Weiterschicken.</summary>
     public string Report { get; private set; } = "";
-    public float Progress => _mode is Mode.Guest or Mode.Solo ? _sent / (PingsPerMode * 2f) : 0f;
+    public float Progress => _mode is Mode.Guest or Mode.Solo ? _sent / (float)Pings : 0f;
 
     public void StartSolo() => Start(Mode.Solo, "Testing the connection on this PC ...", BeginSolo);
     public void StartHost() => Start(Mode.Host, "Opening your lobby ...", BeginHost);
@@ -178,7 +222,6 @@ internal sealed class SteamSession
         var run = _run;
         // Unsichtbar statt privat: Beitritt per ID möglich, erscheint aber nicht bei Freunden.
         _kicked.Clear();
-        PeerId = 0;
         var call = SteamMatchmaking.CreateLobby(WantedLobbyType, LobbySize);
         AwaitLobby(SteamCallResult.Listen<LobbyCreated_t>(call, p => OnLobbyCreated(run, p)));
     }
@@ -250,8 +293,6 @@ internal sealed class SteamSession
 
         Status = "Connecting to the host ...";
         _log.Detail("Lobby beigetreten, verbinde per P2P ...");
-        PeerId = owner;
-        PeerName = UnknownPeer;
         Connect(owner);
     });
 
@@ -272,11 +313,19 @@ internal sealed class SteamSession
     {
         _listenSocket = SteamNative.CreateListenSocketP2P(SteamNative.Sockets, VirtualPort, 0, IntPtr.Zero);
         if (_listenSocket == 0) throw new InvalidOperationException("Could not open the listen socket.");
+        _hostRouter = Start(true);
+    }
+
+    private Router Start(bool host)
+    {
+        var router = new Router(new SteamTransport(), host) { OwnSlot = host ? 0 : 1 };
+        router.VoiceReceived = (slot, packet) => { if (_mode != Mode.Solo) VoiceReceived?.Invoke(slot, packet); };
+        return router;
     }
 
     private void Connect(ulong steamId)
     {
-        _guestConnected = false;
+        _guestConnected = _tested = false;
         _sent = _reliablePongs = _unreliablePongs = 0;
         _rttSum = _rttMax = 0;
         Array.Clear(_pongSeen, 0, _pongSeen.Length);
@@ -285,6 +334,8 @@ internal sealed class SteamSession
         var remote = SteamNative.Identity.FromSteamId(steamId);
         _guestConnection = SteamNative.ConnectP2P(SteamNative.Sockets, ref remote, VirtualPort, 0, IntPtr.Zero);
         if (_guestConnection == 0) throw new InvalidOperationException("Could not start the connection.");
+        _guestRouter = Start(false);
+        _guestRouter.Open(0, _guestConnection);
     }
 
     private void OnStatusChanged(IntPtr p) => Guard(() =>
@@ -310,7 +361,7 @@ internal sealed class SteamSession
                 _guestConnected = true;
                 _nextPing = Time.realtimeSinceStartup;
                 Status = "Connecting to the host ...";
-                _log.Detail($"[Gast] Verbunden nach {Time.realtimeSinceStartup - _connectStarted:0.0} s, sende {PingsPerMode * 2} Pings ...");
+                _log.Detail($"[Gast] Verbunden nach {Time.realtimeSinceStartup - _connectStarted:0.0} s, sende {Pings} Pings ...");
                 break;
 
             case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
@@ -322,60 +373,60 @@ internal sealed class SteamSession
 
     private void OnIncoming(uint connection, SteamNative.ConnectionInfo info)
     {
-        if (!info.Remote.IsSteamId || _hostConnection != 0 || _candidate != 0)
+        var slot = 1;
+        while (_guests.Exists(guest => guest.Slot == slot)) slot++;
+        if (!info.Remote.IsSteamId || slot >= LobbySize || _guests.Exists(guest => guest.Id == info.Remote.SteamId))
         {
-            _log.Unusual("[Host] Verbindung abgelehnt (belegt oder ohne SteamID).");
+            _log.Unusual("[Host] Verbindung abgelehnt (voll, doppelt oder ohne SteamID).");
             Close(connection, "rejected");
             return;
         }
 
-        _candidate = connection;
-        _candidateId = info.Remote.SteamId;
-        _candidateDeadline = Time.realtimeSinceStartup + MemberGrace;
-        CheckCandidate();
+        _guests.Add(new Guest { Connection = connection, Id = info.Remote.SteamId, Slot = slot, Deadline = Time.realtimeSinceStartup + MemberGrace });
+        CheckCandidates();
     }
 
     /// <summary>Nur Lobby-Mitglieder annehmen. Steam meldet den Beitritt manchmal erst nach der Verbindung.</summary>
-    private void CheckCandidate()
+    private void CheckCandidates()
     {
-        if (_candidate == 0) return;
+        for (var i = _guests.Count - 1; i >= 0; i--)
+        {
+            var guest = _guests[i];
+            if (guest.Accepted) continue;
+            if (_kicked.Contains(guest.Id))
+            {
+                Close(guest.Connection, "kicked", KickCode);
+                _guests.RemoveAt(i);
+                continue;
+            }
+            if (!IsAllowed(guest.Id))
+            {
+                if (Time.realtimeSinceStartup <= guest.Deadline) continue;
+                _log.Unusual("[Host] Verbindung abgelehnt: kein Lobby-Mitglied.");
+                Close(guest.Connection, "not a lobby member");
+                _guests.RemoveAt(i);
+                continue;
+            }
 
-        if (_kicked.Contains(_candidateId))
-        {
-            Close(_candidate, "kicked", KickCode);
-            _candidate = 0;
-            return;
-        }
-        if (!IsAllowed(_candidateId))
-        {
-            if (Time.realtimeSinceStartup <= _candidateDeadline) return;
-            _log.Unusual("[Host] Verbindung abgelehnt: kein Lobby-Mitglied.");
-            Close(_candidate, "not a lobby member");
-            _candidate = 0;
-            return;
-        }
+            var result = SteamNative.AcceptConnection(SteamNative.Sockets, guest.Connection);
+            if (result != EResult.k_EResultOK)
+            {
+                _log.Fault($"[Host] Annehmen fehlgeschlagen: {result}");
+                Close(guest.Connection, "accept failed");
+                _guests.RemoveAt(i);
+                continue;
+            }
 
-        var connection = _candidate;
-        _candidate = 0;
-        var result = SteamNative.AcceptConnection(SteamNative.Sockets, connection);
-        if (result != EResult.k_EResultOK)
-        {
-            _log.Fault($"[Host] Annehmen fehlgeschlagen: {result}");
-            Close(connection, "accept failed");
-            return;
+            guest.Accepted = true;
+            _hostRouter.Open(guest.Slot, guest.Connection);
+            if (_mode == Mode.Host && !IsLinked)
+            {
+                Success = null;
+                Report = "";
+                Status = "A player is joining ...";
+            }
+            _log.Detail($"[Host] Mitspieler angenommen, Platz {guest.Slot}.");
         }
-
-        _hostConnection = connection;
-        _hostPings = 0;
-        PeerId = _candidateId;
-        PeerName = _mode == Mode.Solo ? "yourself" : UnknownPeer;
-        if (_mode == Mode.Host)
-        {
-            Success = null;
-            Report = "";
-            Status = $"{PeerName} is joining ...";
-        }
-        _log.Detail("[Host] Mitspieler angenommen.");
     }
 
     private bool IsAllowed(ulong steamId)
@@ -394,17 +445,17 @@ internal sealed class SteamSession
         if (incoming)
         {
             _log.Detail($"[Host] Verbindung beendet (Code {reason}).");
-            if (connection == _candidate) _candidate = 0;
-            if (connection != _hostConnection) return;
-            _hostConnection = 0;
-            SetHostLinked(false);
+            var guest = _guests.Find(known => known.Connection == connection);
+            if (guest == null) return;
+            var name = Find(guest.Slot)?.Name;
+            Remove(guest);
             if (_mode != Mode.Host) return;
-            Success = null;
-            Status = $"The connection to {PeerName} has ended. Your lobby stays open, so they can join again.";
+            Success = IsLinked ? true : null;
+            Status = IsLinked ? LinkedStatus : name == null ? "The other player could not connect. Your lobby stays open." : $"The connection to {name} has ended. Your lobby stays open, so they can join again.";
             return;
         }
 
-        var wasLinked = _guestLinked;
+        var wasLinked = IsLinked;
         _guestConnection = 0;
         if (reason == KickCode)
         {
@@ -412,7 +463,7 @@ internal sealed class SteamSession
             return;
         }
         Stop($"connection lost or not established (code {reason})",
-            wasLinked ? $"The connection to {PeerName} has ended." : $"Could not connect to the host. Check that their lobby is still open and try again.");
+            wasLinked ? $"The connection to {Find(0)?.Name ?? "the host"} has ended." : $"Could not connect to the host. Check that their lobby is still open and try again.");
     }
 
     public void Update()
@@ -428,10 +479,11 @@ internal sealed class SteamSession
                 return;
             }
 
-            CheckCandidate();
-            if (_hostConnection != 0) Receive(_hostConnection, OnHostMessage);
-            if (_guestConnection != 0) Receive(_guestConnection, OnGuestMessage);
-            if (_guestConnected && !_guestLinked) UpdateGuest(now);
+            CheckCandidates();
+            if (_hostRouter != null) Receive(_hostRouter);
+            if (_guestRouter != null) Receive(_guestRouter);
+            if (_guestConnected && !_tested) UpdateGuest(now);
+            else if (_tested && _mode == Mode.Guest && !IsLinked && now > _rosterDeadline) Stop("host does not answer", "Could not connect to the host. Check that their lobby is still open and try again.");
         }
         catch (Exception e)
         {
@@ -441,61 +493,141 @@ internal sealed class SteamSession
 
     private void UpdateGuest(float now)
     {
-        var total = PingsPerMode * 2;
         if (now < _nextPing) return;
-
-        if (_sent < total)
+        if (_sent < Pings)
         {
             // Abwechselnd zuverlässig und unzuverlässig.
-            Send(_guestConnection, Msg.Ping, _sent % 2 == 0, _sent, System.Diagnostics.Stopwatch.GetTimestamp());
+            var ping = new byte[13];
+            ping[0] = _sent % 2 == 0 ? (byte)1 : (byte)0;
+            BitConverter.TryWriteBytes(new Span<byte>(ping, 1, 4), _sent);
+            BitConverter.TryWriteBytes(new Span<byte>(ping, 5, 8), Router.Now);
+            _guestRouter.Send(Msg.Ping, 0, ping, Lane.Game, _sent % 2 == 0);
             _sent++;
-            _nextPing = now + (_sent == total ? WaitForLastPongs : PingInterval);
+            _nextPing = now + (_sent == Pings ? 0f : PingInterval);
+            if (_sent == Pings) _rosterDeadline = now + WaitForLastPongs;
             return;
         }
+        if (_reliablePongs + _unreliablePongs == Pings || now > _rosterDeadline) FinishGuest();
+    }
 
-        FinishGuest();
+    private void OnPong(byte[] data, double at)
+    {
+        if (data.Length != 13) return;
+        var number = BitConverter.ToInt32(data, 1);
+        if (number < 0 || number >= _sent || _pongSeen[number]) return;
+        _pongSeen[number] = true;
+        if (number % 2 == 0) _reliablePongs++;
+        else _unreliablePongs++;
+        var ms = (at - BitConverter.ToDouble(data, 5)) * 1000.0;
+        _rttSum += ms;
+        _rttMax = Math.Max(_rttMax, ms);
     }
 
     private void FinishGuest()
     {
+        _tested = true;
         var pongs = _reliablePongs + _unreliablePongs;
         var gotStatus = SteamNative.GetConnectionRealTimeStatus(SteamNative.Sockets, _guestConnection, out var status, 0, IntPtr.Zero) == EResult.k_EResultOK;
         SteamNative.GetConnectionInfo(SteamNative.Sockets, _guestConnection, out var info);
-        var ok = _reliablePongs == PingsPerMode && _unreliablePongs > 0;
+        var ok = _reliablePongs == Pings / 2 && _unreliablePongs > 0;
 
         var report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test: {(ok ? "OK" : "FAILED")}\n" +
-                     $"Reliable: {_reliablePongs}/{PingsPerMode}, unreliable: {_unreliablePongs}/{PingsPerMode}\n";
-        if (pongs > 0) report += $"Response time incl. frame times: average {_rttSum / pongs:0} ms, maximum {_rttMax:0} ms\n";
+                     $"Reliable: {_reliablePongs}/{Pings / 2}, unreliable: {_unreliablePongs}/{Pings / 2}\n";
+        if (pongs > 0) report += $"Response time: average {_rttSum / pongs:0} ms, maximum {_rttMax:0} ms\n";
         if (gotStatus) report += $"Steam-Ping: {status.Ping} ms, quality local/remote: {status.QualityLocal:0.00}/{status.QualityRemote:0.00}\n";
         report += $"Route: {(_mode == Mode.Solo ? "local (solo)" : info.IsRelayed ? "Steam relay" : "direct")}";
         foreach (var line in report.Split('\n')) _log.Detail(line);
 
-        Send(_guestConnection, Msg.Done, true, pongs, ok ? 1 : 0);
-
+        _guestRouter.Send(Msg.Done, 0, new[] { ok ? (byte)1 : (byte)0, (byte)pongs }, Lane.Game, true);
         if (ok)
         {
-            Success = true;
-            Status = LinkedStatus;
             Report = report;
-            _guestLinked = true;
-            _log.Detail("=== Verbindung geprüft, bleibt offen ===");
-            LinkChanged?.Invoke();
+            _rosterDeadline = Time.realtimeSinceStartup + RosterTimeout;
+            _log.Detail("=== Verbindung geprüft, warte auf den Platz ===");
             return;
         }
 
         // Mit linger, damit die letzte Nachricht noch ankommt.
+        _guestRouter.Close(0);
         SteamNative.CloseConnection(SteamNative.Sockets, _guestConnection, 0, "done", true);
         _guestConnection = 0;
         Stop("FAILED, messages missing", "The connection is not stable enough. Please try again.");
         Report = report;
     }
 
-    /// <summary>Der Mitspieler hat gemeldet, wie er heißen möchte.</summary>
-    public void SetPeerName(string name)
+    // ---- Wer ist dabei?
+
+    private void Link(Guest guest)
     {
+        if (guest.Linked) return;
+        guest.Linked = true;
+        _hostRouter.Link(guest.Slot);
+        if (_mode == Mode.Solo) { Join(new NetPlayer { Slot = guest.Slot, Id = guest.Id, Name = "yourself" }); return; }
+        SendRoster();
+        Join(new NetPlayer { Slot = guest.Slot, Id = guest.Id });
+    }
+
+    /// <summary>Jeder Gast erfährt so seinen eigenen Platz und wer sonst noch da ist.</summary>
+    private void SendRoster()
+    {
+        var linked = _guests.FindAll(guest => guest.Linked);
+        var roster = new byte[(linked.Count + 1) * RosterEntry];
+        BitConverter.TryWriteBytes(new Span<byte>(roster, 1, 8), SteamUser.GetSteamID().m_SteamID); // Platz 0: der Host
+        for (var i = 0; i < linked.Count; i++)
+        {
+            roster[(i + 1) * RosterEntry] = (byte)linked[i].Slot;
+            BitConverter.TryWriteBytes(new Span<byte>(roster, (i + 1) * RosterEntry + 1, 8), linked[i].Id);
+        }
+        foreach (var guest in linked) _hostRouter.Send(Msg.Roster, guest.Slot, roster, Lane.Game, true);
+    }
+
+    private void OnRoster(int ownSlot, byte[] data)
+    {
+        if (!_tested || data.Length == 0 || data.Length % RosterEntry != 0 || ownSlot is < 1 or >= Router.Slots) return;
+        OwnSlot = _guestRouter.OwnSlot = ownSlot;
+        var now = new Dictionary<int, ulong>();
+        for (var at = 0; at < data.Length; at += RosterEntry)
+            if (data[at] < Router.Slots && data[at] != ownSlot) now[data[at]] = BitConverter.ToUInt64(data, at + 1);
+        foreach (var gone in _others.FindAll(player => !now.TryGetValue(player.Slot, out var id) || id != player.Id)) Leave(gone.Slot);
+        foreach (var (slot, id) in now)
+            if (Find(slot) == null) Join(new NetPlayer { Slot = slot, Id = id });
+        Success = true;
+        Status = LinkedStatus;
+    }
+
+    private void Join(NetPlayer player)
+    {
+        _others.Add(player);
+        _others.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+        if (_mode == Mode.Solo) Status = LinkedStatus;
+        Joined?.Invoke(player.Slot);
+    }
+
+    private void Leave(int slot)
+    {
+        if (Find(slot) is not { } player) return;
+        _others.Remove(player);
+        Left?.Invoke(player);
+    }
+
+    private void Remove(Guest guest)
+    {
+        _guests.Remove(guest);
+        _hostRouter.Close(guest.Slot);
+        if (guest.Linked && _mode == Mode.Host) SendRoster();
+        Leave(guest.Slot);
+    }
+
+    /// <summary>Ein Spieler hat gemeldet, wie er heißen möchte.</summary>
+    public void SetName(int slot, string name)
+    {
+        if (Find(slot) is not { } player) return;
         var shown = Status == LinkedStatus;
-        PeerName = name;
+        player.Name = name;
         if (shown) Status = LinkedStatus;
+        if (player.IsNamed) return;
+        player.IsNamed = true;
+        Named?.Invoke(slot);
     }
 
     private static ELobbyType WantedLobbyType => ModSettings.FriendsCanJoin ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypeInvisible;
@@ -506,80 +638,78 @@ internal sealed class SteamSession
         if (IsHost && LobbyId != 0) SteamMatchmaking.SetLobbyType(_lobby, WantedLobbyType);
     }
 
-    /// <summary>Host: trennt den Mitspieler. In diese Lobby kommt er nicht mehr zurück.</summary>
-    public void Kick()
+    /// <summary>Host: trennt einen Mitspieler. In diese Lobby kommt er nicht mehr zurück.</summary>
+    public void Kick(int slot)
     {
-        if (!IsHost || !IsLinked) return;
-        var connection = _hostConnection;
-        _hostConnection = 0;
-        if (PeerId != 0) _kicked.Add(PeerId);
-        if (connection != 0) Close(connection, "kicked", KickCode);
-        Status = $"{PeerName} was removed. Your lobby stays open.";
-        Success = null;
+        if (!IsHost || Find(slot) is not { } player) return;
+        if (player.Id != 0) _kicked.Add(player.Id);
+        if (_guests.Find(known => known.Slot == slot) is { } guest)
+        {
+            Remove(guest);
+            Close(guest.Connection, "kicked", KickCode);
+        }
+        else Leave(slot);
+        Status = IsLinked ? LinkedStatus : $"{player.Name} was removed. Your lobby stays open.";
+        Success = IsLinked ? true : null;
         _log.Detail("[Host] Mitspieler entfernt.");
-        _hostLinked = _fakeLink = false;
-        LinkChanged?.Invoke();
     }
 
     private string LinkedStatus => _mode == Mode.Solo
         ? "It works! Now load your profile. A figure in the estate will copy your movements."
         : IsRunningAsGuest
-            ? $"Connected to {PeerName}. You play in a copy of their profile, your own profiles stay as they are."
-            : $"{PeerName} is here. Start the game when you are ready, {PeerName} comes along.";
-
-    private void SetHostLinked(bool linked)
-    {
-        if (_hostLinked == linked) return;
-        _hostLinked = linked;
-        if (_mode != Mode.Solo) LinkChanged?.Invoke();
-    }
+            ? $"Connected to {Find(0)?.Name ?? NetPlayer.Unknown}. You play in a copy of their profile, your own profiles stay as they are."
+            : _others.Count == 1
+                ? $"{Names} is here. Start the game when you are ready, {Names} comes along."
+                : $"{Names} are here. Start the game when you are ready, they all come along.";
 
     /// <summary>Unzuverlässig: Die nächste Position ersetzt eine verlorene.</summary>
     public void SendPose(PlayerPose pose)
     {
-        // Im Solo-Modus sendet nur die Gastseite, die Hostseite empfängt.
-        var connection = _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
-        if (connection == 0) return;
-        _poseBuffer[0] = (byte)Msg.Pose;
-        pose.Write(new Span<byte>(_poseBuffer, 1, PlayerPose.Size));
-        // Fehler nicht melden: Bei einer sterbenden Verbindung kämen sie 20-mal pro Sekunde.
-        SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _poseBuffer, PoseMessageSize, SteamNative.SendUnreliableNoNagle, IntPtr.Zero);
+        if (!IsLinked) return;
+        Span<byte> data = stackalloc byte[PlayerPose.Size];
+        pose.Write(data);
+        Out?.Send(Msg.Pose, Router.All, data, Lane.Live, false);
     }
 
-    /// <summary>Unzuverlässig und ohne Warten: Ein verspätetes Stück Stimme nützt niemandem mehr.</summary>
+    /// <summary>Unzuverlässig, darf aus jedem Thread kommen.</summary>
     public void SendVoice(byte[] packet)
     {
-        var connection = _mode == Mode.Solo ? 0 : _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
-        if (connection == 0 || packet.Length is 0 or > MaxVoiceSize) return;
-        var data = new byte[packet.Length + 1];
-        data[0] = (byte)Msg.Voice;
-        packet.CopyTo(data, 1);
-        SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, data, (uint)data.Length, SteamNative.SendUnreliableNoDelay, IntPtr.Zero);
+        if (_mode == Mode.Solo || packet.Length is 0 or > Router.MaxVoice) return;
+        Out?.Send(Msg.Voice, Router.All, packet, Lane.Live, false);
     }
 
+    /// <summary>Host: Dieser Spieler will Stimmen hören.</summary>
+    public void SetListens(int slot, bool listens) => _hostRouter?.SetListens(slot, listens);
+
+    // Im Solo-Modus sendet nur die Gastseite, die Hostseite empfängt.
+    private Router Out => _guestRouter ?? _hostRouter;
+
 #if DEV
-    public void TestVoice(byte[] packet) => VoiceReceived?.Invoke(packet);
+    public void TestVoice(int slot, byte[] packet) => VoiceReceived?.Invoke(slot, packet);
+    public void TestLeave(int slot) => Leave(slot);
+    public void TestJoin(int slot) => Join(new NetPlayer { Slot = slot });
 
     private System.IO.StreamWriter _record;
-    private readonly System.Collections.Generic.Queue<(float At, byte[] Data)> _replay = new();
+    private readonly System.Collections.Generic.Queue<(float At, int From, byte[] Data)> _replay = new();
 
     /// <summary>
     /// Tut so, als wäre ein Mitspieler verbunden. Ausgehende Nachrichten landen in einer Datei und lassen sich
     /// später in der anderen Rolle abspielen. So prüft ein einzelner PC beide Seiten.
     /// </summary>
-    public void StartFake(bool guest, string recordPath)
+    public void StartFake(bool guest, string recordPath, int others = 1)
     {
         Stop("Testrolle");
         _record?.Dispose();
         _record = new System.IO.StreamWriter(recordPath) { AutoFlush = true };
         _mode = guest ? Mode.Guest : Mode.Host;
-        PeerName = guest ? "Test-Host" : "Test-Guest";
-        Status = LinkedStatus;
         _fakeLink = true;
-        LinkChanged?.Invoke();
+        OwnSlot = guest ? 1 : 0;
+        for (var slot = 0; _others.Count < others; slot++)
+            if (slot != OwnSlot) Join(new NetPlayer { Slot = slot, Name = slot == 0 ? "Test-Host" : others == 1 ? "Test-Guest" : $"Test-Guest {slot}" });
+        Status = LinkedStatus;
     }
 
-    /// <summary>Spielt aufgezeichnete Zeilen im ursprünglichen Abstand ab.</summary>
+    /// <summary>Spielt aufgezeichnete Zeilen im ursprünglichen Abstand ab. Eine dritte Spalte nennt den Platz des Absenders.</summary>
     public void Replay(string[] lines)
     {
         var first = -1f;
@@ -588,132 +718,91 @@ internal sealed class SteamSession
             var parts = line.Split(' ');
             var at = DevCommands.Number(parts[0]);
             if (first < 0f) first = at;
-            _replay.Enqueue((Time.realtimeSinceStartup + at - first, Convert.FromHexString(parts[1])));
+            _replay.Enqueue((Time.realtimeSinceStartup + at - first, parts.Length > 2 ? int.Parse(parts[2]) : _others.Count > 0 ? _others[0].Slot : 0, Convert.FromHexString(parts[1].Trim())));
         }
     }
 
     public void UpdateFake()
     {
-        while (_replay.Count > 0 && _replay.Peek().At <= Time.realtimeSinceStartup) GameMessageReceived?.Invoke(_replay.Dequeue().Data);
+        while (_replay.Count > 0 && _replay.Peek().At <= Time.realtimeSinceStartup)
+        {
+            var (_, from, data) = _replay.Dequeue();
+            Deliver(from, data);
+        }
     }
 #endif
 
-    /// <summary>Zuverlässig und in Reihenfolge.</summary>
-    public void SendGameMessage(byte[] payload)
+    /// <summary>An alle, zuverlässig und in Reihenfolge. Innerhalb von <see cref="OnlyTo"/> nur an diesen einen.</summary>
+    public void SendGameMessage(byte[] payload) => SendTo(_only ?? Router.All, payload);
+
+    /// <summary>Was hier verschickt wird, geht nur an einen Platz: Wer neu ist, bekommt den ganzen Stand, die anderen haben ihn schon.</summary>
+    public void OnlyTo(int slot, Action send)
+    {
+        var before = _only;
+        _only = slot;
+        try { send(); }
+        finally { _only = before; }
+    }
+
+    /// <summary>An einen Platz, zuverlässig und in Reihenfolge. Großes geht auf einer eigenen Spur, die alles andere vorlässt.</summary>
+    public void SendTo(int slot, byte[] payload, bool large = false)
     {
 #if DEV
         if (_fakeLink)
         {
-            _record.WriteLine(Time.realtimeSinceStartup.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexString(payload));
+            _record.WriteLine(Time.realtimeSinceStartup.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexString(payload) + (slot == Router.All ? "" : " " + slot));
             return;
         }
 #endif
-        var connection = _guestLinked ? _guestConnection : _hostLinked ? _hostConnection : 0;
-        if (connection == 0) return;
-        if (payload.Length is 0 or > MaxGameMessageSize) throw new ArgumentException($"Nachricht mit {payload.Length} Bytes");
-        var data = new byte[payload.Length + 1];
-        data[0] = (byte)Msg.Game;
-        payload.CopyTo(data, 1);
-        var result = SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, data, (uint)data.Length, SteamNative.SendReliableNoNagle, IntPtr.Zero);
-        if (result != EResult.k_EResultOK) _log.Unusual($"Senden fehlgeschlagen (Spielabgleich): {result}");
+        if (!IsLinked) return;
+        if (payload.Length is 0 or > Router.MaxGame) throw new ArgumentException($"Nachricht mit {payload.Length} Bytes");
+        Out?.Send(Msg.Game, slot, payload, large ? Lane.Bulk : Lane.Game, true);
     }
 
-    private void OnHostMessage(Msg type, bool reliable, int number, long timestamp)
+    private void Receive(Router router)
     {
-        if (type == Msg.Ping)
+        if (router.Error is { } error) throw new InvalidOperationException("Netz-Thread", error);
+        // Ein Handler kann die Verbindung beenden
+        while ((router == _hostRouter || router == _guestRouter) && router.TryTake(out var message)) Handle(router, message);
+    }
+
+    private void Handle(Router router, Incoming message)
+    {
+        var data = message.Data;
+        if (router == _hostRouter)
         {
-            _hostPings++;
-            Send(_hostConnection, Msg.Pong, reliable, number, timestamp);
+            // Wer inzwischen gegangen ist, hat vielleicht noch etwas in der Schlange
+            var guest = _guests.Find(known => known.Connection == message.Connection);
+            if (guest == null) return;
+            if (message.Type == Msg.Ping) { guest.Pings++; return; }
+            if (message.Type == Msg.Done && data.Length == 2)
+            {
+                var ok = data[0] == 1;
+                var summary = $"{guest.Pings}/{Pings} pings received, {data[1]} replies arrived";
+                _log.Detail($"[Host] Gast ist fertig: {summary}");
+                if (ok) Link(guest);
+                if (_mode != Mode.Host) return;
+                Success = ok || IsLinked ? true : false;
+                Status = IsLinked ? LinkedStatus : "The connection to the other player is not stable enough. Please try again.";
+                Report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test (host): {(ok ? "OK" : "FAILED")}\n{summary}";
+                return;
+            }
         }
-        else if (type == Msg.Done)
+        else
         {
-            var summary = $"{_hostPings}/{PingsPerMode * 2} pings received, {number} replies arrived";
-            _log.Detail($"[Host] Gast ist fertig: {summary}");
-            SetHostLinked(timestamp == 1);
-            if (_mode != Mode.Host) return;
-            Success = timestamp == 1;
-            Status = Success.Value
-                ? LinkedStatus
-                : $"The connection to {PeerName} is not stable enough. Please try again.";
-            Report = $"Blue Prince Multiplayer {ModInfo.Version}, connection test (host): {(Success.Value ? "OK" : "FAILED")}\n{summary}";
+            if (message.Type == Msg.Pong) { OnPong(data, message.At); return; }
+            if (message.Type == Msg.Roster) { if (_mode == Mode.Guest) OnRoster(message.To, data); return; }
         }
+        if (Find(message.From) == null) return;
+        if (message.Type == Msg.Game && data.Length > 0) Deliver(message.From, data);
+        else if (message.Type == Msg.Pose && PlayerPose.TryRead(data, out var pose)) PoseReceived?.Invoke(message.From, pose, (float)(Router.Now - message.At));
     }
 
-    private void OnGuestMessage(Msg type, bool reliable, int number, long timestamp)
+    private void Deliver(int from, byte[] data)
     {
-        if (type != Msg.Pong || number < 0 || number >= _sent || _pongSeen[number]) return;
-        _pongSeen[number] = true;
-
-        if (number % 2 == 0) _reliablePongs++;
-        else _unreliablePongs++;
-
-        var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - timestamp) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        _rttSum += ms;
-        _rttMax = Math.Max(_rttMax, ms);
-    }
-
-    private void Send(uint connection, Msg type, bool reliable, int number, long timestamp)
-    {
-        _buffer[0] = (byte)type;
-        _buffer[1] = reliable ? (byte)1 : (byte)0;
-        BitConverter.TryWriteBytes(new Span<byte>(_buffer, 2, 4), number);
-        BitConverter.TryWriteBytes(new Span<byte>(_buffer, 6, 8), timestamp);
-
-        var flags = reliable ? SteamNative.SendReliableNoNagle : SteamNative.SendUnreliableNoNagle;
-        var result = SteamNative.SendMessageToConnection(SteamNative.Sockets, connection, _buffer, MessageSize, flags, IntPtr.Zero);
-        if (result != EResult.k_EResultOK) _log.Unusual($"Senden fehlgeschlagen ({type} {number}): {result}");
-    }
-
-    private void Receive(uint connection, Action<Msg, bool, int, long> handler)
-    {
-        for (var poll = 0; poll < MaxPollsPerFrame; poll++)
-        {
-            // Ein Handler kann die Verbindung beenden.
-            if (connection != _hostConnection && connection != _guestConnection) return;
-            var count = SteamNative.ReceiveMessagesOnConnection(SteamNative.Sockets, connection, _messages, _messages.Length);
-            if (count <= 0) return;
-            Handle(count, handler);
-        }
-    }
-
-    private void Handle(int count, Action<Msg, bool, int, long> handler)
-    {
-        for (var i = 0; i < count; i++)
-        {
-            var message = _messages[i];
-            // SteamNetworkingMessage_t: Datenzeiger bei 0, Größe bei 8.
-            var size = Marshal.ReadInt32(message, 8);
-            var data = new byte[size is >= 1 and <= MaxGameMessageSize + 1 ? size : 0];
-            if (data.Length > 0) Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, size);
-            SteamNative.ReleaseMessage(message);
-
-            var type = data.Length > 0 ? (Msg)data[0] : 0;
-            if (type == Msg.Game && size > 1)
-            {
-                if (IsLinked) GameMessageReceived?.Invoke(data[1..]);
-                continue;
-            }
-
-            if (type == Msg.Voice && size is > 1 and <= MaxVoiceSize + 1)
-            {
-                if (IsLinked && _mode != Mode.Solo) VoiceReceived?.Invoke(data[1..]);
-                continue;
-            }
-
-            if (size != (type == Msg.Pose ? PoseMessageSize : MessageSize))
-            {
-                _log.Unusual($"Nachricht mit falscher Größe verworfen: {size} Bytes");
-                continue;
-            }
-
-            if (type == Msg.Pose)
-            {
-                if (PlayerPose.TryRead(new ReadOnlySpan<byte>(data, 1, PlayerPose.Size), out var pose)) PoseReceived?.Invoke(pose);
-                continue;
-            }
-
-            handler(type, data[1] != 0, BitConverter.ToInt32(data, 2), BitConverter.ToInt64(data, 6));
-        }
+        Sender = from;
+        try { GameMessageReceived?.Invoke(data); }
+        finally { Sender = -1; }
     }
 
     private static void Close(uint connection, string reason, int code = 0) =>
@@ -731,20 +820,27 @@ internal sealed class SteamSession
         Success = message == null ? null : success;
         Report = message == null ? "" : $"Blue Prince Multiplayer {ModInfo.Version}, connection test: {reason}";
         _pendingLobby = null;
-        var wasLinked = IsLinked;
-        _guestConnected = _guestLinked = _hostLinked = _fakeLink = false;
-        if (wasLinked) LinkChanged?.Invoke();
+#if DEV
+        _fakeLink = false;
+#endif
+        while (_others.Count > 0) Leave(_others[^1].Slot);
+        OwnSlot = 0;
 
-        var connections = new[] { _guestConnection, _hostConnection, _candidate };
+        var connections = _guests.ConvertAll(guest => guest.Connection);
+        if (_guestConnection != 0) connections.Add(_guestConnection);
+        var routers = new[] { _guestRouter, _hostRouter };
         var socket = _listenSocket;
         var lobby = _lobby;
-        _guestConnection = _hostConnection = _candidate = _listenSocket = 0;
+        _guests.Clear();
+        _guestRouter = _hostRouter = null;
+        _guestConnected = _tested = false;
+        _guestConnection = _listenSocket = 0;
         _lobby = default;
 
         Try(() =>
         {
-            foreach (var connection in connections)
-                if (connection != 0) Close(connection, "stopped");
+            foreach (var router in routers) router?.Dispose(); // zuerst: Der Thread benutzt die Verbindungen noch
+            foreach (var connection in connections) Close(connection, "stopped");
             if (socket != 0) SteamNative.CloseListenSocket(SteamNative.Sockets, socket);
         });
         Try(() =>

@@ -762,11 +762,14 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] 21 neue Handlungen der Figur, Blickrichtung, Hand am Ziel, Füße auf Stufen und Gesten (0.18.0, auf einem Rechner geprüft, siehe [Animationen](Animationen_Planung.md)).
 - [x] Raumklang: Schritte und Töne des anderen kommen durch Türen und Wände und hallen wie der Raum (0.19.0, auf einem Rechner gemessen, siehe [Raumklang](Voice_Chat_Planung.md)).
 - [x] Voice-Chat mit Sprechtaste oder offenem Mikrofon, Echo- und Rauschfilter, Stimme aus Türen und durch Wände (0.20.0, auf einem Rechner geprüft, siehe [Voice-Chat](Voice_Chat_Planung.md)).
-- [ ] Version 0.20.0 mit zwei Spielern testen (enthält auch Animationen und Raumklang aus 0.18.0 und 0.19.0).
+- [x] Netzwerk neu aufgebaut (0.21.0): eigener Netz-Thread, getrennte Spuren für Stimme, Spiel und Spielstand, der Host reicht Nachrichten sofort weiter. Ein Ruckler im Spiel hält die Stimme nicht mehr auf, und der Spielstand bremst nichts.
+- [x] Bis zu vier Spieler (0.21.0): jeder mit eigenem Platz, eigener Farbe, Figur, Stimme und eigenem Pfeil auf der Karte. Auf einem Rechner mit drei nachgestellten Mitspielern geprüft, als Host und als Gast.
+- [ ] Version 0.21.0 mit zwei Spielern testen (enthält auch Animationen, Raumklang und Voice-Chat ab 0.18.0).
+- [ ] Version 0.21.0 mit drei oder vier Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).
 - [x] Läden abgleichen (auf einem Rechner geprüft).
-- [ ] Mehr als zwei Spieler, Mitspieler auch im Haus entfernen.
+- [ ] Mitspieler auch im Haus entfernen.
 - [x] Save-Pfade identifizieren.
 - [ ] Schritt- und Inventarzustand identifizieren.
 - [x] Gast-Speicherung unterbinden und Rückkehr zum eigenen Spielstand prüfen (auf einem Rechner).

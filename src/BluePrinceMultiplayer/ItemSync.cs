@@ -12,9 +12,9 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Gleiche Gegenstände in beiden Häusern. Wer einen Raum zieht, würfelt seine Gegenstände; für Räume, die schon
-/// zu Tagesbeginn stehen, ist es der Host. Der andere unterdrückt das eigene Würfeln und bekommt eine Liste.
-/// Aufgehobenes gehört nur dem, der es nimmt, und verschwindet bei beiden.
+/// Gleiche Gegenstände in allen Häusern. Wer einen Raum zieht, würfelt seine Gegenstände; für Räume, die schon
+/// zu Tagesbeginn stehen, ist es der Host. Die anderen unterdrücken das eigene Würfeln und bekommen eine Liste.
+/// Aufgehobenes gehört nur dem, der es nimmt, und verschwindet bei allen.
 /// </summary>
 internal sealed class ItemSync
 {
@@ -44,7 +44,7 @@ internal sealed class ItemSync
         public Quaternion Rotation;
         public PlayMakerFSM Trunk;
         public byte Opened; // 0: zu, sonst Nummer des Zustands + 1
-        public bool Shared; // der Mitspieler kennt ihn
+        public bool Shared; // die Mitspieler kennen ihn
     }
 
     private static ItemSync _active;
@@ -55,6 +55,7 @@ internal sealed class ItemSync
     private readonly DaySync _day;
     private readonly Dictionary<int, Item> _items = new();
     private readonly Dictionary<int, int> _ids = new(); // Unity-Instanz -> Nummer
+    private readonly HashSet<int> _taken = new(); // schon aufgehoben, auch wenn jemand ihn verspätet noch einmal meldet
     private readonly HashSet<int> _leaving = new(); // fliegt gerade ins Inventar
     private readonly List<(GameObject Prefab, float At)> _undrawn = new();
     private readonly HashSet<string> _fromPeer = new();
@@ -63,7 +64,7 @@ internal sealed class ItemSync
     private SpawnPool _pool;
     private Dictionary<string, Transform> _prefabs;
     private bool _inEstate;
-    private int _nextNumber;
+    private readonly System.Random _random = new();
     private float _nextScan;
 
     /// <summary>Der eigene Spieler hat etwas aufgehoben.</summary>
@@ -71,7 +72,7 @@ internal sealed class ItemSync
     /// <summary>Ein Gegenstand wechselt ohne Aufheben den Besitzer: Die Figur greift zu.</summary>
     public void NotePickup() => PickedUp?.Invoke();
 
-    /// <summary>Der Mitspieler hat diesen Gegenstand aufgehoben, er verschwindet gleich.</summary>
+    /// <summary>Ein Mitspieler hat diesen Gegenstand aufgehoben, er verschwindet gleich.</summary>
     public event Action<Transform> TakenByPeer;
 
     public ItemSync(SteamSession session, RoomSync rooms, DaySync day, HarmonyLib.Harmony harmony, MelonLogger.Instance log)
@@ -98,13 +99,13 @@ internal sealed class ItemSync
         _waiting.Clear();
         _pool = null;
         _prefabs = null;
-        _nextNumber = 0;
+        _taken.Clear();
     }
 
-    /// <summary>Öffnet hier gerade der Mitspieler etwas? Dann kommt der Inhalt von ihm.</summary>
+    /// <summary>Öffnet hier gerade ein Mitspieler etwas? Dann kommt der Inhalt von ihm.</summary>
     public Func<Transform, bool> OpenedByPeer { get; set; }
 
-    /// <summary>Nummer des Gegenstands, die beide Spiele kennen, sonst 0.</summary>
+    /// <summary>Nummer des Gegenstands, die alle Spiele kennen, sonst 0.</summary>
     public int IdOf(Transform transform) => _ids.TryGetValue(transform.GetInstanceID(), out var id) ? id : 0;
 
     /// <summary>Was gerade im Haus liegt, als Namen der Vorlagen. Offene Truhen zählen nicht mehr.</summary>
@@ -266,15 +267,27 @@ internal sealed class ItemSync
             foreach (var item in gone)
             {
                 Forget(item);
+                _taken.Add(item.Id);
                 if (item.Trunk == null && item.Prefab != DirtPile) PickedUp?.Invoke();
                 if (_session.IsLinked) SendId(Kind.Taken, item.Id, 0);
             }
         if (!_session.IsLinked) return;
         foreach (var item in _items.Values)
-            if (!item.Shared) SendSpawn(item);
+            if (!item.Shared)
+            {
+                item.Shared = true;
+                SendSpawn(item);
+            }
     }
 
-    private int NewId() => ++_nextNumber * 2 + (_session.IsRunningAsGuest ? 1 : 0);
+    /// <summary>Zufällig: Jeder vergibt Nummern, auch wer zwischendurch neu gestartet ist, und keine darf doppelt sein.</summary>
+    private int NewId()
+    {
+        int id;
+        do id = _random.Next(1, int.MaxValue);
+        while (_items.ContainsKey(id) || _taken.Contains(id));
+        return id;
+    }
 
     /// <summary>Beim Aufheben hängt das Spiel den Gegenstand an die Kamera.</summary>
     private static bool IsHeld(Transform transform) => transform.parent != null && transform.parent.GetComponentInParent<Camera>() != null;
@@ -310,7 +323,7 @@ internal sealed class ItemSync
 
     // ---- Übertragung
 
-    /// <summary>Der Mitspieler hat das Anwesen betreten und kennt noch nichts.</summary>
+    /// <summary>Ein Mitspieler hat das Anwesen betreten und kennt noch nichts. Die anderen bekommen davon nichts mit.</summary>
     private void SendAll()
     {
         foreach (var item in _items.Values) SendSpawn(item);
@@ -325,7 +338,6 @@ internal sealed class ItemSync
 
     private void SendSpawn(Item item)
     {
-        item.Shared = true;
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write((byte)Kind.Spawn);
@@ -372,7 +384,7 @@ internal sealed class ItemSync
     private void OnSpawn(byte[] data)
     {
         var id = BitConverter.ToInt32(data, 5);
-        if (_items.ContainsKey(id)) return;
+        if (_items.ContainsKey(id) || _taken.Contains(id)) return;
         var values = new float[7];
         for (var i = 0; i < values.Length; i++)
         {
@@ -397,6 +409,7 @@ internal sealed class ItemSync
 
     private void OnTaken(int id)
     {
+        _taken.Add(id);
         if (!_items.TryGetValue(id, out var item)) return;
         Forget(item);
         Inventory.WithPeer.Add(item.Prefab);

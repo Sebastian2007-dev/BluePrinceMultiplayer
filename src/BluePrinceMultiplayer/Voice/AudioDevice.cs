@@ -70,6 +70,16 @@ internal sealed class AudioDevice : IDisposable
         finally { Marshal.ReleaseComObject(device); }
     }
 
+    /// <summary>Geöffnet wird das Gerät laufend. Angehalten kostet es nichts und ist in wenigen Millisekunden wieder da.</summary>
+    public void Start() => Check(_client.Start());
+
+    public void Stop()
+    {
+        Check(_client.Stop());
+        Check(_client.Reset());
+        _next = 0;
+    }
+
     /// <summary>Wartet, bis das Gerät Ton hat oder braucht.</summary>
     public bool Wait(int milliseconds) => _ready.WaitOne(milliseconds);
 

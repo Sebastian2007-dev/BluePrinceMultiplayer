@@ -19,9 +19,9 @@ internal static class Hud
     public static readonly Color White = new(0.96f, 0.97f, 1f, 1f);
     public static readonly Color Blue = new(0.42f, 0.74f, 1f, 1f); // Farbe des Ladebildschirms, heller
     public static readonly Color Soft = new(0.84f, 0.86f, 0.88f, 1f); // Nebensachen
-    private static readonly Color HostColor = new(0.96f, 0.83f, 0.55f, 1f), GuestColor = new(0.5f, 0.87f, 0.82f, 1f); // Messing wie die Schilder im Haus, Türkis
+    private static readonly Color[] Players = { new(0.96f, 0.83f, 0.55f, 1f), new(0.5f, 0.87f, 0.82f, 1f), new(0.87f, 0.68f, 0.96f, 1f), new(0.72f, 0.88f, 0.5f, 1f) }; // Messing wie die Schilder im Haus (Host), Türkis, Flieder, Blattgrün
     /// <summary>Farbe eines Spielers im Chat, über seinem Kopf und auf der Karte.</summary>
-    public static Color Player(bool host) => host ? HostColor : GuestColor;
+    public static Color Player(int slot) => Players[slot is >= 0 and < 4 ? slot : 1];
     private static readonly Color Shade = new(0.02f, 0.025f, 0.035f, 0.5f), Line = new(0.93f, 0.95f, 0.97f, 0.6f);
 
     private const int Order = 30000;

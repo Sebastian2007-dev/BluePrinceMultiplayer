@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using MelonLoader;
 using UnityEngine;
 
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Regel "gemeinsame Vorräte": Schlüssel, Edelsteine und Gold gehören allen. Der Host führt den Bestand. Der Gast meldet
+/// Regel "gemeinsame Vorräte": Schlüssel, Edelsteine und Gold gehören allen. Der Host führt den Bestand. Jeder Gast meldet
 /// die Summe seiner eigenen Änderungen und bekommt den Bestand zurück, zusammen mit dem, was davon schon eingerechnet ist.
 /// So zählt jede Änderung genau einmal, auch bei Gleichzeitigkeit und nach einer Unterbrechung.
 /// </summary>
@@ -31,8 +32,13 @@ internal sealed class ResourceShare
     private bool _inEstate, _active, _send;
     private float _next, _runningSince;
 
-    private int _guest; // unterscheidet einen neu gestarteten Gast vom vorherigen
-    private int[] _changes = new int[3]; // Gast: Summe der eigenen Änderungen; beim Host die zuletzt gemeldete
+    /// <summary>Hostseite: was ein Gast gemeldet hat und was davon schon im Bestand ist.</summary>
+    private sealed class Account { public int[] Changes = new int[3]; public readonly int[] Applied = new int[3]; }
+
+    private readonly Dictionary<int, Account> _accounts = new(); // nach Kennung des Gasts
+    private readonly int[] _guests = new int[Net.Router.Slots]; // Kennung des Gasts auf diesem Platz, 0: noch nichts gehört
+    private int _guest; // eigene Kennung, unterscheidet einen neu gestarteten Gast vom vorherigen
+    private int[] _changes = new int[3]; // Gast: Summe der eigenen Änderungen
     private int[] _applied = new int[3]; // davon im Bestand
     private int[] _total; // Gast: Bestand des Hosts
     private int[] _known; // Gast: zuletzt gesehene eigene Werte; Host: zuletzt verschickter Bestand
@@ -45,6 +51,7 @@ internal sealed class ResourceShare
         _log = log;
         _session.GameMessageReceived += OnMessage;
         rooms.PeerEntered += () => _send = true;
+        _session.Left += player => _guests[player.Slot] = 0; // sein Konto bleibt, es kann noch etwas offen sein
     }
 
     /// <summary>Gilt auch, wenn die Verbindung gerade unterbrochen ist.</summary>
@@ -61,6 +68,8 @@ internal sealed class ResourceShare
     private void Reset()
     {
         _guest = IsGuest ? _random.Next(1, int.MaxValue) : 0;
+        _accounts.Clear();
+        Array.Clear(_guests, 0, _guests.Length);
         _changes = new int[3];
         _applied = new int[3];
         _total = _known = null;
@@ -91,19 +100,24 @@ internal sealed class ResourceShare
 
     private void UpdateHost(int[] values)
     {
-        for (var i = 0; i < 3; i++)
-        {
-            var change = _changes[i] - _applied[i];
-            if (change == 0 || !Set(i, Math.Max(0, values[i] + change))) continue;
-            _applied[i] = _changes[i];
-            _send = true;
-        }
+        foreach (var account in _accounts.Values)
+            for (var i = 0; i < 3; i++)
+            {
+                var change = account.Changes[i] - account.Applied[i];
+                if (change == 0) continue;
+                var value = Math.Max(0, values[i] + change);
+                if (!Set(i, value)) continue;
+                values[i] = value;
+                account.Applied[i] = account.Changes[i];
+                _send = true;
+            }
         values = Read();
         if (_known == null || !values.AsSpan().SequenceEqual(_known)) _send = true;
         _known = values;
-        if (!_send || !_session.IsLinked || _guest == 0) return;
+        if (!_send || !_session.IsLinked) return;
         _send = false;
-        Send(HostLength, _applied, values);
+        for (var slot = 0; slot < _guests.Length; slot++)
+            if (_guests[slot] is not 0 and var guest) Send(slot, guest, HostLength, _accounts[guest].Applied, values);
     }
 
     private void UpdateGuest(int[] values)
@@ -118,7 +132,7 @@ internal sealed class ResourceShare
         if (_send && _session.IsLinked)
         {
             _send = false;
-            Send(GuestLength, _changes);
+            Send(0, _guest, GuestLength, _changes);
         }
         if (_total == null) return;
         for (var i = 0; i < 3; i++)
@@ -144,7 +158,7 @@ internal sealed class ResourceShare
     }
 
     /// <summary>
-    /// Der Wert wird direkt gesetzt, eine Änderung um null zeigt ihn nur noch an. So löst der Mitspieler hier weder
+    /// Der Wert wird direkt gesetzt, eine Änderung um null zeigt ihn nur noch an. So löst ein Mitspieler hier weder
     /// Geldbeutel noch Sperren oder Zähler im Spielstand aus. Eingefrorene Vorräte nehmen nichts an.
     /// </summary>
     private bool Set(int index, int value)
@@ -160,12 +174,12 @@ internal sealed class ResourceShare
         return true;
     }
 
-    private void Send(int length, params int[][] numbers)
+    private void Send(int slot, int guest, int length, params int[][] numbers)
     {
         var message = new byte[length];
         message[0] = Kind;
         BitConverter.TryWriteBytes(new Span<byte>(message, 1, 4), _day.Day);
-        BitConverter.TryWriteBytes(new Span<byte>(message, 5, 4), _guest);
+        BitConverter.TryWriteBytes(new Span<byte>(message, 5, 4), guest);
         var at = 9;
         foreach (var part in numbers)
             foreach (var number in part)
@@ -173,7 +187,7 @@ internal sealed class ResourceShare
                 BitConverter.TryWriteBytes(new Span<byte>(message, at, 4), number);
                 at += 4;
             }
-        _session.SendGameMessage(message);
+        _session.SendTo(slot, message);
     }
 
     private void OnMessage(byte[] data)
@@ -192,9 +206,9 @@ internal sealed class ResourceShare
             return;
         }
         if (guest == 0) return;
-        if (guest != _guest) _applied = new int[3];
-        _guest = guest;
-        _changes = first;
+        if (!_accounts.TryGetValue(guest, out var account)) _accounts[guest] = account = new Account();
+        account.Changes = first;
+        _guests[_session.Sender] = guest;
         _send = true;
     }
 

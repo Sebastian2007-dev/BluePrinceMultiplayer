@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using Il2Cpp;
 using Il2CppHutongGames.PlayMaker;
@@ -9,15 +10,15 @@ using UnityEngine;
 namespace BluePrinceMultiplayer;
 
 /// <summary>
-/// Die beiden Boote im Reservoir. Wer einsteigt, wartet kurz auf den anderen, wenn der in der Nähe ist; dann fahren beide
-/// zusammen. Fährt nur einer, fährt das Boot auch beim anderen mit ihm über das Wasser.
+/// Die beiden Boote im Reservoir. Wer einsteigt, wartet kurz auf alle, die in der Nähe sind; dann fahren sie
+/// zusammen. Wer nicht mitfährt, sieht das Boot mit den anderen über das Wasser fahren.
 /// </summary>
 internal sealed class BoatSync
 {
     private const byte Kind = 75;
     private const string Root = "UNDERGROUND", Progress = "Float Float", Boards = "State 7";
     private const float SendInterval = 0.12f, NearBoat = 9f, WaitSeconds = 20f, Lost = 3f, NearDock = 6f, CallSeconds = 6f;
-    private const float Ahead = 0.004f; // so weit darf der andere vorn liegen, bevor das eigene Boot nachrückt
+    private const float Ahead = 0.004f; // so weit darf ein anderer vorn liegen, bevor das eigene Boot nachrückt
 
     private enum Part : byte { Boards = 1, Called = 2, Rides = 3, Ends = 4 }
 
@@ -43,7 +44,10 @@ internal sealed class BoatSync
         new() { Boat = Shore, Click = "Boat Click", Ride = "State 3", Signal = "activate", End = "Begin", Seat = "Safe Trip Target", Delay = 3f },
     };
 
-    // Der Bug zeigt nach -X: Wer als Zweiter einsteigt, sitzt hinter dem anderen.
+    /// <summary>Ein Mitspieler im Boot.</summary>
+    private sealed class Rider { public int Trip = -1; public bool Started; public float Value, Speed, At; }
+
+    // Der Bug zeigt nach -X: Wer als Zweiter einsteigt, sitzt hinter dem ersten, die nächsten beiden dazwischen an den Seiten.
 #if DEV
     public static Vector3 SecondSeat = new(1.1f, 0f, 0f);
 #else
@@ -55,10 +59,12 @@ internal sealed class BoatSync
     private readonly DaySync _day;
     private readonly PlayerSync _players;
     private readonly DayEnd _dayEnd;
-    private bool _inEstate, _started, _peerStarted;
-    private int _own = -1, _peer = -1;
+    private bool _inEstate, _started;
+    private int _own = -1;
+    private readonly Rider[] _riders = { new(), new(), new(), new() }; // je Platz
+    private readonly float[] _shown = new float[3]; // je Fahrt
     private FsmStateAction _muted;
-    private float _since, _nextSend, _nextCheck, _peerValue, _peerSpeed, _peerAt, _shown, _stranded;
+    private float _since, _nextSend, _nextCheck, _stranded;
 
     public BoatSync(SteamSession session, DaySync day, PlayerSync players, DayEnd dayEnd, MelonLogger.Instance log)
     {
@@ -68,14 +74,37 @@ internal sealed class BoatSync
         _dayEnd = dayEnd;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _peer = -1;
+        _session.Joined += slot => _riders[slot] = new Rider();
+        _session.Left += player => _riders[player.Slot] = new Rider();
+    }
+
+    private static Vector3 Seat(int number) => number switch
+    {
+        0 => Vector3.zero,
+        1 => SecondSeat,
+        2 => new Vector3(SecondSeat.x / 2f, 0f, 0.45f),
+        _ => new Vector3(SecondSeat.x / 2f, 0f, -0.45f),
+    };
+
+    private int Aboard(int trip) => Array.FindAll(_riders, rider => rider.Trip == trip).Length;
+    private bool AnyRider => Array.Exists(_riders, rider => rider.Trip >= 0);
+
+    /// <summary>Mitspieler, die noch spielen und bei diesem Boot stehen, aber nicht darin sitzen.</summary>
+    private List<string> Near(Trip trip)
+    {
+        var names = new List<string>();
+        if (_session.IsSolo) return names;
+        foreach (var (slot, pose) in _players.Poses)
+            if (_dayEnd.IsAwake(slot) && !(_riders[slot].Trip is >= 0 and var boards && _trips[boards] == trip) && IsClose(trip, pose.Position)) names.Add(_session.NameOf(slot));
+        return names;
     }
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _own = _peer = -1;
-        _started = _peerStarted = false;
+        _own = -1;
+        _started = false;
+        for (var slot = 0; slot < _riders.Length; slot++) _riders[slot] = new Rider();
         _muted = null;
         foreach (var trip in _trips) trip.SeatHome = null;
     }
@@ -88,14 +117,15 @@ internal sealed class BoatSync
         get
         {
             if (!_inEstate || !_session.IsLinked) return "";
-            if (_own >= 0) return !_started && Time.realtimeSinceStartup - _since > _trips[_own].Delay ? $"Waiting for {_session.PeerName} to get in ..." : "";
-            return _peer >= 0 && !_peerStarted && IsClose(_trips[_peer], _players.OwnPosition) ? $"{_session.PeerName} is in the boat. Click the boat to ride along." : "";
+            if (_own >= 0) return !_started && Time.realtimeSinceStartup - _since > _trips[_own].Delay && Near(_trips[_own]) is { Count: > 0 } missing ? $"Waiting for {SteamSession.List(missing)} to get in ..." : "";
+            var waiting = new List<string>();
+            for (var slot = 0; slot < _riders.Length; slot++)
+                if (_riders[slot] is { Trip: >= 0, Started: false } rider && IsClose(_trips[rider.Trip], _players.OwnPosition)) waiting.Add(_session.NameOf(slot));
+            return waiting.Count == 0 ? "" : $"{SteamSession.List(waiting)} {(waiting.Count == 1 ? "is" : "are")} in the boat. Click the boat to ride along.";
         }
     }
 
     private static bool IsClose(Trip trip, Vector3 position) => trip.BoatFsm is { } boat && boat.gameObject.activeInHierarchy && Vector3.Distance(boat.transform.position, position) < NearBoat;
-
-    private bool PeerPlays => _session.IsLinked && !_session.IsSolo && _day.PeerIsPlaying && !_dayEnd.PeerIsDone;
 
     public void Update()
     {
@@ -107,7 +137,8 @@ internal sealed class BoatSync
             Watch();
             CallBack(now);
         }
-        if (_peer >= 0 && _peerStarted && now - _peerAt > Lost) _peer = -1;
+        foreach (var rider in _riders)
+            if (rider.Started && now - rider.At > Lost) (rider.Trip, rider.Started) = (-1, false);
         if (_own < 0) return;
 
         var trip = _trips[_own];
@@ -115,14 +146,12 @@ internal sealed class BoatSync
         if (!_started)
         {
             var waited = now - _since;
-            var together = _peer == _own;
-            var waits = PeerPlays && !together && _players.PeerPose is { } pose && IsClose(trip, pose.Position) && waited < WaitSeconds;
-            if (waited < trip.Delay || waits) return;
+            if (waited < trip.Delay || waited < WaitSeconds && Near(trip).Count > 0) return;
             _started = true;
             _since = now;
             Unmute();
             boat.SendEvent(trip.Signal);
-            _log.Detail($"Boot legt ab ({trip.Click}), {(together ? "zu zweit" : "allein")}.");
+            _log.Detail($"Boot legt ab ({trip.Click}), {Aboard(_own) + 1} an Bord.");
             return;
         }
         if (boat.ActiveStateName == trip.Ride)
@@ -134,16 +163,16 @@ internal sealed class BoatSync
         else if (now - _since > 3f) Finish(true);
     }
 
-    /// <summary>Hat der andere das Boot allein mitgenommen, säße man am Steg fest. Wer dort kurz wartet, bekommt es zurück.</summary>
+    /// <summary>Haben die anderen das Boot mitgenommen, säße man am Steg fest. Wer dort kurz wartet, bekommt es zurück.</summary>
     private void CallBack(float now)
     {
         for (var side = 0; side < 2; side++)
         {
             var other = _trips[1 - side];
-            if (_own >= 0 || _peer >= 0 || other.BoatFsm is not { } boat || !boat.gameObject.activeInHierarchy) break;
+            if (_own >= 0 || AnyRider || other.BoatFsm is not { } boat || !boat.gameObject.activeInHierarchy) break;
             if (_trips[side].ClickFsm is not { } here || here.gameObject.activeSelf || other.ClickFsm is not { gameObject.activeSelf: true }) continue;
             if (GameObject.Find($"{Root}/{Basin}/{_trips[side].Dock}")?.transform is not { } dock || Vector3.Distance(dock.position, _players.OwnPosition) > NearDock) continue;
-            if (_players.PeerPose is { } peer && PeerPlays && IsClose(other, peer.Position)) continue;
+            if (Near(other).Count > 0) continue;
             if (_stranded == 0f) _stranded = now;
             if (now - _stranded < CallSeconds) return;
             _stranded = 0f;
@@ -211,7 +240,7 @@ internal sealed class BoatSync
         {
             trip.SeatHome ??= seat.localPosition;
             seat.localPosition = trip.SeatHome.Value;
-            if (_peer == index) seat.position += boat.transform.TransformDirection(SecondSeat);
+            seat.position += boat.transform.TransformDirection(Seat(Aboard(index)));
         }
         _own = index;
         _started = false;
@@ -222,15 +251,27 @@ internal sealed class BoatSync
     /// <summary>Nach dem Spiel, das den Fahrweg in jedem Bild selbst setzt.</summary>
     public void LateUpdate()
     {
-        if (!_inEstate || _peer < 0 || !_peerStarted) return;
-        var trip = _trips[_peer];
+        if (!_inEstate) return;
+        for (var i = 0; i < _trips.Length; i++)
+        {
+            Rider first = null; // wer am weitesten ist, führt das Boot
+            foreach (var rider in _riders)
+                if (rider.Trip == i && rider.Started && (first == null || rider.Value > first.Value)) first = rider;
+            if (first != null) Follow(i, first);
+        }
+    }
+
+    private void Follow(int index, Rider rider)
+    {
+        var trip = _trips[index];
+        ref var shown = ref _shown[index];
         if (trip.BoatFsm is not { } boat || !boat.gameObject.activeInHierarchy || boat.FsmVariables.FindFsmFloat(Progress) is not { } progress) return;
-        var target = Mathf.Min(1f, _peerValue + _peerSpeed * Mathf.Min(0.5f, Time.realtimeSinceStartup - _peerAt));
-        if (_own >= 0 && (_own != _peer || !_started || boat.ActiveStateName != trip.Ride || target < progress.Value + Ahead)) return;
+        var target = Mathf.Min(1f, rider.Value + rider.Speed * Mathf.Min(0.5f, Time.realtimeSinceStartup - rider.At));
+        if (_own >= 0 && (_own != index || !_started || boat.ActiveStateName != trip.Ride || target < progress.Value + Ahead)) return;
         if (_own < 0 && trip.Boat == Shore && boat.ActiveStateName is "State 9" or "State 10") return; // man ist selbst schon drüben
-        _shown = Mathf.Abs(target - _shown) > 0.05f ? target : Mathf.Lerp(_shown, target, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
+        shown = Mathf.Abs(target - shown) > 0.05f ? target : Mathf.Lerp(shown, target, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
         var kept = progress.Value;
-        Movers.Apply(boat, trip.Ride, progress, _shown);
+        Movers.Apply(boat, trip.Ride, progress, shown);
         if (_own >= 0) progress.Value = kept;
     }
 
@@ -254,26 +295,27 @@ internal sealed class BoatSync
         var value = BitConverter.ToSingle(data, 7);
         if (trip >= _trips.Length || !float.IsFinite(value) || value is < 0f or > 1f) return;
         var now = Time.realtimeSinceStartup;
+        var rider = _riders[_session.Sender];
         switch ((Part)data[5])
         {
             case Part.Boards:
-                _peer = trip;
-                _peerStarted = false;
+                rider.Trip = trip;
+                rider.Started = false;
                 break;
             case Part.Rides:
-                var follows = _peer == trip && _peerStarted && now > _peerAt;
-                _peerSpeed = follows ? Mathf.Clamp((value - _peerValue) / (now - _peerAt), 0f, 0.05f) : 0f;
-                if (!follows) _shown = value;
-                _peer = trip;
-                _peerStarted = true;
-                _peerValue = value;
-                _peerAt = now;
+                var follows = rider.Trip == trip && rider.Started && now > rider.At;
+                rider.Speed = follows ? Mathf.Clamp((value - rider.Value) / (now - rider.At), 0f, 0.05f) : 0f;
+                if (!Array.Exists(_riders, known => known.Trip == trip && known.Started)) _shown[trip] = value;
+                rider.Trip = trip;
+                rider.Started = true;
+                rider.Value = value;
+                rider.At = now;
                 break;
             case Part.Ends:
-                var moved = _peerStarted;
-                _peer = -1;
-                _peerStarted = false;
-                if (moved && _own < 0) Arrive(trip);
+                var moved = rider.Started;
+                rider.Trip = -1;
+                rider.Started = false;
+                if (moved && _own < 0 && Aboard(trip) == 0) Arrive(trip); // erst wenn der Letzte ausgestiegen ist
                 break;
             case Part.Called:
                 if (_own < 0) Arrive(trip);
@@ -286,7 +328,7 @@ internal sealed class BoatSync
     {
         foreach (var trip in _trips)
             _log.Detail($"Boot {trip.Click}: '{trip.BoatFsm?.ActiveStateName}' {trip.BoatFsm?.FsmVariables.FindFsmFloat(Progress)?.Value} bei {trip.BoatFsm?.transform.position.ToString("0.0")} vorn {trip.BoatFsm?.transform.forward.ToString("0.0")}, sichtbar {trip.BoatFsm?.gameObject.activeInHierarchy}, Klick '{trip.ClickFsm?.ActiveStateName}' {trip.ClickFsm?.gameObject.activeSelf} bei {trip.ClickFsm?.transform.position.ToString("0.0")}");
-        _log.Detail($"Boot: selbst {_own} {_started}, Mitspieler {_peer} {_peerStarted} {_peerValue:0.000}, Hinweis '{Notice}'");
+        _log.Detail($"Boot: selbst {_own} {_started}, Mitspieler {string.Join(", ", Array.ConvertAll(_riders, rider => $"{rider.Trip} {rider.Started} {rider.Value:0.000}"))}, Hinweis '{Notice}'");
     }
 #endif
 }

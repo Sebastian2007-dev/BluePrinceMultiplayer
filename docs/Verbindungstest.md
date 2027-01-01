@@ -1,6 +1,6 @@
-# Verbindungstest zu zweit
+# Verbindungstest
 
-Wir testen, ob ihr zu zweit gemeinsam im Haus des Hosts spielen könnt: dieselben Räume, Gegenstände und Schlösser und ein gemeinsames Tagesende.
+Zu zweit, zu dritt oder zu viert. Die Anleitung spricht meist von „dem anderen“; mit mehr Spielern gilt dasselbe für alle. Wir testen, ob ihr gemeinsam im Haus des Hosts spielen könnt: dieselben Räume, Gegenstände und Schlösser und ein gemeinsames Tagesende.
 
 ## Einmal einrichten (Mitspieler)
 
@@ -11,7 +11,7 @@ Wir testen, ob ihr zu zweit gemeinsam im Haus des Hosts spielen könnt: dieselbe
 
 Der Host baut die ZIP-Datei mit `paket-bauen.bat`, sie liegt danach in `dist`.
 
-Beide brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
+Alle brauchen dieselbe Mod-Version. Andere Mods bitte vorübergehend entfernen.
 
 ## Einstellungen
 
@@ -26,12 +26,12 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 **Host**
 
 1. **HOST** wählen. Die Lobby wird erstellt.
-2. **INVITE FRIEND** wählen und den Mitspieler in Steam auswählen.
+2. **INVITE FRIEND** wählen und den Mitspieler in Steam auswählen. Bis zu drei haben Platz, auch einzeln nacheinander.
 
 **Mitspieler**
 
 1. Das Spiel muss schon laufen. Dann **MULTIPLAYER**, **JOIN**, **INVITES** wählen und den Namen des Hosts anklicken. Die Einladung direkt in Steam anzunehmen geht weiterhin.
-2. Nach etwa 15 Sekunden steht unter dem Menü „Connected to …“ oder was nicht geklappt hat.
+2. Nach wenigen Sekunden steht unter dem Menü „Connected to …“ oder was nicht geklappt hat.
 3. Hat es nicht geklappt: Dem Host sagen, was unter dem Menü steht, und die Datei `UserData\BluePrinceMultiplayer.log` aus dem Spielordner schicken.
 
 **Gemeinsam spielen**
@@ -57,9 +57,11 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Start | sobald der Host lädt, sieht der Mitspieler einen Ladebildschirm („… is starting the game“, dann „Joining …“), keine Moduswahl |
 | Vorspann | der Host wartet mit „Waiting for …“, bis der Mitspieler da ist, höchstens eine Minute. Dann beginnt der Film bei beiden zugleich und springt nicht zurück; überspringt ihn der Host, endet er für beide. Der Mitspieler kann ihn nicht selbst überspringen |
 | Figur | steht an der richtigen Stelle, richtiger Name, kein starkes Ruckeln |
-| Karte | im Menü und beim Draften: orangefarbener Pfeil mit Namen für den anderen, gestricheltes Feld dort, wo er gerade draftet, darin der Raum, auf den er zeigt. Baut er ihn, während man die Karte offen hat, bleibt sie offen und schließt ganz normal |
+| Karte | im Menü und beim Draften: ein Pfeil mit Namen je Mitspieler in dessen Farbe, gestricheltes Feld dort, wo er gerade draftet, darin der Raum, auf den er zeigt. Baut er ihn, während man die Karte offen hat, bleibt sie offen und schließt ganz normal |
 | Geteilte Schritte | nur wenn eingestellt: Beide beginnen den Tag mit der Hälfte |
 | Kollision | nur wenn eingestellt: Man läuft nicht durch den anderen hindurch, bleibt aber auch nicht an ihm hängen |
+| Zu dritt oder viert | jeder hat eine eigene Farbe, auch im Chat. Alle dürfen gleichzeitig an verschiedenen Türen draften, oben in der Mitte steht je eine Zeile. Mit Stimmen und Figuren aller darf es nicht spürbar langsamer werden |
+| Jemand geht oder kommt dazu | die anderen spielen ohne Pause weiter, seine Figur und seine gesperrte Tür verschwinden. Kommt er wieder, steigt er in den laufenden Tag ein |
 | Figur aus der Nähe | verschwindet nie. Ohne Kollision wird sie ab knapp einem Meter immer durchsichtiger, bis mitten in ihr nur ein Hauch bleibt; mit Kollision nur, wenn man in ihr steckt |
 | Sequenzen | im Vorspann und bei der Fahrt zum Anwesen sind keine Mitspieler zu sehen |
 | Tauschen | nur wenn eingestellt: Beide stehen höchstens 4 m auseinander, gegebenenfalls im richtigen Raum. Den anderen ansehen, bis der Zeiger zur Hand wird und „Trade“ unter dem Namen steht, dann anklicken: Es öffnet sich ein Zettel wie an der Garderobe. Dort wählt man den Gegenstand; der andere klickt seinerseits auf die Figur und nimmt an oder lehnt ab. Escape oder das Exit-Schild schließt den Zettel. Ein Angebot gilt eine Minute. Der Gegenstand ist danach nur beim anderen |
@@ -121,7 +123,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Raum 46 und Zuschauen | wer für heute fertig ist und zuschaut, muss nicht in der Antechamber sein: Dann genügt es, wenn der andere dort steht |
 | Schluss | öffnet einer die Tür mit der 46, sehen beide den Schlussfilm, auch wer nur zuschaut. Jeder kann ihn für sich überspringen. Danach endet der Tag bei beiden wie gewohnt |
 | Raum 46 danach | der Hebel öffnet die Wand sofort, und wer die Tür öffnet, öffnet sie für beide |
-| Call it a Day | wer es wählt oder keine Schritte mehr hat, während der andere noch spielt, schaut ihm von hinten zu („Watching …“) und kann sich mit der Maus umsehen. Oben links stehen dabei die Schritte des anderen, die Karte lässt sich öffnen (am Ende des Tages schließt sie sich von selbst), ein Mauszeiger ist nicht zu sehen. Beim anderen verschwindet die Figur, im Chat steht eine Meldung. Der Tag endet bei beiden, sobald auch der Zweite fertig ist |
+| Call it a Day | wer es wählt oder keine Schritte mehr hat, während der andere noch spielt, schaut ihm von hinten zu („Watching …“) und kann sich mit der Maus umsehen. Spielen noch mehrere, wechselt ein Klick zum nächsten. Oben links stehen dabei die Schritte des anderen, die Karte lässt sich öffnen (am Ende des Tages schließt sie sich von selbst), ein Mauszeiger ist nicht zu sehen. Beim anderen verschwindet die Figur, im Chat steht eine Meldung. Der Tag endet, sobald alle fertig sind |
 | Verbindung weg beim Zuschauen | mit übrigen Schritten geht der eigene Tag weiter, ohne endet er |
 | Tagesende | der Mitspieler sieht „Continue“ und „Quit“ statt „Save & Continue“. Mit „Quit“ kommt er ins Hauptmenü und verlässt die Lobby. Beendet der Host, während der Mitspieler nach „Continue“ wartet, kommt auch dieser ins Hauptmenü und bleibt in der Lobby. Wer zuerst weitermacht, wartet mit einem Hinweis. Sind beide fertig, lädt zuerst der Host den neuen Tag, dann der Mitspieler |
 | Danach | beide wählen im Hauptmenü die normalen Profile: Sie müssen unverändert sein |
@@ -150,6 +152,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 **Bekannte Grenzen**
 
+- Drei und vier Spieler sind nur auf einem Rechner mit nachgestellten Mitspielern geprüft. Geht der Host, ist das Spiel für alle zu Ende.
 - Die Befehle sind nur auf einem Rechner geprüft, die Seite des anderen mit nachgestellten Nachrichten.
 - In 0.16.0 neu, aber noch nicht im Spiel ausgelöst (bitte besonders darauf achten): Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor im Classroom, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren.
 - Nehmen beide in Room 8 fast gleichzeitig dieselbe Statue, haben sie beide.

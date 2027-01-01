@@ -7,7 +7,7 @@
     <!-- Aus: Die Spiel-Assemblies definieren eigene, unvollständige Nullable-Attribute (CS0656). -->
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>0.20.0</Version>
+    <Version>0.21.0</Version>
     <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- das Spiel läuft nur unter Windows -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile> <!-- Prüfsummen der fremden Bibliotheken -->
     <GenerateDependencyFile>false</GenerateDependencyFile>
@@ -19,7 +19,7 @@
   <!-- Ausgabe für Nexus Mods: eigene Version, eigener Autor, keine lokalen Pfade in der DLL. -->
   <PropertyGroup Condition="'$(Nexus)' == 'true'">
     <DefineConstants>$(DefineConstants);NEXUS</DefineConstants>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Ipnats</Authors>
     <DebugType>none</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>

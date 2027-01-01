@@ -126,6 +126,7 @@ internal sealed class WorldSync
         public FsmState Left; // der zuletzt mitgeschriebene Zustand
         public readonly List<byte> Stops = new(); // letzte Aktion, die in diesem Zustand noch lief
         public bool Ended;
+        public int From = -1; // Platz dessen, der es bedient hat, -1: man selbst
         public Use Use; // nur eigene
         public int Sent; // eigene: verschickt; fremde: abgespielt
         public PlayMakerFSM Fsm;
@@ -203,7 +204,7 @@ internal sealed class WorldSync
         _active = this;
         items.OpenedByPeer = IsPeersContent;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += ReleaseAll;
+        _session.Left += player => Release(chain => chain.From == player.Slot);
         rooms.PeerEntered += SendAll;
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.EnterState)),
             prefix: new HarmonyMethod(typeof(WorldSync).GetMethod(nameof(OnEnterState), BindingFlags.NonPublic | BindingFlags.Static)));
@@ -527,14 +528,18 @@ internal sealed class WorldSync
                 _chains[id] = chain;
             }
             if (_recording.ContainsValue(chain) || from > chain.States.Count) return;
+            var news = ended && !chain.Ended;
             for (var i = 0; i < count; i++)
             {
                 var name = reader.ReadString();
                 var stop = reader.ReadByte();
                 if (from + i < chain.States.Count) continue;
+                news = true;
                 chain.States.Add(name);
                 chain.Stops.Add(stop);
             }
+            if (!news) return; // wer neu ist, hört von jedem Mitspieler dasselbe
+            chain.From = _session.Sender;
             chain.Ended |= ended;
             if (!_pending.Contains(chain)) _pending.Add(chain);
             Play(chain);
@@ -713,17 +718,20 @@ internal sealed class WorldSync
         chain.Hurried = null;
     }
 
-    /// <summary>Verbindung beendet: Kein Objekt darf gesperrt zurückbleiben.</summary>
-    /// <summary>Gibt alles frei, was gerade für den Mitspieler nachgespielt wird.</summary>
-    public void ReleaseAll()
+    /// <summary>Gibt alles frei, was gerade für die Mitspieler nachgespielt wird.</summary>
+    public void ReleaseAll() => Release(_ => true);
+
+    /// <summary>Ist jemand gegangen, darf kein Objekt gesperrt zurückbleiben, das er gerade bedient hat.</summary>
+    private void Release(Predicate<Chain> wanted)
     {
         foreach (var (pointer, chain) in new Dictionary<IntPtr, Chain>(_playing))
         {
+            if (!wanted(chain)) continue;
             Release(chain, pointer, true);
             // Das Ende des letzten Zustands ging ohne Übergänge verloren: Die Aktion läuft hier von selbst weiter.
             if (chain.Fsm != null) chain.Fsm.SendEvent("FINISHED");
         }
-        _pending.RemoveAll(chain => !chain.Ended);
+        _pending.RemoveAll(chain => !chain.Ended && wanted(chain));
     }
 
     /// <summary>

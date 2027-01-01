@@ -25,7 +25,7 @@ internal sealed class DraftOffer
     public bool SameAs(DraftOffer other) => other != null && other.Hovered == Hovered && Cards.AsSpan().SequenceEqual(other.Cards);
 }
 
-/// <summary>Zuschauen: zeigt die drei Karten, zwischen denen der Mitspieler gerade wählt.</summary>
+/// <summary>Zuschauen: zeigt die drei Karten, zwischen denen die Mitspieler gerade wählen.</summary>
 internal sealed class DraftView
 {
     private const byte Kind = 40;
@@ -36,10 +36,19 @@ internal sealed class DraftView
     private readonly SteamSession _session;
     private readonly DaySync _day;
     private readonly RoomSync _rooms;
-    private DraftOffer _sent, _shown;
-    private readonly Texture[] _maps = new Texture[DraftOffer.Count];
-    private int _pointed; // zuletzt gezeigte Karte, 1 bis 3
-    private float _pointedAt;
+    private sealed class Peer
+    {
+        public DraftOffer Shown;
+        public readonly Texture[] Maps = new Texture[DraftOffer.Count];
+        public int Pointed; // zuletzt gezeigte Karte, 1 bis 3
+        public float PointedAt;
+
+        /// <summary>Karte, auf die er zeigt, 1 bis 3, sonst 0.</summary>
+        public int Card => Shown == null ? 0 : Shown.Hovered != 0 ? Shown.Hovered : Pointed != 0 && Time.realtimeSinceStartup - PointedAt < PointedFor ? Pointed : 0;
+    }
+
+    private DraftOffer _sent;
+    private readonly Peer[] _peers = new Peer[Net.Router.Slots]; // je Platz, null: wählt nicht
     private const float PointedFor = 0.6f; // überbrückt den Weg von einer Karte zur nächsten
     private float _nextSend;
     private bool _inEstate;
@@ -54,34 +63,21 @@ internal sealed class DraftView
         _rooms = rooms;
         _log = log;
         _session.GameMessageReceived += OnMessage;
-        _session.LinkChanged += () => _sent = _shown = null;
+        _session.Left += player => _peers[player.Slot] = null;
+        rooms.PeerEntered += () => _sent = null; // kommt gleich noch einmal
     }
 
-    /// <summary>Der Raum, auf dessen Karte der Mitspieler gerade zeigt, wie er auf dem Hausplan läge. Sonst null.</summary>
-    public Texture PointedMap => Pointed(_maps);
+    /// <summary>Der Raum, auf dessen Karte dieser Mitspieler gerade zeigt, wie er auf dem Hausplan läge. Sonst null.</summary>
+    public Texture PointedMap(int slot) => _peers[slot] is { Card: > 0 and var card } peer ? peer.Maps[card - 1] : null;
 
     /// <summary>Raum-Objekt dieser Karte, sonst null.</summary>
-    public string PointedRoom
-    {
-        get
-        {
-            if (_shown == null || !_session.IsLinked) return null;
-            var card = _shown.Hovered != 0 ? _shown.Hovered : _pointed != 0 && Time.realtimeSinceStartup - _pointedAt < PointedFor ? _pointed : 0;
-            return card == 0 ? null : _shown.Cards[card - 1].Room;
-        }
-    }
-
-    private Texture Pointed(Texture[] textures)
-    {
-        if (_shown == null || !_session.IsLinked) return null;
-        if (_shown.Hovered != 0) return textures[_shown.Hovered - 1];
-        return _pointed != 0 && Time.realtimeSinceStartup - _pointedAt < PointedFor ? textures[_pointed - 1] : null;
-    }
+    public string PointedRoom(int slot) => _peers[slot] is { Card: > 0 and var card } peer ? peer.Shown.Cards[card - 1].Room : null;
 
     public void SceneLoaded(bool inEstate)
     {
         _inEstate = inEstate;
-        _sent = _shown = null;
+        _sent = null;
+        Array.Clear(_peers, 0, _peers.Length);
     }
 
     public void Update()
@@ -119,8 +115,10 @@ internal sealed class DraftView
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind || !_inEstate || data.Length < 5 || BitConverter.ToInt32(data, 1) != _day.Day) return;
-        if (data.Length == 5) { _shown = null; _rooms.SetPeerOffer(null); return; }
-        var old = _shown;
+        var slot = _session.Sender;
+        if (data.Length == 5) { _peers[slot] = null; _rooms.SetPeerOffer(slot, null); return; }
+        var old = _peers[slot]?.Shown;
+        var peer = _peers[slot] ?? new Peer();
         try
         {
             using var reader = new BinaryReader(new MemoryStream(data, 5, data.Length - 5));
@@ -129,38 +127,50 @@ internal sealed class DraftView
             for (var i = 0; i < cards.Length; i++)
                 cards[i] = new DraftCard(Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), Short(reader.ReadString()), reader.ReadByte());
             if (hovered > DraftOffer.Count) hovered = 0;
-            if (old == null) _pointed = 0;
-            if (old != null && old.Hovered != 0) { _pointed = old.Hovered; _pointedAt = Time.realtimeSinceStartup; }
-            _shown = new DraftOffer(cards, hovered);
-            _rooms.SetPeerOffer(_shown);
+            if (old != null && old.Hovered != 0) { peer.Pointed = old.Hovered; peer.PointedAt = Time.realtimeSinceStartup; }
+            peer.Shown = new DraftOffer(cards, hovered);
+            _peers[slot] = peer;
+            _rooms.SetPeerOffer(slot, peer.Shown);
         }
         catch (Exception e) when (e is IOException or FormatException or ArgumentException)
         {
             _log.Unusual("Unlesbare Raumauswahl verworfen.");
             return;
         }
-        for (var i = 0; i < _maps.Length; i++)
-            if (old == null || old.Cards[i] != _shown.Cards[i])
-                _maps[i] = RoomBuilder.FindMap(_shown.Cards[i]);
+        for (var i = 0; i < peer.Maps.Length; i++)
+            if (old == null || old.Cards[i] != peer.Shown.Cards[i])
+                peer.Maps[i] = RoomBuilder.FindMap(peer.Shown.Cards[i]);
     }
 
     private static string Short(string text) => text.Length <= MaxText ? text : text[..MaxText];
 
-    /// <summary>Eine Zeile oben in der Mitte, neben den Vorräten des Spiels. Den Raum selbst zeigt der Hausplan.</summary>
+    /// <summary>Je Mitspieler eine Zeile oben in der Mitte, neben den Vorräten des Spiels. Den Raum selbst zeigt der Hausplan.</summary>
     public void Draw()
     {
-        if (_shown == null || !_session.IsLinked || RoomBuilder.IsDraftOpen) return;
-        var room = _shown.Hovered != 0 ? _shown.Cards[_shown.Hovered - 1].Title : "";
+        if (!_session.IsLinked || RoomBuilder.IsDraftOpen) return;
+        var top = Hud.Unit * (IsWatching?.Invoke() == true ? 14f : 4f);
+        for (var slot = 0; slot < _peers.Length; slot++)
+            if (_peers[slot] != null) top += Draw(_session.NameOf(slot), _peers[slot].Shown, top) + Hud.Unit * 0.5f;
+    }
+
+    private static float Draw(string name, DraftOffer offer, float top)
+    {
+        var room = offer.Hovered != 0 ? offer.Cards[offer.Hovered - 1].Title : "";
         float unit = Hud.Unit, size = 2.1f, gap = unit * 1.4f;
-        var text = Hud.Plain($"{_session.PeerName} is drafting" + (room.Length > 0 ? ": " + room : " ..."));
+        var text = Hud.Plain($"{name} is drafting" + (room.Length > 0 ? ": " + room : " ..."));
         var measured = Hud.Measure(text, size);
-        var panel = new Rect((Screen.width - measured.x) / 2f - gap, unit * (IsWatching?.Invoke() == true ? 14f : 4f), measured.x + gap * 2f, measured.y + gap * 1.4f);
+        var panel = new Rect((Screen.width - measured.x) / 2f - gap, top, measured.x + gap * 2f, measured.y + gap * 1.4f);
         Hud.Panel(panel);
         Hud.Text(new Rect(panel.x + gap, panel.y + gap * 0.7f, measured.x + unit, measured.y), text, size, Hud.White);
+        return panel.height;
     }
 
 #if DEV
-    public void LogOffer() => _log.Detail(_shown == null ? "Auswahl des Mitspielers: keine"
-        : $"Auswahl des Mitspielers: {string.Join(", ", _shown.Cards)}, Zeiger {_shown.Hovered}, Plan {string.Join(", ", Array.ConvertAll(_maps, p => p == null ? "fehlt" : p.name))}");
+    public void LogOffer()
+    {
+        for (var slot = 0; slot < _peers.Length; slot++)
+            _log.Detail(_peers[slot] is not { } peer ? $"Auswahl von Platz {slot}: keine"
+                : $"Auswahl von Platz {slot}: {string.Join(", ", peer.Shown.Cards)}, Zeiger {peer.Shown.Hovered}, Plan {string.Join(", ", Array.ConvertAll(peer.Maps, p => p == null ? "fehlt" : p.name))}");
+    }
 #endif
 }

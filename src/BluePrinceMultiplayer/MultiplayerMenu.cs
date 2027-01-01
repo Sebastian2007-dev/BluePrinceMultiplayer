@@ -44,7 +44,8 @@ internal sealed class MultiplayerMenu
     private ControllerSelector _selector;
     private TextMeshPro _frame, _status;
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _leave, _return;
-    private MenuItem _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick;
+    private MenuItem _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access;
+    private readonly MenuItem[] _kicks = new MenuItem[SteamSession.LobbySize - 1]; // je Mitspieler einer
     private MenuItem _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule;
     private bool _inVoice, _askTalk;
     private List<(string Id, string Name)> _microphones = new();
@@ -169,7 +170,7 @@ internal sealed class MultiplayerMenu
         _voiceMode = Own("Voice Mode Click", "VOICE CHAT");
         _talkKey = Own("Talk Key Click", "TALK KEY");
         _microphone = Own("Microphone Click", "MICROPHONE");
-        _voiceVolume = Own("Voice Volume Click", "OTHER PLAYER");
+        _voiceVolume = Own("Voice Volume Click", "OTHER PLAYERS");
         _noise = Own("Noise Filter Click", "NOISE FILTER");
         _echo = Own("Echo Filter Click", "ECHO FILTER");
         _micTest = Own("Microphone Test Click", "MICROPHONE TEST");
@@ -180,11 +181,11 @@ internal sealed class MultiplayerMenu
         _inventory = Own("Inventory Click", "INVENTORY");
         _resources = Own("Resources Click", "KEYS, GEMS, GOLD");
         _access = Own("Access Click", "WHO CAN JOIN");
-        _kick = Own("Kick Click", "REMOVE PLAYER");
+        for (var i = 0; i < _kicks.Length; i++) _kicks[i] = Own($"Kick {i + 1} Click", "REMOVE PLAYER");
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule, _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kick, _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
+        _all = new[] { _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule, _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kicks[0], _kicks[1], _kicks[2], _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -413,7 +414,11 @@ internal sealed class MultiplayerMenu
         else if (_inventory.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedInventory = !ModSettings.Rules.SharedInventory };
         else if (_resources.WasClicked()) ModSettings.Rules = ModSettings.Rules with { SharedResources = !ModSettings.Rules.SharedResources };
         else if (_access.WasClicked()) ModSettings.FriendsCanJoin = !ModSettings.FriendsCanJoin;
-        else if (_kick.WasClicked()) { _session.Kick(); _inRules = false; }
+        else if (Array.FindIndex(_kicks, kick => kick.WasClicked()) is >= 0 and var number)
+        {
+            if (number < _session.Others.Count) _session.Kick(_session.Others[number].Slot);
+            _inRules = false;
+        }
         else if (_return.WasClicked() || Input.GetKeyDown(KeyCode.Escape) && (!_session.IsRunning || _inSettings || _inRules)) GoBack();
         else if (_inInvites) HandleInvites();
     }
@@ -556,7 +561,7 @@ internal sealed class MultiplayerMenu
             _voiceMode.SetLabel($"VOICE CHAT: {mode switch { VoiceMode.Off => "OFF", VoiceMode.Listen => "ONLY LISTEN", VoiceMode.Push => "PUSH TO TALK", _ => "OPEN MIC" }}");
             _talkKey.SetLabel(_askKey ? "TALK KEY: PRESS A KEY" : $"TALK KEY: {ModSettings.TalkKeyName}");
             _microphone.SetLabel($"MIC: {MicrophoneName()}");
-            _voiceVolume.SetLabel($"OTHER PLAYER: {ModSettings.VoiceVolume}%");
+            _voiceVolume.SetLabel($"OTHER PLAYERS: {ModSettings.VoiceVolume}%");
             _noise.SetLabel($"NOISE FILTER: {ModSettings.NoiseFilter switch { NoiseFilter.Off => "OFF", NoiseFilter.Low => "LOW", _ => "HIGH" }}");
             _echo.SetLabel($"ECHO FILTER: {(ModSettings.EchoFilter ? "ON" : "OFF")}");
             _micTest.SetLabel($"MICROPHONE TEST: {(Voice.IsTesting ? "STOP" : "START")}");
@@ -574,7 +579,7 @@ internal sealed class MultiplayerMenu
             items.Add(_return);
             status = _askKey ? _keyTaken ? "This key is already used. Press another one, or Escape to cancel." : "Press the key you want to hold while talking, or Escape to cancel."
                 : Voice.Trouble.Length > 0 ? Voice.Trouble
-                : "Your voice only goes to the player in your lobby. Nothing is recorded.";
+                : "Your voice only goes to the players in your lobby. Nothing is recorded.";
         }
         else if (_inSettings)
         {
@@ -612,7 +617,11 @@ internal sealed class MultiplayerMenu
             _voiceRule.SetLabel($"VOICE CHAT: {rules.Voice switch { VoiceRule.Off => "OFF", VoiceRule.Proximity => "PROXIMITY", _ => "EVERYWHERE" }}");
             items.Add(_voiceRule);
             items.Add(_access);
-            if (_session.IsLinked) items.Add(_kick);
+            for (var i = 0; i < _kicks.Length && i < _session.Others.Count; i++)
+            {
+                _kicks[i].SetLabel($"REMOVE {_session.Others[i].Name.ToUpperInvariant()}");
+                items.Add(_kicks[i]);
+            }
             items.Add(_return);
             status = "These rules apply to everyone in your lobby.";
         }
@@ -623,8 +632,9 @@ internal sealed class MultiplayerMenu
             {
                 items.Add(MultiplayerSave.HasProfile(CurrentProfile) ? _continue : _new);
                 items.Add(_profiles);
-                if (_session.LobbyId != 0 && !_session.IsLinked) items.Add(_invite);
-                if (_session.LobbyId != 0 && !_session.IsLinked) items.Add(_copyId);
+                var free = _session.LobbyId != 0 && _session.Others.Count < SteamSession.LobbySize - 1;
+                if (free) items.Add(_invite);
+                if (free) items.Add(_copyId);
                 if (_copied.Length > 0 && _copied == _session.LobbyId.ToString()) status += "\nLobby ID copied.";
             }
             if (_session.IsHost) items.Add(_rules);
@@ -708,13 +718,13 @@ internal sealed class MultiplayerMenu
         var rules = ModSettings.Rules;
         if (item == _invites) return _session.Invites.Open.Count > 0 ? "See who invited you and join them." : "Lobbies you were invited to through Steam. There are none right now.";
         if (item == _byId) return "Join with the number the host sent you.";
-        if (item == _host) return "Open a lobby for a friend.";
+        if (item == _host) return $"Open a lobby for up to {SteamSession.LobbySize} players.";
         if (item == _join) return "Join a friend. You play in a copy of their profile, your own profiles stay untouched.";
         if (item == _profiles) return "Choose one of the three multiplayer profiles. They are separate from your normal profiles.";
         if (item == _continue) return "Start the game with the chosen profile. Everyone in the lobby comes along.";
         if (item == _new) return "Start a new game in the chosen profile. Everyone in the lobby comes along.";
         if (item == _invite) return "Pick a friend in Steam. With their game running, they find your invite under Join, Invites.";
-        if (item == _copyId) return "Copy the number of this lobby. Your friend can join with it, too.";
+        if (item == _copyId) return "Copy the number of this lobby. Your friends can join with it, too.";
         if (item == _settings) return "Your name, streamer mode, floating names, sound, voice chat and the chat key.";
         if (item == _rules) return "What the players share, item trading, collision, voice chat and who can join.";
         if (item == _leave) return _session.IsHost ? "Close the lobby for everyone." : "Leave the lobby.";
@@ -731,17 +741,17 @@ internal sealed class MultiplayerMenu
             NameTags.InSight => "In sight: Names float above other players, but not through walls.",
             _ => "Always: Names float above other players, even through walls.",
         };
-        if (item == _voice) return "Talk to the other player. Off until you turn it on.";
+        if (item == _voice) return "Talk to the other players. Off until you turn it on.";
         if (item == _voiceMode) return ModSettings.VoiceMode switch
         {
             VoiceMode.Off => "Off: You neither talk nor listen. Your microphone stays closed.",
-            VoiceMode.Listen => "Only listen: You hear the other player. Your microphone stays closed.",
-            VoiceMode.Push => $"Push to talk: The other player hears you while you hold {ModSettings.TalkKeyName}. Headphones work best.",
-            _ => "Open mic: The other player hears you whenever you speak, and anyone else in your room. Headphones work best.",
+            VoiceMode.Listen => "Only listen: You hear the other players. Your microphone stays closed.",
+            VoiceMode.Push => $"Push to talk: Others hear you while you hold {ModSettings.TalkKeyName}. Headphones work best.",
+            _ => "Open mic: Others hear you whenever you speak, and anyone else in your room. Headphones work best.",
         };
         if (item == _talkKey) return "Hold this key to talk. Click to choose another key.";
         if (item == _microphone) return Voice.Trouble.Length > 0 ? Voice.Trouble : "Click to choose the next microphone. With Bluetooth headphones a separate microphone keeps the game sounding good.";
-        if (item == _voiceVolume) return "How loud the other player's voice is for you. Applies on top of distance and walls.";
+        if (item == _voiceVolume) return "How loud the other players are for you. Applies on top of distance and walls.";
         if (item == _noise) return "Removes fans and hum from your microphone. Turn it off if another program already does this.";
         if (item == _echo) return ModSettings.EchoFilter
             ? "On: Sound from your speakers is removed from your microphone, so others do not hear themselves."
@@ -759,23 +769,23 @@ internal sealed class MultiplayerMenu
             : "Full: Every player gets the full number of steps each day.";
         if (item == _collision) return rules.Collision
             ? "On: Players block each other's way."
-            : "Off: Players can walk through each other. Up close the other player turns transparent.";
+            : "Off: Players can walk through each other. Up close other players turn transparent.";
         if (item == _inventory) return rules.SharedInventory
-            ? "Shared: An item one player picks up belongs to both. Once it is used up, it is gone for both."
+            ? "Shared: An item one player picks up belongs to everyone. Once it is used up, it is gone for everyone."
             : "Separate: Items belong to the player who picks them up.";
         if (item == _resources) return rules.SharedResources
-            ? "Shared: Both players use the same keys, gems and gold. What one finds or spends counts for both."
+            ? "Shared: Everyone uses the same keys, gems and gold. What one finds or spends counts for all."
             : "Separate: Everyone has their own keys, gems and gold.";
         if (item == _trading) return rules.Trading switch
         {
             TradeRule.Off => "Off: Everyone keeps what they pick up.",
-            TradeRule.Anywhere => "Anywhere: Go up to the other player and click on them to offer an item.",
-            _ => $"Items can only be traded while you are both in the {TradeSync.RoomNames(rules.Trading)}. Click on the other player to offer one.",
+            TradeRule.Anywhere => "Anywhere: Go up to another player and click on them to offer an item.",
+            _ => $"Items can only be traded while you are both in the {TradeSync.RoomNames(rules.Trading)}. Click on a player to offer one.",
         };
         if (item == _access) return ModSettings.FriendsCanJoin
             ? "Friends: Your Steam friends can join without an invite."
             : "Invited: Only players you invite can join.";
-        if (item == _kick) return $"Remove {_session.PeerName} from this lobby. They cannot come back to it.";
+        if (Array.IndexOf(_kicks, item) is >= 0 and var number && number < _session.Others.Count) return $"Remove {_session.Others[number].Name} from this lobby. They cannot come back to it.";
         return "";
     }
 
