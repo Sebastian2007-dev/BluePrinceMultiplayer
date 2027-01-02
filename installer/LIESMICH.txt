@@ -35,6 +35,10 @@ BLUE PRINCE MULTIPLAYER - TESTVERSION
       ihr euch doppelt.
     - Klingt mit Bluetooth-Kopfhörern plötzlich das ganze Spiel dumpf,
       wähle unter MICROPHONE ein anderes Mikrofon.
+    - Jemand ist zu leise? Im Spiel F10 drücken (oder im Pausenmenü auf
+      Multiplayer settings). Dort lassen sich alle Stimmen, jeder
+      Mitspieler einzeln und dein Mikrofon bis 400 % verstärken, und
+      alle anderen eigenen Einstellungen ändern.
     - Läuft das Spiel mit offenem Mikrofon langsamer, hilft ONLY LISTEN.
 
 Es ist eine Testversion. Sichere deinen Spielstand zur Sicherheit

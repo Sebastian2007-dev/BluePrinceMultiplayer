@@ -38,7 +38,9 @@ internal sealed class VoiceSender : IDisposable
 
     public bool IsTalking { get; private set; }
     /// <summary>Lautstärke nach allen Filtern, 0 bis 1.</summary>
-    public float Level => _speech.Level;
+    public float Level => MathF.Min(1f, _speech.Level * Gain);
+    /// <summary>Verstärkung vor dem Senden. Ob jemand spricht, entscheidet der Ton davor, sonst käme das Rauschen mit durch.</summary>
+    public float Gain { get; set; } = 1f;
     public bool IsFiltered => _processor.IsReady;
     public string Problem => _processor.Problem;
 
@@ -63,6 +65,7 @@ internal sealed class VoiceSender : IDisposable
         _processor.Heard(heard);
         _processor.Process(block, delay);
         _speech.Push(block);
+        Amplify(block);
         _keyHold = key == true ? AfterKey : Math.Max(0, _keyHold - 1);
         var talk = open && (key == null ? _speech.IsSpeech : _keyHold > 0);
 
@@ -82,6 +85,22 @@ internal sealed class VoiceSender : IDisposable
         _waiting.Enqueue((float[])block.Clone());
         if (_waiting.Count > Before) _waiting.Dequeue();
     }
+
+    /// <summary>Bis 0,7 unverändert lauter, darüber weich begrenzt statt abgeschnitten.</summary>
+    private void Amplify(float[] block)
+    {
+        var from = _gain;
+        _gain = Gain;
+        if (from == 1f && _gain == 1f) return;
+        for (var i = 0; i < block.Length; i++)
+        {
+            var value = block[i] * (from + (_gain - from) * (i + 1f) / block.Length);
+            var size = MathF.Abs(value);
+            block[i] = size <= 0.7f ? value : MathF.CopySign(0.7f + 0.3f * MathF.Tanh((size - 0.7f) / 0.3f), value);
+        }
+    }
+
+    private float _gain = 1f;
 
     private void Add(float[] block)
     {

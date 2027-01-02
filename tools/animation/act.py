@@ -268,10 +268,24 @@ def strecken(rig,p):
     k=smooth([(0,0),(.25,1),(.72,1),(1,0)],p)[0]; w=2*pi*p; pos=V(.022*np.sin(w),.0,-.010); Q,o=body(rig,pos,-1,3-6*k,turn=6*np.sin(w)*k,look=3-9*k*np.cos(w),side=5*np.sin(w)*k,headturn=10*np.sin(w)*k); r=[]
     for sd,s in(('L',1),('R',-1)): r.append(hand(rig,Q,pos,sd,V(s*.235,-.03,.72)*(1-k)+V(s*.145,.075,.86)*k+V(s*.06,0,0)*np.sin(pi*k),V(0,-.1,-1)*(1-k)+V(-s*.35,-.15,-.9)*k,V(-s*.2,-1,0)*(1-k)+V(s*.9,-.5,-.2)*k,curl=30,hint=(1,.9,-.2)))
     return Q,pos,o,r,None
+def ziehen(rig,p):
+    """Griff fassen und zu sich ziehen: Schubladen, Buecher im Regal"""
+    return griff(rig,p,[(0,REST[0]),(.28,V(-.10,-.45,.95)),(.38,V(-.10,-.45,.95)),(.64,V(-.13,-.24,.95)),(.72,V(-.13,-.24,.95)),(1,REST[0])],[(0,REST[1]),(.28,V(.1,-1,-.10)),(.70,V(.12,-1,-.02)),(1,REST[1])],
+        [(0,REST[2]),(.26,V(.98,.05,.1)),(.72,V(.98,.05,.1)),(1,REST[2])],[(0,26),(.22,8),(.36,64),(.68,64),(.80,14),(1,28)],[(0,0),(.32,1),(.40,1),(.66,.1),(1,0)],lean=13,drop=.03,turn=12,look=16)
+def drehen(rig,p):
+    """Kleiner Knopf oder Hahn: fassen und aus dem Handgelenk drehen"""
+    a=smooth([(0,0),(.36,-20),(.62,75),(.72,75),(1,0)],p)[0]; k=smooth([(0,0),(.26,1),(.76,1),(1,0)],p)[0]; t=norm((R(V(0,-1,0),a)@V(.35,-.05,.94))*k+REST[2]*(1-k))
+    return griff(rig,p,[(0,REST[0]),(.18,V(-.19,-.30,.90)),(.34,V(-.10,-.455,.95)),(.70,V(-.10,-.455,.95)),(1,REST[0])],[(0,REST[1]),(.2,V(.1,-1,-.1)),(.78,V(.1,-1,-.05)),(1,REST[1])],
+        [(0,t),(1,t)],[(0,V(26,28,30,32)),(.18,V(34,40,48,56)),(.34,V(*KNOB)),(.72,V(*KNOB)),(.82,V(34,40,48,56)),(1,V(26,28,30,32))],[(0,0),(.34,1),(.70,1),(1,0)],thumb=34,lean=8,look=16)
+def anstossen(rig,p):
+    """Globus mit flacher Hand in Schwung bringen"""
+    return griff(rig,p,[(0,REST[0]),(.30,V(-.22,-.42,1.02)),(.40,V(-.20,-.44,1.02)),(.60,V(.05,-.42,1.03)),(.70,V(.08,-.36,1.02)),(1,REST[0])],[(0,REST[1]),(.30,V(.25,-1,.10)),(.60,V(.60,-.85,.10)),(1,REST[1])],
+        [(0,REST[2]),(.28,V(.25,-.05,.97)),(.68,V(.15,.05,.97)),(1,REST[2])],[(0,26),(.26,10),(.62,8),(1,28)],[(0,0),(.34,.8),(.62,1),(1,0)],thumb=12,lean=8,drop=.02,turn=16,look=14)
 # Name: (Funktion, Dauer in Sekunden, Bilder, wiederholen). Reihenfolge wie Motions.Act im Mod
 ACTS={'Draften':(draften,6.,60,1),'Greifen':(greifen,.9,28,0),'Karte':(karte,6.,48,1),'Hammer':(hammer,1.15,46,0),'Power Hammer':(wand,1.25,60,1),'Presslufthammer':(boden,.5,32,1),'Werkbank':(werken,3.,48,1),'Graben':(graben,1.4,46,0),'Terminal':(terminal,4.,96,1),'Teleskop':(teleskop,6.,60,1),'Streicheln':(streicheln,2.6,60,0),'Hocken':(hocken,2.6,60,0),
  'Tuer':(tuer,1.1,34,0),'Aufschliessen':(aufschliessen,1.6,48,0),'Durchziehen':(durchziehen,1.3,40,0),'Druecken':(druecken,.9,28,0),'Hebel':(hebel,1.4,42,0),'Ventil':(ventil,2.4,72,0),'Deckel':(deckel,1.5,45,0),
  'Lesen':(lesen,8.,96,1),'Essen':(essen,2.,60,0),'Tuefteln':(tuefteln,5.,80,1),'Sitzen':(sitzen,8.,64,1),'Schieben':(schieben,1.6,32,1),'Anzuenden':(anzuenden,1.8,54,0),'Giessen':(giessen,2.6,60,0),'Geben':(geben,1.3,40,0),
- 'Winken':(winken,2.2,66,0),'Zeigen':(zeigen,2.2,56,0),'Daumen':(daumen,1.9,48,0),'Herwinken':(herwinken,2.2,66,0),'Uhr':(uhr,3.2,70,0),'Strecken':(strecken,4.,80,0)}
+ 'Winken':(winken,2.2,66,0),'Zeigen':(zeigen,2.2,56,0),'Daumen':(daumen,1.9,48,0),'Herwinken':(herwinken,2.2,66,0),'Uhr':(uhr,3.2,70,0),'Strecken':(strecken,4.,80,0),
+ 'Ziehen':(ziehen,1.3,40,0),'Drehen':(drehen,1.4,42,0),'Anstossen':(anstossen,1.2,36,0)}
 def action(rig,name,p):
     Q,pos,o,r,prop=ACTS[name][0](rig,p); Q['DEF-bag_main']=Q['DEF-spine.003']; return Q,pos,o,r,prop

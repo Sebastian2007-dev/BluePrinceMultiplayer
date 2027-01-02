@@ -12,7 +12,7 @@ var failed = 0;
 var what = args.Length > 1 ? args[1] : "alles";
 float[] a = Load("a"), b = Load("b");
 Console.WriteLine($"Sprache: {a.Length / (float)Rate:0.0} s und {b.Length / (float)Rate:0.0} s, Pegel {Db(Rms(a)):0} und {Db(Rms(b)):0} dB");
-if (what is "alles" or "kette") { Chain(); Detector(); }
+if (what is "alles" or "kette") { Chain(); Detector(); Louder(); }
 if (what is "alles" or "netz") { Routes(); Crowded(); Frozen(); }
 if (what is "alles" or "echo") { Echo(); Noise(); }
 if (what is "alles" or "raum") { Space(); Load_(); }
@@ -144,6 +144,37 @@ void Chain()
     }
     catch (Exception e) { problem = e.ToString(); }
     Check("Zufällige Daten", problem == "", problem == "" ? "kein Fehler" : problem);
+}
+
+// Verstärkung: lauter, aber nie übersteuert, und die Erkennung bleibt dieselbe
+void Louder()
+{
+    var speech = Talk(2, 0.0005f, new Random(5));
+    (float Loud, float Peak, int Packets) Run(float gain, float input)
+    {
+        var packets = new List<byte[]>();
+        using (var sender = new VoiceSender(false, NoiseFilter.Off, packets.Add) { Gain = gain })
+            foreach (var block in Blocks(speech.Select(x => x * input).ToArray())) sender.Push(block, new float[Block], 0, true, null);
+        var buffer = new VoiceBuffer();
+        var heard = new List<float>();
+        var output = new float[Frame];
+        for (var i = 0; i < packets.Count; i++)
+        {
+            buffer.Push(packets[i], i * 0.02);
+            if (buffer.Read(output)) heard.AddRange(output);
+        }
+        return (Rms(heard), heard.Max(Math.Abs), packets.Count);
+    }
+    var normal = Run(1f, 0.3f);
+    foreach (var gain in new[] { 0.5f, 2f, 4f })
+    {
+        var run = Run(gain, 0.3f);
+        var more = Db(run.Loud) - Db(normal.Loud);
+        Check($"Verstärkung {gain * 100:0} %, leises Mikrofon", Math.Abs(more - Db(gain)) < 2f && run.Packets == normal.Packets,
+            $"{more:+0.0;-0.0} dB (Soll {Db(gain):+0.0;-0.0}), Spitze {run.Peak:0.00}, {run.Packets} statt {normal.Packets} Pakete");
+    }
+    var shout = Run(4f, 1.6f);
+    Check("Verstärkung 400 %, lautes Mikrofon", shout.Peak < 1.3f && !float.IsNaN(shout.Loud), $"Spitze {shout.Peak:0.00}, Pegel {Db(shout.Loud):0} dB");
 }
 
 // ---- Netz: vier Spieler an einem nachgestellten Draht

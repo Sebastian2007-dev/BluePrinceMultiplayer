@@ -750,7 +750,7 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Boot zu zweit, Lore, Schiebeblöcke, Zahnradbrücke, Aufzüge, Casino und Alarm abgleichen; einmalige Räume nicht mehr doppelt; Kitchen für jeden einzeln; Kamerafahrt zur Antechamber für beide; Füße im Inner Sanctum (0.15.0, auf einem Rechner geprüft).
 - [ ] Version 0.15.0 mit zwei Spielern testen.
 - [x] Ganzes Spiel nach Lücken durchsucht und geschlossen (0.16.0): Benutzen von Gegenständen und Schlüsseln, Statuen in Room 8, Zwischenwände und Hebelseite der Great Hall, Käufe im Gift Shop, Zeitschloss, doppelt gezählte Räume. Auf einem Rechner geprüft: Room 8, Vault, Locker Room, Sanctum-Türen, Mikrochip-Säule, Automatenhebel, Schatzkarte, Greenhouse-Hebel (nur Senden), Punching Bag (nur Senden), Great Hall, Morning Room.
-- [ ] Noch nicht im Spiel ausgelöst: Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren, Cloister-Verbesserungen.
+- [x] Bis dahin nie ausgelöste Stellen im Spiel ausgelöst und als Mitspieler abgespielt (0.22.0, auf einem Rechner): Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren, Cloister-Verbesserungen. Dabei behoben: Der Tresor im Bomb Shelter ging beim anderen nie auf. Katzennapf und Pakete blieben beim anderen stehen, wenn sie dort noch ausgeschaltet waren. Wer im verbesserten Cloister stand, bekam dessen Bonus auch für Räume, die ein Mitspieler anderswo zog.
 - [ ] Version 0.16.0 mit zwei Spielern testen.
 - [x] Befehle im Chat zum Testen, auch im Einzelspieler: freecam, tp, give, take, room, op (0.17.0, auf einem Rechner geprüft).
 - [x] Freecam ruhiger, ohne Schritte und mit voller Sicht auf Haus und Gelände; der andere sieht das Schweben (0.17.1, auf einem Rechner geprüft).
@@ -764,7 +764,9 @@ Keine feste Zeitplanung: Aufwand und Reihenfolge werden nach Phase 0 anhand der 
 - [x] Voice-Chat mit Sprechtaste oder offenem Mikrofon, Echo- und Rauschfilter, Stimme aus Türen und durch Wände (0.20.0, auf einem Rechner geprüft, siehe [Voice-Chat](Voice_Chat_Planung.md)).
 - [x] Netzwerk neu aufgebaut (0.21.0): eigener Netz-Thread, getrennte Spuren für Stimme, Spiel und Spielstand, der Host reicht Nachrichten sofort weiter. Ein Ruckler im Spiel hält die Stimme nicht mehr auf, und der Spielstand bremst nichts.
 - [x] Bis zu vier Spieler (0.21.0): jeder mit eigenem Platz, eigener Farbe, Figur, Stimme und eigenem Pfeil auf der Karte. Auf einem Rechner mit drei nachgestellten Mitspielern geprüft, als Host und als Gast.
-- [ ] Version 0.21.0 mit zwei Spielern testen (enthält auch Animationen, Raumklang und Voice-Chat ab 0.18.0).
+- [x] Version 0.21.0 mit zwei Spielern testen (enthält auch Animationen, Raumklang und Voice-Chat ab 0.18.0). Wunsch daraus: eigene Einstellungen im laufenden Spiel, vor allem die Verstärkung der Stimmen, und Bewegungen, die besser zu den Gegenständen passen.
+- [x] Eigene Einstellungen im Spiel mit F10 oder im Pausenmenü, Verstärkung der Stimmen und des Mikrofons, drei neue Bewegungen und neue Zuordnung zu den Gegenständen (0.22.0, auf einem Rechner geprüft).
+- [ ] Version 0.22.0 mit zwei Spielern testen.
 - [ ] Version 0.21.0 mit drei oder vier Spielern testen.
 - [x] Katze abgleichen (auf einem Rechner geprüft).
 - [x] Schlüssel, Edelsteine und Gold teilen, als eigene Einstellung (auf einem Rechner geprüft).

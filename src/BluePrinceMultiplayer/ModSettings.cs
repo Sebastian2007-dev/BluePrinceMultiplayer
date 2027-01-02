@@ -28,12 +28,12 @@ internal static class ModSettings
 {
     public const int MaxName = 20;
     private const KeyCode DefaultChatKey = KeyCode.T, DefaultTalkKey = KeyCode.V;
-    public const int MaxVoiceVolume = 200;
+    public const int MaxVoiceVolume = 400, MinMicrophoneGain = 50, MaxMicrophoneGain = 400;
 
     private static MelonPreferences_Category _category;
-    private static MelonPreferences_Entry<string> _name, _chatKey, _talkKey, _microphone;
+    private static MelonPreferences_Entry<string> _name, _chatKey, _talkKey, _microphone, _playerVolumes;
     private static MelonPreferences_Entry<bool> _streamer, _acoustics, _sharedSteps, _collision, _friends, _sharedInventory, _sharedResources, _echoFilter;
-    private static MelonPreferences_Entry<int> _trading, _nameTags, _voiceRule, _voiceMode, _voiceVolume, _noiseFilter;
+    private static MelonPreferences_Entry<int> _trading, _nameTags, _voiceRule, _voiceMode, _voiceVolume, _microphoneGain, _noiseFilter;
 
     /// <summary>Etwas wurde geändert und gespeichert.</summary>
     public static event Action Changed;
@@ -55,7 +55,9 @@ internal static class ModSettings
         _voiceMode = _category.CreateEntry("VoiceChat", (int)VoiceMode.Off, "Voice chat: 0 off, 1 only listen, 2 push to talk, 3 open microphone");
         _talkKey = _category.CreateEntry("TalkKey", DefaultTalkKey.ToString(), "Key to hold while talking");
         _microphone = _category.CreateEntry("Microphone", "", "Windows ID of the microphone (empty: default device)");
-        _voiceVolume = _category.CreateEntry("VoiceVolume", 100, "Volume of the other player's voice in percent, 0 to 200");
+        _voiceVolume = _category.CreateEntry("VoiceVolume", 100, "Volume of all other voices in percent, 0 to 400");
+        _microphoneGain = _category.CreateEntry("MicrophoneGain", 100, "Amplifies the own microphone for the others, in percent, 50 to 400");
+        _playerVolumes = _category.CreateEntry("PlayerVolumes", "", "Volume of single players in percent, by Steam ID");
         _noiseFilter = _category.CreateEntry("NoiseFilter", (int)Voice.NoiseFilter.Low, "Noise filter of the own microphone: 0 off, 1 low, 2 high");
         _echoFilter = _category.CreateEntry("EchoFilter", true, "Remove the sound of the own speakers from the microphone");
         _friends = _category.CreateEntry("FriendsCanJoin", false, "Host: Steam friends can join without an invite");
@@ -78,7 +80,34 @@ internal static class ModSettings
 
     public static VoiceMode VoiceMode { get => _voiceMode.Value is >= 0 and <= (int)VoiceMode.Open ? (VoiceMode)_voiceMode.Value : VoiceMode.Off; set => Set(_voiceMode, (int)value); }
     public static string Microphone { get => _microphone.Value ?? ""; set => Set(_microphone, value); }
-    public static int VoiceVolume { get => Math.Clamp(_voiceVolume.Value, 0, MaxVoiceVolume); set => Set(_voiceVolume, value); }
+    public static int VoiceVolume { get => Math.Clamp(_voiceVolume.Value, 0, MaxVoiceVolume); set => _voiceVolume.Value = value; }
+    /// <summary>So stark wird das eigene Mikrofon für die anderen verstärkt.</summary>
+    public static int MicrophoneGain { get => Math.Clamp(_microphoneGain.Value, MinMicrophoneGain, MaxMicrophoneGain); set => _microphoneGain.Value = value; }
+
+    private static System.Collections.Generic.Dictionary<ulong, int> _volumes;
+
+    private static System.Collections.Generic.Dictionary<ulong, int> Volumes()
+    {
+        if (_volumes != null) return _volumes;
+        _volumes = new();
+        foreach (var entry in (_playerVolumes.Value ?? "").Split(';'))
+            if (entry.Split(':') is { Length: 2 } parts && ulong.TryParse(parts[0], out var id) && int.TryParse(parts[1], out var volume)) _volumes[id] = Math.Clamp(volume, 0, MaxVoiceVolume);
+        return _volumes;
+    }
+
+    /// <summary>Lautstärke eines einzelnen Mitspielers, zusätzlich zu <see cref="VoiceVolume"/>.</summary>
+    public static int VolumeOf(ulong player) => Volumes().TryGetValue(player, out var volume) ? volume : 100;
+
+    public static void SetVolumeOf(ulong player, int volume)
+    {
+        if (volume == 100) Volumes().Remove(player);
+        else Volumes()[player] = Math.Clamp(volume, 0, MaxVoiceVolume);
+        _playerVolumes.Value = string.Join(";", System.Linq.Enumerable.Select(_volumes, entry => $"{entry.Key}:{entry.Value}"));
+    }
+
+    /// <summary>Lautstärken gelten sofort und gehen die anderen nichts an. Auf die Platte kommen sie erst hiermit, nicht bei jedem Schritt am Regler.</summary>
+    public static void Save() => _category.SaveToFile(false);
+
     public static Voice.NoiseFilter NoiseFilter { get => _noiseFilter.Value is >= 0 and <= 2 ? (Voice.NoiseFilter)_noiseFilter.Value : Voice.NoiseFilter.Low; set => Set(_noiseFilter, (int)value); }
     public static bool EchoFilter { get => _echoFilter.Value; set => Set(_echoFilter, value); }
 
@@ -86,7 +115,8 @@ internal static class ModSettings
     public static string ChatKeyName => NameOf(ChatKey);
     public static string TalkKeyName => NameOf(TalkKey);
 
-    private static string NameOf(KeyCode code) => code switch
+    /// <summary>So heißt eine Taste auf der Tastatur.</summary>
+    public static string NameOf(KeyCode code) => code switch
     {
         >= KeyCode.Alpha0 and <= KeyCode.Alpha9 and var digit => ((char)digit).ToString(),
         var key => key.ToString(),
@@ -95,7 +125,7 @@ internal static class ModSettings
     /// <summary>Buchstaben, Ziffern und F-Tasten, die weder das Spiel noch die Mod schon benutzt.</summary>
     public static bool IsFree(KeyCode key) =>
         key is >= KeyCode.A and <= KeyCode.Z or >= KeyCode.Alpha5 and <= KeyCode.Alpha9 or >= KeyCode.F1 and <= KeyCode.F11
-        && key is not (KeyCode.F4 or KeyCode.F8 or KeyCode.F9)
+        && key is not (KeyCode.F4 or KeyCode.F8 or KeyCode.F9 or KeyCode.F10)
         && key is not (KeyCode.W or KeyCode.A or KeyCode.S or KeyCode.D or KeyCode.E or KeyCode.R or KeyCode.O or KeyCode.U or KeyCode.X or KeyCode.B or KeyCode.C or KeyCode.Q);
 
     /// <summary>Töne des Mitspielers gehen durch Türen und Wände und hallen.</summary>

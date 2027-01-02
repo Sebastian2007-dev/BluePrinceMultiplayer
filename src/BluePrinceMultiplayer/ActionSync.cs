@@ -17,7 +17,7 @@ internal sealed class ActionSync
     private const string Workbench = "WorkShop Activate";
 
     // Zustände, in denen das Spiel ein Werkzeug benutzt. Nur nach einem eigenen Klick.
-    private static readonly Regex Walls = new("Collapsable Wall|Breakable Brick Wall|breackaway wall|BrickWall|Falling Bricks");
+    private static readonly Regex Walls = new("Collapsable Wall|Breakable Brick Wall|breackaway wall|BrickWall|Falling Bricks|^PLANKS$");
 
     private readonly MelonLogger.Instance _log;
     private readonly SteamSession _session;
@@ -33,25 +33,34 @@ internal sealed class ActionSync
     private readonly ItemSync _items;
     private readonly WorldSync _world;
     private IntPtr _last;            // zuletzt angeklicktes Objekt
-    private float _lastUntil, _readingUntil, _ateUntil;
+    private float _lastUntil, _readingUntil, _ateUntil, _pickedUntil;
+    private Vector3 _pickedAt; // dort lag, was gerade aufgehoben wird
     private bool _reading;
     private RemoteAvatar.Spot? _touched;
 
     // Was man mit der Hand tut, nach dem Namen des angeklickten Objekts. Der erste Treffer zählt, alles übrige ist ein Knopf.
+    // Eltern zählen mit, außer bei None und Door. Geprüft gegen alle anklickbaren Objekte aus den Spieldaten.
     private static readonly (Regex Name, Motions.Act Act, float Seconds)[] Touches =
     {
+        (new(@"^FAUCET$|(?i)^gas knob|^pipe switcher|^wind-up key"), Motions.Act.Twist, 1.4f),
+        (new(@"(?i)\bglobe\b"), Motions.Act.Spin, 1.2f),
+        (new(@"^Keycard Switch|^Breaker \d"), Motions.Act.Press, 0.9f), // kleine Schalter im Sicherungskasten
         (new(@"^(EXIT|Exit|NO BUTTON|Item [Ss]lot|clickblocker|STAIRS|Left - Exit|Right - Exit|Darts - Exit|Blueprint Roll|RETURN|BACK|GEM |KEY$|CABINET KEY|COIN|JACKHAMMER|Clicker$|clickright)|EXITCLICK|Click blocker|TOKEN|Exit|First Collider|Commissary Collider"), Motions.Act.None, 0f),
-        (new(@"^Door Code|^Standalone Door Code|Basement Door|Door Handle|Gate Collider|^Sanctum Door"), Motions.Act.Door, 1.1f),
+        (new(@"^Door Code|^Standalone Door Code|Basement Door|Underground Door|Door Handle|^Door Click|^Left Door$|Gate Collid|^Collider Door|^Sanctum Door"), Motions.Act.Door, 1.1f),
         (new(@"Key Reader|Keycard"), Motions.Act.Swipe, 1.3f),
-        (new(@"(?i)^(lid|letter box lid|inside click.*)$|^trunk (green|blue|red)"), Motions.Act.Lid, 1.5f),
+        (new(@"(?i)\blid\b|^inside click|^trunk (green|blue|red)|^trunks$|^car trunk$|lunch box$|(package|freight) clickable"), Motions.Act.Lid, 1.5f),
         (new(@"^Trunk Code|^(VAULT KEY|Vault Key)|^Locker Trigger|^Keyhole|^LOCK CLICK"), Motions.Act.Unlock, 1.6f),
-        (new(@"(?i)lever|breaker"), Motions.Act.Lever, 1.4f),
-        (new(@"(?i)valve|knob|crank|^(left|right) turn|^turn (up|down)|master gear|rot fix"), Motions.Act.Valve, 2.4f),
+        (new(@"(?i)lever|candlestick handle|^arm$|^slider$"), Motions.Act.Lever, 1.4f),
+        (new(@"(?i)^(hero )?draw ?\d|^draw [rl]$|drawer|^book - gameplay"), Motions.Act.Pull, 1.3f),
+        (new(@"(?i)valve|crank|^(left|right) turn|^turn (up|down)|master gear|fountain gear|rot fix"), Motions.Act.Valve, 2.4f),
+        (new(@"^TORCH$|replace?ment|^KNIGHTS SHIELD|^MORNING STAR"), Motions.Act.Give, 1.3f), // Halterungen in der Armory
+        (new(@"(Find|Dig)( - m|$)|^Allowance Envelope"), Motions.Act.Grab, 0.9f), // gefundene Baupläne
+        (new(@"^Vase \d"), Motions.Act.Hammer, 1.15f), // geht nur mit einem Hammer
         (new(@"(?i)candle|torch"), Motions.Act.Light, 1.8f),
-        (new(@"(?i)checkout|trade button|offering|^roomstatue"), Motions.Act.Give, 1.3f),
+        (new(@"(?i)checkout|trade button|offering|^room8statue"), Motions.Act.Give, 1.3f),
     };
-    private static readonly Regex Papers = new(@"(?i)- ?(doc|pic|frame)$|memo|^tent |^book|diary|letter$|postcard|^(print|print notes)");
-    private static readonly Regex Foods = new(@"(?i)^(.* )?(apple|banana|orange|cupcake|pear|grapes?|cheese|cake|dinner|meal|salad|soup|bacon|eggs?|food|snack)\b(?!.*icon)");
+    private static readonly Regex Papers = new(@"(?i)- ?(doc|pic|frame)$|memo|^tent |^book(?! - gameplay)|diary(?! key)|letter$|postcard|^(print|print notes)");
+    private static readonly Regex Foods = new(@"(?i)^(?!book)(.* )?(apple|banana|orange|cupcake|pear|grapes?|cheese|cake|dinner|meal|salad|soup|bacon|eggs?|food|snack)\b(?!.*icon)");
     private static readonly Regex Screens = new(@"^(UI OVERLAY CAM|VIDEO CAM|DRAFT UI|DAY|Global |MENU|NEW GAME|FPS)");
     private const float TouchDistance = 3.5f, ReadGrace = 1.2f;
 
@@ -100,7 +109,7 @@ internal sealed class ActionSync
         items.PickedUp += () =>
         {
             if (Time.realtimeSinceStartup < _ateUntil) Start(Motions.Act.Eat, 2f);
-            else Start(Motions.Act.Grab, 0.9f);
+            else Start(Motions.Act.Grab, 0.9f, Time.realtimeSinceStartup < _pickedUntil ? _pickedAt : null);
         };
         items.TakenByPeer += item =>
         {
@@ -204,7 +213,13 @@ internal sealed class ActionSync
         }
         if (Body.IsAtPuzzle) return; // dort tüftelt die Figur schon
         for (var part = target; part != null; part = part.parent)
-            if (_items.IdOf(part) != 0 && !name.StartsWith("Trunk") && !name.StartsWith("LID")) return; // wird aufgehoben
+            if (_items.IdOf(part) != 0 && !name.StartsWith("Trunk") && !name.StartsWith("LID"))
+            {
+                // wird aufgehoben, die Hand greift dann dorthin
+                _pickedAt = point;
+                _pickedUntil = now + 1.5f;
+                return;
+            }
         _touched = ToSpot(point); // auch für das, was erst danach kommt, etwa das Zahlenfeld am Tresor
         var parent = target.parent == null ? "" : target.parent.name;
         foreach (var (pattern, act, seconds) in Touches)
@@ -360,7 +375,7 @@ internal sealed class ActionSync
     private void OnMessage(byte[] data)
     {
         if (data[0] != Kind) return;
-        if (data.Length is not (MessageSize or MessageSize + SpotSize) || data[5] > (byte)Motions.Act.Beckon || data[5] == (byte)Motions.Act.PetLow)
+        if (data.Length is not (MessageSize or MessageSize + SpotSize) || data[5] > (byte)Motions.Act.Spin || data[5] is (byte)Motions.Act.Watch or (byte)Motions.Act.Stretch || data[5] == (byte)Motions.Act.PetLow)
         {
             _log.Unusual($"Unbekannte Handlung verworfen ({data.Length} Bytes).");
             return;

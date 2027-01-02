@@ -28,7 +28,7 @@ internal sealed class Commands
         ("point", "/point", "Points at what you are looking at. Also on key 7."),
         ("yes", "/yes", "Thumbs up. Also on key 8."),
         ("come", "/come", "Beckons the others over. Also on key 9."),
-        ("voice", "/voice <off | listen | push | open | 0-200>", "Voice chat: off, only listen, push to talk, open microphone, or how loud the others are."),
+        ("voice", "/voice <off | listen | push | open | 0-400 | mic 50-400>", "Voice chat: off, only listen, push to talk, open microphone, how loud the others are, or how loud your microphone is."),
         ("freecam", "/freecam [player]", "Fly through walls, on or off. Space up, Ctrl down, Shift faster."),
         ("tp", "/tp [player] <player | room | x y z>", "Teleports to a player, a room or a position."),
         ("give", "/give <player> <item> [amount]", "Gives an item, or keys, gems, gold, steps, dice."),
@@ -49,7 +49,7 @@ internal sealed class Commands
         ("dice", "__SYSTEM/HUD/Bones", "BONES", "Adjustment Amount"),
     };
 
-    private static readonly HashSet<string> OuterRooms = new() { "TOMB", "SHRINE", "TRADING POST", "TOOLSHED", "HOVEL", "ROOT CELLAR", "SCHOOLHOUSE" };
+    private static readonly HashSet<string> OuterRooms = new() { "TOMB", "SHRINE", "TRADING POST", "TOOLSHED", "HOVEL", "ROOT CELLAR", "SCHOOLHOUSE", "BOMB SHELTER" };
     private static readonly HashSet<string> FixedRooms = new() { "ENTRANCE HALL", "ANTECHAMBER", "ROOM 46" };
 
     private readonly MelonLogger.Instance _log;

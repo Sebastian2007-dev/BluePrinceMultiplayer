@@ -1,6 +1,6 @@
 # Raumklang und Voice-Chat: Planung
 
-**Stand:** 01.01.2027. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod, der Voice-Chat (V2 bis V4) seit 0.20.0, seit 0.21.0 für bis zu vier Spieler und mit eigenem Netz-Thread. Beides ist auf einem Rechner geprüft, aber noch nicht zu zweit und nicht nach Gehör. Was anders gebaut wurde als geplant, steht in Abschnitt 8.
+**Stand:** 02.01.2027. Seit 0.22.0 lassen sich alle Stimmen, jeder Mitspieler einzeln (0 bis 400 %) und das eigene Mikrofon (50 bis 400 %) im laufenden Spiel verstärken; laute Stellen werden weich begrenzt, und die Spracherkennung bleibt davon unberührt. Die Klang-Engine (V1) ist seit Version 0.19.0 im Mod, der Voice-Chat (V2 bis V4) seit 0.20.0, seit 0.21.0 für bis zu vier Spieler und mit eigenem Netz-Thread. Beides ist auf einem Rechner geprüft, aber noch nicht zu zweit und nicht nach Gehör. Was anders gebaut wurde als geplant, steht in Abschnitt 8.
 
 **Ziel:** Zuerst eine Klang-Engine, die weiß, wo Wände, Türen und Räume sind. Darauf ein Voice-Chat, bei dem man den anderen so hört, als stünde er wirklich im Haus.
 

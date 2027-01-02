@@ -1,6 +1,6 @@
 # Animationen der Spielfigur
 
-**Stand:** 01.01.2027, Version 0.18.0. Auf einem Rechner mit nachgestelltem Mitspieler geprüft, zu zweit noch nicht.
+**Stand:** 02.01.2027, Version 0.22.0. Auf einem Rechner mit nachgestelltem Mitspieler geprüft. Im Test zu zweit mit 0.21.0 passten einige Bewegungen nicht zum Gegenstand; die Zuordnung ist seitdem überarbeitet.
 
 Der andere soll auf den ersten Blick sehen: **Was macht er gerade, und kann ich mit ihm reden oder ihm helfen?**
 
@@ -11,6 +11,7 @@ Der andere soll auf den ersten Blick sehen: **Was macht er gerade, und kann ich 
 | Gehen und Stehen | Stehen, Gehen, Rückwärts, seitlich, Rennen, auf der Stelle drehen |
 | Werkzeuge (bis 0.17) | Draften, Greifen, Karte lesen, Hammer, Power Hammer, Presslufthammer, Werkbank, Graben, Computer, Teleskop, Streicheln |
 | **Neu: Anfassen** | Tür öffnen, aufschließen (mit Schlüssel), Karte durchziehen, Knopf drücken, Hebel ziehen, Ventil drehen, Deckel heben, Kerze anzünden, etwas hinreichen |
+| **Neu in 0.22.0** | Ziehen (Schubladen, Bücher im Regal), Drehen mit den Fingern (Wasserhahn, Gasknopf, Aufziehschlüssel), Anstoßen (Globus). Beim Aufheben greift die Hand dorthin, wo der Gegenstand lag |
 | **Neu: länger dauernd** | Zettel lesen (mit Blatt), essen, an Tresor und Rätseln tüfteln, im Boot sitzen, Lore schieben, gießen (mit Kanne) |
 | **Neu: Gesten** | Winken (6), Zeigen (7), Daumen hoch (8), Herwinken (9) |
 | **Neu: von selbst** | Auf die Uhr sehen, Schultern lockern, nach 22 bis 55 s Stillstand |
@@ -34,6 +35,7 @@ Jeder eigene Klick in Reichweite läuft durch `ActionSync.Touch`. Der Name des O
 
 ## Noch offen
 
+- [x] Schublade, Globus, Kerzenhalter und Wasserhahn am echten Gegenstand angesehen (0.22.0, auf einem Rechner).
 - [ ] Zu zweit ansehen: Boot, Lore, Ventile, Hebel und Gießen wurden nur mit nachgestellten Nachrichten gezeigt, nicht am echten Objekt.
 - [ ] Sprechen mit kleinen Kopf- und Handbewegungen, zusammen mit Phase V4 des [Voice-Chats](Voice_Chat_Planung.md).
 - [ ] Erschöpft stehen, wenn kaum noch Schritte da sind.

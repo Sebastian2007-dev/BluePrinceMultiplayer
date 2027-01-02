@@ -14,7 +14,7 @@ internal static class ModInfo
     public const string Version = "0.2b";
     public const string Author = "Ipnats";
 #else
-    public const string Version = "0.21.0";
+    public const string Version = "0.22.0";
     public const string Author = "Sebastian2007-dev";
 #endif
 }
@@ -32,7 +32,6 @@ public sealed class Mod : MelonMod
 #if DEV
     private const KeyCode DemoKey = KeyCode.F7;
     private const KeyCode DemoNextKey = KeyCode.F6;
-    private const KeyCode ObserverKey = KeyCode.F10;
 #endif
 
     private readonly SteamProbe _steam = new();
@@ -51,6 +50,7 @@ public sealed class Mod : MelonMod
     private SoundField _sounds;
     private LobbySync _lobby;
     private VoiceChat _voice;
+    private Options _options;
     private StepShare _steps;
     private MapMarkers _map;
     private TradeSync _trade;
@@ -141,6 +141,7 @@ public sealed class Mod : MelonMod
         _sounds = new SoundField(_rooms, _sync, HarmonyInstance, LoggerInstance);
         _menu.Voice = _voice = new VoiceChat(_session, _lobby, _sync, _sounds, _dayEnd, _chat, LoggerInstance);
         _chatCommands.Voice = _voice.Command;
+        _options = new Options(_session, _lobby, _voice);
         _sync.Steps = _sounds.Walks;
         _world.PeerSounds = _sounds.Claim;
         _world.SourceTaken = _sounds.Take;
@@ -178,6 +179,7 @@ public sealed class Mod : MelonMod
         _actions.SceneLoaded(sceneName == EstateScene);
         _sounds.SceneLoaded(sceneName == EstateScene);
         _voice.SceneLoaded(sceneName == EstateScene);
+        _options.SceneLoaded(sceneName == EstateScene);
         _screens.SceneLoaded(sceneName == EstateScene);
         _steps.SceneLoaded(sceneName == EstateScene);
         _map.SceneLoaded(sceneName == EstateScene);
@@ -222,7 +224,9 @@ public sealed class Mod : MelonMod
         }
 
         var typing = _chat.IsTyping;
-        _chat.Update(!_inMainMenu && !_trade.IsOpen && !_intro.IsHolding && (!_sync.IsFrozen || RoomBuilder.IsDraftOpen || _map.IsOpen || _day.IsWaiting || _dayEnd.IsResting));
+        _options.Update(!typing && !_trade.IsOpen && !_map.IsOpen && !RoomBuilder.IsDraftOpen && !_intro.IsHolding && !_day.IsWaiting, !_sync.IsFrozen, _dayEnd.IsResting);
+        typing |= _options.IsBusy; // Tasten gehören dann dem Fenster
+        _chat.Update(!_inMainMenu && !_options.IsBusy && !_trade.IsOpen && !_intro.IsHolding && (!_sync.IsFrozen || RoomBuilder.IsDraftOpen || _map.IsOpen || _day.IsWaiting || _dayEnd.IsResting));
         if (!typing) HandleKeys();
         _session.Update();
         _day.Update();
@@ -254,7 +258,8 @@ public sealed class Mod : MelonMod
         _world.Update();
         _actions.Update();
         _screens.Update();
-        _voice.Update(typing || _chat.IsTyping || _menu.IsTyping);
+        _voice.Choosing = _options.IsOpen;
+        _voice.Update(_chat.IsTyping || _options.IsTyping || _menu.IsTyping);
         _steps.Update();
 
         if (_sceneProbeAt >= 0f && Time.realtimeSinceStartup >= _sceneProbeAt)
@@ -275,7 +280,6 @@ public sealed class Mod : MelonMod
 #if DEV
         if (Input.GetKeyDown(DemoKey)) _demo.Toggle();
         if (Input.GetKeyDown(DemoNextKey)) _demo.Next();
-        if (Input.GetKeyDown(ObserverKey) && !_inMainMenu) RoomObserver.Toggle(HarmonyInstance, LoggerInstance);
         if (Input.GetKeyDown(KeyCode.PageUp)) _demo.Resize(1);
         if (Input.GetKeyDown(KeyCode.PageDown)) _demo.Resize(-1);
 #endif
@@ -337,6 +341,7 @@ public sealed class Mod : MelonMod
             case "langsam": RemoteAvatar.Pace = DevCommands.Number(args[0]); return true;
             case "klangquelle": _sounds.TestSources(new Vector3(DevCommands.Number(args[0]), 1f, DevCommands.Number(args[1])), _world.LocalizeSounds); return true;
             case "raumklang": ModSettings.RoomAcoustics = args[0] == "1"; return true;
+            case "optionen": _options.TestCommand(args, LoggerInstance); return true;
             case "stimme": _voice.TestCommand(args); return true;
             case "vertretung": _sounds.LogStands(); return true;
             case "klang": _sounds.Test(new Vector3(DevCommands.Number(args[0]), DevCommands.Number(args[1]), DevCommands.Number(args[2])), args.Length > 3 ? int.Parse(args[3]) : 0); return true;
@@ -469,7 +474,8 @@ public sealed class Mod : MelonMod
             _antechamber.Draw();
             if (!_map.IsDraftMapOpen) _drafts.Draw();
         }
-        _chat.Draw(_showChat && !_trade.IsOpen && !_map.IsDraftMapOpen, _map.IsOpen);
+        _options.Draw();
+        _chat.Draw(_showChat && !_options.IsOpen && !_trade.IsOpen && !_map.IsDraftMapOpen, _map.IsOpen);
     }
 
     /// <summary>Am Ende des Tages, bis alle fertig sind.</summary>

@@ -41,6 +41,8 @@ internal sealed class VoiceChat
 
     /// <summary>Im Menü: Man hört sich selbst.</summary>
     public bool IsTesting { get; private set; }
+    /// <summary>Die Einstellungen sind offen. Der Hinweis auf die Betriebsart wartet, bis sie feststeht.</summary>
+    public bool Choosing { private get; set; }
     /// <summary>Lautstärke des eigenen Mikrofons von 0 bis 1, so wie man sie empfindet.</summary>
     public float Level => _engine == null ? 0f : Mathf.Clamp01(Mathf.InverseLerp(-50f, -12f, 20f * Mathf.Log10(Mathf.Max(1e-6f, _engine.Level))));
     public bool HearsSpeech => _engine?.IsTalking == true;
@@ -124,6 +126,7 @@ internal sealed class VoiceChat
         _engine.Device = ModSettings.Microphone;
         _engine.Echo = ModSettings.EchoFilter;
         _engine.Noise = ModSettings.NoiseFilter;
+        _engine.Gain = ModSettings.MicrophoneGain / 100f;
         _engine.Free = mode == VoiceMode.Open;
         _engine.MayKey = !typing && here;
         _engine.KeyCode = WindowsKey(ModSettings.TalkKey);
@@ -137,7 +140,7 @@ internal sealed class VoiceChat
         _engine.Listens = active;
         _engine.UsesMicrophone = speaks && here || IsTesting;
         if (active)
-            foreach (var player in _session.Others) _engine.Set(player.Slot, Place(player.Slot), ModSettings.VoiceVolume / 100f);
+            foreach (var player in _session.Others) _engine.Set(player.Slot, Place(player.Slot), ModSettings.VoiceVolume / 100f * (ModSettings.VolumeOf(player.Id) / 100f));
         TellSteam(_engine.IsTalking && _engine.IsOpen && !IsTesting);
         Report(active, speaks);
     }
@@ -236,7 +239,7 @@ internal sealed class VoiceChat
             _toldTrouble = _engine.Trouble;
             if (_inEstate && Explain(_toldTrouble) is { Length: > 0 } text) _chat.Add(text, 12f);
         }
-        if (active && _inEstate && !_hinted && Array.IndexOf(_known, true) >= 0)
+        if (active && _inEstate && !_hinted && !Choosing && Array.IndexOf(_known, true) >= 0)
         {
             _hinted = true;
             _chat.Add(!AnyoneListens ? (_session.Others.Count == 1 ? $"{_session.Others[0].Name} has voice chat turned off." : "Nobody else has turned voice chat on.")
@@ -283,11 +286,19 @@ internal sealed class VoiceChat
         if (int.TryParse(text, out var volume) && volume is >= 0 and <= ModSettings.MaxVoiceVolume)
         {
             ModSettings.VoiceVolume = volume;
+            ModSettings.Save();
             return $"Other players' voices are at {volume}%.";
+        }
+        if (text.StartsWith("mic"))
+        {
+            if (!int.TryParse(text[3..].Trim(), out var gain) || gain is < ModSettings.MinMicrophoneGain or > ModSettings.MaxMicrophoneGain) return $"Your microphone is at {ModSettings.MicrophoneGain}%. Use /voice mic 50 to 400.";
+            ModSettings.MicrophoneGain = gain;
+            ModSettings.Save();
+            return $"Others hear your microphone at {gain}%.";
         }
         VoiceMode? wanted = text switch { "off" => VoiceMode.Off, "listen" => VoiceMode.Listen, "push" or "on" => VoiceMode.Push, "open" => VoiceMode.Open, _ => null };
         if (wanted is { } mode) ModSettings.VoiceMode = mode;
-        else if (text.Length > 0) return "Use /voice off, /voice listen, /voice push, /voice open, or a volume from 0 to 200.";
+        else if (text.Length > 0) return "Use /voice off, /voice listen, /voice push, /voice open, /voice mic 150, or a volume from 0 to 400.";
         var state = ModSettings.VoiceMode switch
         {
             VoiceMode.Off => "Voice chat is off. Turn it on with /voice push.",

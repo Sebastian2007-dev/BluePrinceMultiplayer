@@ -29,6 +29,7 @@ internal sealed class DevCommands
     {
         _log = log;
         _handler = handler;
+        AudioListener.volume = 0f; // schon bevor das erste Bild kommt
     }
 
     public void Update()
@@ -136,6 +137,14 @@ internal sealed class DevCommands
                     if (args.Length > 1) canvas.gameObject.SetActive(args[1] == "1");
                 }
                 return true;
+            case "wecke": // Ende des Pfads: Objekt samt allem darüber einschalten
+                foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())
+                {
+                    if (!fsm.gameObject.scene.IsValid() || !FsmDump.PathOf(fsm.transform).EndsWith(args[0])) continue;
+                    for (var parent = fsm.transform; parent != null; parent = parent.parent) parent.gameObject.SetActive(true);
+                    _log.Msg($"Geweckt {FsmDump.PathOf(fsm.transform)} bei {fsm.transform.position.ToString("0.0")}: {fsm.ActiveStateName}");
+                }
+                return true;
             case "einaus": // Pfad unter einem aktiven Objekt, 0 oder 1
                 GameObject.Find(args[0].Split('/')[0]).transform.Find(args[0][(args[0].IndexOf('/') + 1)..]).gameObject.SetActive(args[1] == "1");
                 return true;
@@ -163,6 +172,9 @@ internal sealed class DevCommands
                 return true;
             case "raum": // Name, Feld, Drehung, Kartenbild
                 _log.Msg("Bauen: " + (RoomBuilder.Build(new RoomPlacement(args[0], int.Parse(args[1]), int.Parse(args[2]), args.Length > 3 ? args[3] : "")) ?? "fertig"));
+                return true;
+            case "aussen": // Name des Außenraums
+                _log.Msg("Außenraum: " + (RoomBuilder.BuildOuter(RoomBuilder.TitleOf(args[0]) ?? args[0], args[0]) ?? "fertig"));
                 return true;
             case "zustand": // Ende des Pfads
                 foreach (var fsm in Resources.FindObjectsOfTypeAll<Il2Cpp.PlayMakerFSM>())

@@ -63,12 +63,12 @@ internal sealed class WorldSync
         new("^LEVER$", "enable", "State 9", "Inventory Remove", "State 11", wake: true), // Hebel an den Spielautomaten
         new("^Sanctum Door - ", "activate"),
         new("^Hole Trigger$", "enable", wake: true), // Schatzkarte
-        new("Watering Zone|^Split Cat Food Bowl$", "activate", "Watered in this room"), // am Wasserhahn füllt dasselbe Ereignis nur die eigene Kanne
+        new("Watering Zone|^Split Cat Food Bowl$", "activate", "Watered in this room", wake: true), // am Wasserhahn füllt dasselbe Ereignis nur die eigene Kanne
         new("^SLIDE 1$", "NEXT SLIDE", single: true), // Diaprojektor
         new(@"^(\d+ Trigger|Locker Trigger|LOCK CLICK)$", "activate"), // Schließfächer
         new("^(Click|LID|Inside Click.*)$", "activate"), // Truhen
         new("^(Basement|Tunnel) Door", "Go"),
-        new("^HERO (PACKAGE|FREIGHT) clickable$", "Update"),
+        new("^HERO (PACKAGE|FREIGHT) clickable$", "Update", wake: true),
         new("^Clickable Keeper$", "deactivate"),
         new("^initial click$", "Event 0"), // Schachrätsel gelöst
         new("^SAFE$", "Tile Enter"), // Zeitschloss im Bunker
@@ -94,7 +94,8 @@ internal sealed class WorldSync
     private static readonly Regex SkippedParents = new(@"^(Door Code|THE BELL|Slot Machine.*|LIBRARY REQUEST.*|STARTING STATUES|WorkShop Table)(#\d+)?$|TROPHY (CASE|\d)|HOUSE TROPHY|Trophy Spwn|Trophy of", RegexOptions.IgnoreCase);
     private const string Board = "Dartboard System/"; // die Scheibe selbst gleicht RoomPuzzles ab
     private const string Stars = "TotalStars";
-    private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global |MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
+    // Den Tresor des Bunkers hängt das Spiel beim Aufstellen unter den Global Manager.
+    private static readonly Regex SkippedRoots = new(@"^(UI OVERLAY CAM|VIDEO CAM|DAY|Global (?!Manager/SAFE$)|MENU|NEW GAME)|^__SYSTEM/(?!Room Spawn Pools/)|Room 46|DOOR 46");
     private static readonly Regex DigItems = new(@"^(Dig Trigger|DIRT PILE)");
 
     // Wer oder was nur den Klickenden betrifft.
@@ -272,7 +273,7 @@ internal sealed class WorldSync
     {
         if (!_inEstate || _day.Day == 0 || state == null) return;
         if (PlacesPeersRoom?.Invoke() == true) KeepStars(fsm, state);
-        if (fsm.GameObject is { } owner && owner.name == Cloister) KeepCloister(fsm, state);
+        if (fsm.GameObject is { } owner && owner.name == Cloister) KeepCloister(state);
         DoorRolls?.Invoke(fsm, state);
         if (Watched.Count > 0 && Watched.TryGetValue(fsm.Pointer, out var watcher)) watcher(state.Name);
         if (_clicked.Count > 0 && _clicked.TryGetValue(fsm.Pointer, out var until))
@@ -313,7 +314,7 @@ internal sealed class WorldSync
 
     /// <summary>
     /// Manche Räume zählen beim Aufstellen etwas hoch: Sterne, Uhren, Flure und Frühstücksräume für morgen. Das zählt nur
-    /// bei dem, der sie gezogen hat, und kommt als Fortschritt an. Ebenso, was ein verbesserter Cloister dauerhaft bringt.
+    /// bei dem, der sie gezogen hat, und kommt als Fortschritt an.
     /// </summary>
     private static void KeepStars(Fsm fsm, FsmState state)
     {
@@ -322,14 +323,19 @@ internal sealed class WorldSync
     }
 
     private static readonly HashSet<string> Counted = new() { Stars, "clock rooms", "TomorrowHallways", "YesterMornings" };
-    private const string Cloister = "Cloister Upgrades", CloisterStart = "State 2", PersistentName = "Global Persitent Manager";
+    private const string Cloister = "Cloister Upgrades", CloisterStart = "State 2", CloisterChoice = "Upgrade Check 2";
     private bool _cloisterForPeer;
 
-    private void KeepCloister(Fsm fsm, FsmState state)
+    /// <summary>
+    /// Das Spiel fragt nur, ob man selbst im Cloister steht, nicht wer den Raum gezogen hat. Sonst gäbe es Würfel,
+    /// Sterne oder Taschengeld auch für Räume, die ein Mitspieler irgendwo anders aufstellt.
+    /// </summary>
+    private void KeepCloister(FsmState state)
     {
         if (state.Name == CloisterStart) _cloisterForPeer = PlacesPeersRoom?.Invoke() == true;
+        if (state.Name != CloisterChoice) return;
         foreach (var action in state.Actions)
-            if (action?.TryCast<SetFsmInt>() is { } number && fsm.GetOwnerDefaultTarget(number.gameObject) is { } target && target != null && target.name == PersistentName) action.Enabled = !_cloisterForPeer;
+            if (action?.TryCast<SendEventByName>() is { } choice) choice.Enabled = !_cloisterForPeer;
     }
 
     // ---- Was ein nachgespieltes Objekt bei anderen Objekten auslöst

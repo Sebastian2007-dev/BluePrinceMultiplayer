@@ -539,14 +539,15 @@ internal sealed class RemoteAvatar
     private Vector3 _aimHand;    // dort wäre sie ohne Ziel, gegenüber den Füßen
     private const float FingerLength = 0.07f;
 
-    private static bool Aims(Motions.Act act) => act is >= Motions.Act.Door and <= Motions.Act.Lid or Motions.Act.Tinker or Motions.Act.Light or Motions.Act.Give or Motions.Act.Point;
+    private static bool Aims(Motions.Act act) => act is >= Motions.Act.Door and <= Motions.Act.Lid or Motions.Act.Tinker or Motions.Act.Light or Motions.Act.Give or Motions.Act.Point
+        or Motions.Act.Grab or Motions.Act.Pull or Motions.Act.Twist or Motions.Act.Spin;
     private static bool UsesBoth(Motions.Act act) => act is Motions.Act.Valve or Motions.Act.Lid;
 
     private void Aim(Motions.Act act, Spot? spot)
     {
         _aim = null;
         if (spot is not { } place || !Aims(act)) return;
-        _aimHand = Sample(act, act == Motions.Act.Lever ? 0.36f : act == Motions.Act.Lid ? 0.3f : 0.48f, Palm);
+        _aimHand = Sample(act, act is Motions.Act.Lever or Motions.Act.Pull ? 0.36f : act == Motions.Act.Lid ? 0.3f : 0.48f, Palm);
         if (UsesBoth(act)) _aimHand.x = 0f; // das Ziel liegt zwischen den Händen
         _aim = place.Point;
     }

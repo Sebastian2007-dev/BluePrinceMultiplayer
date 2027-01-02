@@ -183,7 +183,7 @@ internal sealed class TradeTicket
         return null;
     }
 
-    private static PlayMakerFSM PlayerFsm()
+    public static PlayMakerFSM PlayerFsm()
     {
         var player = GameObject.Find("FPS Home/FPSController - Prince");
         if (player == null) return null;

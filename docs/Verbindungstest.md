@@ -112,6 +112,7 @@ Beide starten das Spiel über Steam und wählen im Hauptmenü **MULTIPLAYER** (u
 | Beide draften | wird einer fertig, bleibt die Raumauswahl des anderen offen, auch wenn beide denselben Raum vor sich haben. Der Raum des Schnelleren erscheint, sobald der andere gewählt hat |
 | Raumklang | am besten mit Kopfhörern: Die Schritte des anderen klingen nach seinem Boden. Durch eine offene Tür kommen sie aus der Tür, hinter einer Wand sind sie leise und dumpf. Türen, die er öffnet, und kurze Töne dessen, was er bedient, ebenso. Zu laut, zu leise oder falsche Richtung bitte merken. Abschalten: SETTINGS, ROOM ACOUSTICS |
 | Voice-Chat einschalten | beide unter MULTIPLAYER, SETTINGS, VOICE CHAT, zum Beispiel PUSH TO TALK, oder im Chat `/voice push`. Solange der andere ihn nicht eingeschaltet hat, bleibt das eigene Mikrofon zu, und im Chat steht ein Hinweis. Discord dabei auflegen |
+| Einstellungen im Spiel | **F10** im Haus oder der Knopf oben rechts im Pausenmenü öffnet „Multiplayer settings“: Lautstärke aller Stimmen und jedes Mitspielers bis 400 %, Verstärkung des eigenen Mikrofons von 50 bis 400 %, Mikrofontest mit Pegel, Tasten, Filter, Name, Streamer-Modus, schwebende Namen, Raumklang. Alles wirkt sofort. Die Regeln der Lobby ändert der Host weiter im Hauptmenü |
 | Sprechen | **V** halten. Unten links leuchtet das Mikrofon, beim anderen erscheint der Name. Bitte merken: fehlende erste Silben, Aussetzer, Verzögerung |
 | Stimme im Haus | sie kommt von dort, wo der andere steht, aus der offenen Tür oder dumpf durch die Wand, und hallt wie sein Raum. In der Lobby und am Tagesende klingt sie direkt. Stellt der Host VOICE CHAT auf EVERYWHERE, ist sie überall gut zu hören |
 | Echo | einer spielt über Lautsprecher mit lauter Musik: Der andere darf sich selbst nicht hören. Reden beide gleichzeitig, bleiben beide verständlich |
@@ -143,7 +144,7 @@ Im Chat, mit **T** oder gleich mit **/**. Das geht auch allein, ohne MULTIPLAYER
 | `/items [Text]`, `/rooms [Text]` | suchen die Namen |
 | `/pos` | eigene Position |
 | `/unstuck [Spieler]` | wie F4 |
-| `/voice push`, `open`, `listen`, `off` | Voice-Chat mit Sprechtaste, mit offenem Mikrofon, nur zuhören oder aus. `/voice 120` stellt die Lautstärke des anderen auf 120 % |
+| `/voice push`, `open`, `listen`, `off` | Voice-Chat mit Sprechtaste, mit offenem Mikrofon, nur zuhören oder aus. `/voice 120` stellt die Lautstärke der anderen auf 120 % (bis 400), `/voice mic 200` verstärkt das eigene Mikrofon |
 | `/op <Spieler>`, `/deop <Spieler>` | erlaubt dem anderen für diese Sitzung Befehle oder nimmt es zurück. Sonst darf nur der Host |
 
 Was ein Befehl ändert, gehört zum laufenden Spiel und wird am Ende des Tages mitgespeichert. Zum Ausprobieren also ein eigenes Profil nehmen.
@@ -154,7 +155,7 @@ Meldungen unten links bitte abschreiben oder ein Bild machen. Bei Fehlern hilft 
 
 - Drei und vier Spieler sind nur auf einem Rechner mit nachgestellten Mitspielern geprüft. Geht der Host, ist das Spiel für alle zu Ende.
 - Die Befehle sind nur auf einem Rechner geprüft, die Seite des anderen mit nachgestellten Nachrichten.
-- In 0.16.0 neu, aber noch nicht im Spiel ausgelöst (bitte besonders darauf achten): Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor im Classroom, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Keller- und Tunneltüren.
+- Nur auf einem Rechner ausgelöst und mit nachgestelltem Mitspieler abgespielt, noch nicht zu zweit gesehen: Truhen in Reservoir und Treasure Trove, Tresor im Bomb Shelter, Diaprojektor im Classroom, Schachrätsel, Pakete im Mail Room, Chapel, Fluch im Schrein, Gießen, Katzennapf, Keller- und Tunneltüren.
 - Nehmen beide in Room 8 fast gleichzeitig dieselbe Statue, haben sie beide.
 - Schritte (auch geteilte, nach dem Aufteilen) hat jeder für sich, Schlüssel, Edelsteine, Gold und Inventar nur, wenn sie nicht geteilt werden.
 - Kaufen beide fast gleichzeitig dieselbe Ware, können sie beide bekommen.

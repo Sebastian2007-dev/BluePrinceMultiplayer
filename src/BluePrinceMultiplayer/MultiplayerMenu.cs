@@ -46,7 +46,7 @@ internal sealed class MultiplayerMenu
     private MenuItem _entry, _host, _join, _joinNow, _profiles, _continue, _new, _invite, _copyId, _leave, _return;
     private MenuItem _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access;
     private readonly MenuItem[] _kicks = new MenuItem[SteamSession.LobbySize - 1]; // je Mitspieler einer
-    private MenuItem _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule;
+    private MenuItem _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _micGain, _noise, _echo, _micTest, _voiceRule;
     private bool _inVoice, _askTalk;
     private List<(string Id, string Name)> _microphones = new();
     private MenuItem _invites, _byId;
@@ -171,6 +171,7 @@ internal sealed class MultiplayerMenu
         _talkKey = Own("Talk Key Click", "TALK KEY");
         _microphone = Own("Microphone Click", "MICROPHONE");
         _voiceVolume = Own("Voice Volume Click", "OTHER PLAYERS");
+        _micGain = Own("Microphone Gain Click", "YOUR VOICE");
         _noise = Own("Noise Filter Click", "NOISE FILTER");
         _echo = Own("Echo Filter Click", "ECHO FILTER");
         _micTest = Own("Microphone Test Click", "MICROPHONE TEST");
@@ -185,7 +186,7 @@ internal sealed class MultiplayerMenu
         _profiles = Native("Profiles Click", "Multiplayer Profiles Click");
         _continue = Native("Continue Click", "Multiplayer Continue Click");
         _new = Native("New Game Click", "Multiplayer New Game Click");
-        _all = new[] { _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _noise, _echo, _micTest, _voiceRule, _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kicks[0], _kicks[1], _kicks[2], _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
+        _all = new[] { _voice, _voiceMode, _talkKey, _microphone, _voiceVolume, _micGain, _noise, _echo, _micTest, _voiceRule, _host, _join, _joinNow, _invite, _copyId, _leave, _return, _profiles, _continue, _new, _settings, _rules, _name, _streamer, _acoustics, _nameTags, _chatKey, _steps, _collision, _trading, _inventory, _resources, _access, _kicks[0], _kicks[1], _kicks[2], _invites, _byId, _from[0], _from[1], _from[2], _from[3] };
         BuildStatus(parent);
 
         parent.SetParent(_root.transform, false);
@@ -400,7 +401,8 @@ internal sealed class MultiplayerMenu
         else if (_voiceMode.WasClicked()) ModSettings.VoiceMode = ModSettings.VoiceMode switch { VoiceMode.Off => VoiceMode.Push, VoiceMode.Push => VoiceMode.Open, VoiceMode.Open => VoiceMode.Listen, _ => VoiceMode.Off };
         else if (_talkKey.WasClicked()) { _askKey = _askTalk = true; _keyTaken = false; }
         else if (_microphone.WasClicked()) NextMicrophone();
-        else if (_voiceVolume.WasClicked()) ModSettings.VoiceVolume = ModSettings.VoiceVolume >= ModSettings.MaxVoiceVolume ? 0 : (ModSettings.VoiceVolume / 25 + 1) * 25;
+        else if (_voiceVolume.WasClicked()) { ModSettings.VoiceVolume = ModSettings.VoiceVolume >= ModSettings.MaxVoiceVolume ? 0 : (ModSettings.VoiceVolume / 25 + 1) * 25; ModSettings.Save(); }
+        else if (_micGain.WasClicked()) { ModSettings.MicrophoneGain = ModSettings.MicrophoneGain >= ModSettings.MaxMicrophoneGain ? ModSettings.MinMicrophoneGain : (ModSettings.MicrophoneGain / 25 + 1) * 25; ModSettings.Save(); }
         else if (_noise.WasClicked()) ModSettings.NoiseFilter = (NoiseFilter)(((int)ModSettings.NoiseFilter + 1) % 3);
         else if (_echo.WasClicked()) ModSettings.EchoFilter = !ModSettings.EchoFilter;
         else if (_micTest.WasClicked()) Voice.Test(!Voice.IsTesting);
@@ -562,6 +564,7 @@ internal sealed class MultiplayerMenu
             _talkKey.SetLabel(_askKey ? "TALK KEY: PRESS A KEY" : $"TALK KEY: {ModSettings.TalkKeyName}");
             _microphone.SetLabel($"MIC: {MicrophoneName()}");
             _voiceVolume.SetLabel($"OTHER PLAYERS: {ModSettings.VoiceVolume}%");
+            _micGain.SetLabel($"YOUR VOICE: {ModSettings.MicrophoneGain}%");
             _noise.SetLabel($"NOISE FILTER: {ModSettings.NoiseFilter switch { NoiseFilter.Off => "OFF", NoiseFilter.Low => "LOW", _ => "HIGH" }}");
             _echo.SetLabel($"ECHO FILTER: {(ModSettings.EchoFilter ? "ON" : "OFF")}");
             _micTest.SetLabel($"MICROPHONE TEST: {(Voice.IsTesting ? "STOP" : "START")}");
@@ -570,6 +573,7 @@ internal sealed class MultiplayerMenu
             if (mode != VoiceMode.Off) items.Add(_voiceVolume);
             if (mode >= VoiceMode.Push)
             {
+                items.Add(_micGain);
                 items.Add(_microphone);
                 items.Add(_noise);
                 items.Add(_echo);
@@ -752,6 +756,7 @@ internal sealed class MultiplayerMenu
         if (item == _talkKey) return "Hold this key to talk. Click to choose another key.";
         if (item == _microphone) return Voice.Trouble.Length > 0 ? Voice.Trouble : "Click to choose the next microphone. With Bluetooth headphones a separate microphone keeps the game sounding good.";
         if (item == _voiceVolume) return "How loud the other players are for you. Applies on top of distance and walls.";
+        if (item == _micGain) return "Amplifies your microphone for everyone else. Check it with the microphone test.";
         if (item == _noise) return "Removes fans and hum from your microphone. Turn it off if another program already does this.";
         if (item == _echo) return ModSettings.EchoFilter
             ? "On: Sound from your speakers is removed from your microphone, so others do not hear themselves."

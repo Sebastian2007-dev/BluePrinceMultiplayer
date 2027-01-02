@@ -38,7 +38,7 @@ internal sealed class VoiceEngine : IDisposable
     private volatile bool _run = true;
     private volatile bool _usesMicrophone, _listens, _sends, _key, _mayKey, _free, _echo = true, _test;
     private volatile int _noise = 1, _keyCode;
-    private volatile float _level;
+    private volatile float _level, _gain = 1f;
     private volatile string _device = "", _slowDevice;
     private volatile int _trouble;
     private volatile bool _isReady, _isOpen, _isTalking, _isFiltered;
@@ -72,6 +72,8 @@ internal sealed class VoiceEngine : IDisposable
     /// <summary>Falsch, solange jemand schreibt.</summary>
     public bool MayKey { set => _mayKey = value; }
     public bool Free { set => _free = value; }
+    /// <summary>Verstärkung der eigenen Stimme, 1 ist unverändert.</summary>
+    public float Gain { set => _gain = value; }
     public bool Echo { set => _echo = value; }
     public NoiseFilter Noise { set => _noise = (int)value; }
     public string Device { set => _device = value ?? ""; }
@@ -236,6 +238,7 @@ internal sealed class VoiceEngine : IDisposable
                     }
 
                     Blocks++;
+                    sender.Gain = _gain;
                     sender.Push(block, reference, 30, _sends || _test, _free || _test ? null : key);
                     _level = Math.Max(sender.Level, _level * 0.9f);
                     _isTalking = sender.IsTalking;
